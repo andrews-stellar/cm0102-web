@@ -13,6 +13,7 @@
 // the game's Options box has them on its Squads tab); Options the game's others. A patch still in early access for
 // this player is locked in the engine too (applyLocks, web_options.c): it runs at its default and the game's own Options
 // box leaves its row out, so the box is no way round the lock.
+import { openModal } from './modal.js';
 import { onLanguage, t } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -79,7 +80,7 @@ const GROUPS = () => [
 // (loader.js featureAccess: { state, badge, locked }); joining(): a player who goes to become a Club Legend; onOption(name,
 // value): a change the engine took, to keep for the player (gameoptions.js).
 export function mountSettings({ module, running, log, onAccount = () => {}, access = () => ({ state: 'open', badge: '', locked: '' }),
-  joining = () => {}, onOption = () => {}, onBackgrounds = () => {} }) {
+  joining = () => {}, onOption = () => {}, onBackgrounds = () => {}, onPageKey = null }) {
   // access(key): the early access of features.js key (the section's own without one).
   const OPEN = { state: 'open', badge: '', locked: '' };
   const accessOf = (key) => (key ? access(key) ?? OPEN : access());
@@ -98,13 +99,21 @@ export function mountSettings({ module, running, log, onAccount = () => {}, acce
     if (name === 'options' || name === 'patches') { held.clear(); drawGame(); } else if (name === 'backgrounds') onBackgrounds(); else onAccount();
   };
   for (const b of tabs) b.onclick = () => show(b.dataset.tab);
-  $('settings-tabs').addEventListener('keydown', (e) => {
+  // Left and Right between the tabs: from a tab (it takes the focus) and from the dialog itself, which has the focus when it
+  // opens (modal.js: no tab is outlined; it stays so). keyboard.js hands the keys of an open dialog to onPageKey.
+  const tabKeys = (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const onDialog = e.target === dialog;
+    if (!onDialog && !$('settings-tabs').contains(e.target)) return;
     const i = tabs.findIndex((b) => b.getAttribute('aria-selected') === 'true');
     const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    e.preventDefault();
     show(next.dataset.tab);
-    next.focus();
-  });
+    if (!onDialog) next.focus();
+  };
+  $('settings-tabs').addEventListener('keydown', tabKeys);
+  dialog.addEventListener('keydown', (e) => { if (e.target === dialog) tabKeys(e); });
+  onPageKey?.(tabKeys);
 
   const engine = () => {
     const M = module();
@@ -203,7 +212,7 @@ export function mountSettings({ module, running, log, onAccount = () => {}, acce
     // tab of options follow.
     refresh() { applyLocks(); if (dialog.open && (!$('settings-options').hidden || !$('settings-patches-panel').hidden)) drawGame(); },
     // Settings on a tab: 'options' (the gear), 'patches', 'backgrounds' or 'account' (account.js opens it so).
-    open(tab = 'options') { show(tab); if (!dialog.open) dialog.showModal(); },
+    open(tab = 'options') { show(tab); openModal(dialog); },
     // Settings, Options at the Colours row (Help, Colours): the choice in view with the focus, or, while the colours
     // are someone else's early access, the access line (its first link, else the line itself).
     openColours() {

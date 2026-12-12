@@ -1552,6 +1552,29 @@ tour reads as not seen): no panel, and the tour once the game runs. `whatsnew.js
 server meanwhile, so it can be repeated; saves, game files and settings are left alone. The main site drops it.
 Checked by `test/early-check.mjs`.
 
+## Focus
+
+(The owner, 12 December 2026: "we have initial focus on many screens, let's remove it".) A screen or dialog that opens leaves
+`document.activeElement` on the page or on the dialog itself, never on one of its buttons or fields: nothing is outlined
+before the player does anything, and no keyboard opens on a phone. `modal.js` (`openModal`) opens every dialog and puts the
+focus on the dialog (`tabindex="-1"`, `dialog:focus` has no outline); Escape and Tab work as before. Check:
+`test/focus-check.mjs` (CI, the "vault, editor…" group).
+
+| Call | What | |
+|---|---|---|
+| `showModal()` of every dialog (browsers focus its first control) | became `openModal` | removed |
+| editor.js, `search.focus()` after a save or data set opened (two) | the search field | removed (it opened the keyboard on a phone) |
+| whatsnew.js, OK button | the panel | removed; Enter on the panel still closes it (an `onPageKey` handler) |
+| yearcard.js, the X on open | the story | removed (Escape works on the dialog) |
+| tour.js, Next at each step | the tour's card | the card itself has the focus (`tabindex=-1`, no outline), not a button; Escape ends the tour and Enter goes on (keyboard.js `pageOwns` includes `#tour`) |
+| loader.js, `bigset-alone` of the large data set box | its first button | removed (no Enter default: the player chooses) |
+| loader.js and touch.js, `canvas.focus()` (start of the game, a click, the end of the tour, a dialog closing, a page button used) | the game's picture gets the keys | kept: the game is not a screen with a control, and its keys need it |
+| yearcard.js, back to the opener when the card closes; saves.js, `previousElementSibling.focus()`; settings.js, the select that had the focus before a redraw | return of the focus | kept |
+| saves.js, the first item of a menu a click opened | follows the player's own action | kept |
+| editor.js, loader.js (Saved games tabs), settings.js: arrow keys on a tab row | follows the player's own key | kept |
+| settings.js, the option a link pointed at | follows the player's own click | kept |
+| keyboard.js, the on-screen keyboard's field | the player pressed Keyboard | kept |
+
 ## Cards and toasts
 
 The cards over the game come one at a time (`cards.js`): the statistics' question, the account's statistics notice,

@@ -11,6 +11,7 @@
 // What it tells is only what the saves can tell truthfully: the careers, the finished seasons and their matches, the
 // trophies won, the biggest win and the worst defeat, the best scorer and the player of a season, the biggest signing
 // and sale. Play time is not in a save, so it is left out. A slide the saves have nothing for is skipped.
+import { openModal } from './modal.js';
 import { openCareer } from './career.js';
 import { feeText, SITE } from './review.js';
 import { listSaves } from './saves.js';
@@ -531,6 +532,7 @@ export function mountYearCard({ FS, readBlob, dir, saves = null, log = () => {},
   const onKey = (e) => {
     if (!dialog.open || !slides.length || own(e.target) && e.key === ' ') return;
     if (e.key === 'ArrowRight') { e.preventDefault(); go(at + 1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); go(at - 1); }
+    else if (e.key === 'Enter' && (e.target === dialog || e.target === document.body)) { e.preventDefault(); dialog.close(); }   // no button has the focus when it opens (modal.js), or the one clicked went (Skip): Enter closes it, as it did on the X
   };
   dialog.addEventListener('keydown', onKey);
   onPageKey((e) => { if (document.querySelector('dialog[open]') === dialog) onKey(e); });
@@ -564,8 +566,7 @@ export function mountYearCard({ FS, readBlob, dir, saves = null, log = () => {},
     body.innerHTML = introHtml();
     setBack('green');
     const introStart = performance.now();
-    if (!dialog.open) dialog.showModal();
-    $('yearcard-x').focus({ preventScroll: true });
+    openModal(dialog);
     reading ??= readYear().finally(() => { reading = null; });
     let year = null;
     try { year = await reading; }

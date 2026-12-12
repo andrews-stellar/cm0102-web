@@ -345,7 +345,8 @@ try {
     await (view.hasTouch ? p.tap('#yearcard-x') : p.click('#yearcard-x'));
     check(`the card on ${name}: the X closes it`, await p.waitForFunction(() => !document.getElementById('yearcard').open, null, { timeout: 3000 }).then(() => true, () => false));
     if (/1440 x 900/.test(name)) {
-      // Keyboard: the focus on the X when it opens; the X first in the tab order (top right, as read), then the card's
+      // Keyboard: no focus on the X when it opens (the owner, 12 December 2026: no initial focus; the dialog itself has it, modal.js);
+      // the X first in the tab order (top right, as read), then the card's
       // buttons; no Close. Escape closes, and the focus goes back to Help's button (it was opened from there).
       await p.waitForSelector('#canvas[data-engine="1"]', { timeout: 120000 }).catch(() => {});
       await p.waitForFunction(() => document.activeElement?.id === 'canvas', null, { timeout: 10000 }).catch(() => {});
@@ -353,8 +354,12 @@ try {
       const first = await p.evaluate(() => document.activeElement?.id);
       await toCard(p);
       const order = await p.evaluate(() => [...document.querySelectorAll('#yearcard button, #yearcard a[href]')].filter((e) => !e.closest('[hidden]') && !e.hidden).map((e) => e.id || e.dataset.post));
-      check('the card: the focus on the X when it opens; the tab order the X, Share…, the icons', first === 'yearcard-x'
+      check('the card: no focus on the X when it opens (the dialog has it); the tab order the X, Share…, the icons', first === 'yearcard'
         && JSON.stringify(order) === JSON.stringify(['yearcard-x', 'yearcard-share', 'facebook', 'x', 'whatsapp', 'yearcard-download']), `${first} ${JSON.stringify(order)}`);
+      // Enter closes the card, though no button of it is focused (the X had the focus before, and Enter pressed it).
+      await p.keyboard.press('Enter');
+      check('the card: Enter closes it with the dialog itself focused', await p.waitForFunction(() => !document.getElementById('yearcard').open, null, { timeout: 3000 }).then(() => true, () => false));
+      await openStory(p);
       // Review C98: the focus where it ends. Every dialog's close first gives the keys back to the game (loader.js
       // backToGame focuses its canvas at once), and the card then puts them on Help's button, a tick later. So the read
       // waits for that to settle; the game's own start focus was waited for before the card opened (above).

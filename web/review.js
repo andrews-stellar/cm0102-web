@@ -5,6 +5,7 @@
 //
 // The dialog #review (index.html) has three views: the seasons (with the manager to choose when the save has more than
 // one), a season's review, and its picture (a canvas of 1200 x 675, the size Reddit, Discord and X show whole).
+import { openModal } from './modal.js';
 import { hasSeasonReview, openCareer, seasonText } from './career.js';
 import { language, onLanguage, t, tn } from './i18n.js';
 
@@ -361,7 +362,7 @@ export function mountReview({ FS, readBlob, dir, log, toast = () => {}, access, 
     file = name; career = null; review = null; view = 'seasons'; manager = null;
     // The save's version (its size and time): a save replaced under the same name gets links of its own.
     try { const st = FS.stat(`${dir}/${name}`); version = `${st.size}|${+new Date(st.mtime)}`; } catch { version = ''; }
-    if (!dialog.open) dialog.showModal();
+    openModal(dialog);
     draw();
     if (access().state === 'locked') return;
     body.innerHTML = `<p class="small">${esc(t('Reading the saved game…'))}</p>`;

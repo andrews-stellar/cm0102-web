@@ -12,6 +12,7 @@
 // What was last the same is kept in the user folder itself (.cloud-sync.json): per save, the cloud's ETag and the size
 // and time of the local file at that moment, with its fingerprint (sha, the SHA-256 of its bytes) when known; and the
 // fingerprints worked out for the local files (prints: name -> { size, mtime, sha }), so each version is read once.
+import { openModal } from './modal.js';
 import { SAVE_DIR, heldInCloud, listSaves, readBlobNow, saveName, storeSaveStream, storedFirst } from './saves.js';
 import { downDirect, upDirect } from './direct.js';
 import { fingerprint } from './sha256.js';
@@ -896,7 +897,7 @@ export function mountAccount({ log, toast, isRunning, isStandalone, leave }) {
   }
 
   // The Account tab of Settings (settings.js): this dialog with that tab chosen.
-  const open = () => { say(''); render(); selectTab(); if (!dialog.open) dialog.showModal(); };
+  const open = () => { say(''); render(); selectTab(); openModal(dialog); };
   const selectTab = () => {
     for (const b of document.querySelectorAll('#settings-tabs [role="tab"]')) {
       const on = b.dataset.tab === 'account';

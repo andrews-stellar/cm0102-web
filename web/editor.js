@@ -4,6 +4,7 @@
 //   backups/ first, so Load Game lists the edited save and Saved games the old one.
 // - A data set (dataset.js): a folder of Databases in the user folder with the 20 database files, which the game lists
 //   under Database when a new game starts (src/recomp_rt/win/dbfolders.h). A new one is a copy of the game's own data.
+import { openModal } from './modal.js';
 import { ATTRIBUTES, FORMATIONS, MANAGER_HIDDEN, PERSONALITY, POSITIONS, STAFF_JOBS, SaveGame, clubFinances, clubInfo, clubNationName, managerAttributes, managerName as ownManagerName, nonPlayers, writeClub, writeManagerAttributes, writeManagerName } from './savedit.js';
 import { ATTRIBUTES as DATA_ATTRIBUTES, DATA_SET_FILES, DataSet, dateShift } from './dataset.js';
 import { copyFile, listSaves, readBlob, readBytes, storeSave } from './saves.js';
@@ -337,7 +338,7 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
 
   async function openSave(file) {
     kind = 'save'; name = file; edited = new Set(); backedUp = false; current = null; lists = undefined;
-    if (!dialog.open) dialog.showModal();
+    openModal(dialog);
     showEditing(file);
     list.innerHTML = `<p class="small">${esc(t('Opening the saved game…'))}</p>`;
     say(isRunning() ? () => t('Loaded in the game now? Save here, then load it again in the game: saving in the game first would undo these changes.') : '');
@@ -350,7 +351,6 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
       onActivity({ phase: 'editor open', players: playerCount });
       dirty();
       redrawList();                                   // the Scout, if it was chosen while the save opened
-      if (pane === 'players') search.focus();
     } catch (e) {
       model = null;
       list.innerHTML = '';
@@ -382,7 +382,7 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
     if (await opensAlone({ name: n, players: await playersOf(n) })) return;
     kind = 'set'; name = n; edited = new Set(); current = null; clubs = null; nations = null; lists = null;
     ownClub.reset(); ownPlayer.reset();
-    if (!dialog.open) dialog.showModal();
+    openModal(dialog);
     showEditing(n);
     list.innerHTML = `<p class="small">${esc(t('Opening the data set…'))}</p>`;
     say('');
@@ -412,7 +412,6 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
       }
       dirty();
       results();
-      search.focus();
     } catch (e) {
       model = null;
       list.innerHTML = '';
@@ -1313,16 +1312,26 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
   list.onclick = (e) => { const b = e.target.closest('[data-row]'); if (b) show(Number(b.dataset.row)); };
   tabs.onclick = (e) => { const b = e.target.closest('[data-pane]'); if (b && b.dataset.pane !== pane) setPane(b.dataset.pane); };
   const tabKey = (e) => {
-    if (!(e.target instanceof Node) || !tabs.contains(e.target)) return;
+    const onDialog = e.target === dialog;             // the dialog itself has the focus when it opens (modal.js): no tab is outlined
+    if (!(e.target instanceof Node) || !(onDialog || tabs.contains(e.target))) return;
     const all = [...tabs.querySelectorAll('[data-pane]')], at = all.findIndex((b) => b.dataset.pane === pane);
     const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
     const b = all[(to + all.length) % all.length];
     if (b.dataset.pane !== pane) setPane(b.dataset.pane);
-    b.focus();
+    if (!onDialog) b.focus();
   };
-  if (onPageKey) onPageKey(tabKey); else tabs.addEventListener('keydown', tabKey);
+  // A letter typed while the dialog itself has the focus goes to the search (a computer: on a phone a focused field opens
+  // the keyboard, and nothing opens it by itself).
+  const typeKey = (e) => {
+    if (e.target !== dialog || !model || pane !== 'players' || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+    if (matchMedia?.('(pointer: coarse)').matches || !search.offsetParent) return;
+    search.focus();
+  };
+  const dialogKey = (e) => { tabKey(e); typeKey(e); };
+  dialog.addEventListener('keydown', dialogKey);
+  if (onPageKey) onPageKey((e) => { if (!tabs.contains(e.target) && e.target !== dialog) return; tabKey(e); typeKey(e); }); else tabs.addEventListener('keydown', tabKey);
   found.onclick = (e) => {
     if (e.target.closest('#scout-invite')) { invite(); return; }
     if (e.target.closest('[data-early-signin]')) { invite(); return; }        // the locked line (early.js)
@@ -1419,6 +1428,6 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
     openSet,
     // The account changed (account.js): the Scout's matches for the account as it is now.
     redraw() { if (dialog.open && model && pane === 'ownplayer') ownPlayer.draw(); else if (dialog.open && model && pane === 'ownclub') ownClub.draw(); else if (dialog.open && model && pane === 'scout') runScout(); else if (dialog.open && model && pane === 'managers') drawManagers(); else if (dialog.open && model && pane === 'clubs') drawClubs(); else if (dialog.open && model && pane === 'players') results(); },
-    open() { if (!dialog.open) dialog.showModal(); say(''); showHome(); },
+    open() { openModal(dialog); say(''); showHome(); },
   };
 }

@@ -3,6 +3,7 @@
 // first, so it arrives even when the save does not. The save goes packed (gzip) straight to the store, with a link the
 // server signs, as the cloud saves do; when the store does not let the page in (its CORS rules: the first try on the
 // live site failed so, 13 November 2026), it goes through the server (saveBody). The admin page lists the report.
+import { openModal } from './modal.js';
 import { SAVE_HEADER, listSaves, readBlob } from './saves.js';
 import { toDisk } from './disk.js';
 import { onLanguage, t } from './i18n.js';
@@ -106,7 +107,7 @@ export function mountReport({ release = () => '', FS = () => null, lines = () =>
   const setButton = (b) => { button = b; sendBtn.textContent = BUTTON[b](); };
 
   function open({ message = '', where = '', files = [], shown = null } = {}) {
-    if (sending) { dialog.showModal(); return; }
+    if (sending) { openModal(dialog); return; }
     context = { message, where };
     offered = [...files];
     let saves = [], fs = null;
@@ -128,7 +129,7 @@ export function mountReport({ release = () => '', FS = () => null, lines = () =>
     say(() => '');
     sendBtn.disabled = false;
     setButton('send');
-    dialog.showModal();
+    openModal(dialog);
   }
 
   sendBtn.onclick = async () => {

@@ -21,7 +21,7 @@ let field = null;
 
 const pageOwns = (target) => {
   if (document.querySelector('dialog[open]')) return true;
-  return target instanceof Element && target.closest('button, a, input, textarea, select, summary, [contenteditable]') !== null;
+  return target instanceof Element && target.closest('button, a, input, textarea, select, summary, [contenteditable], #tour') !== null;
 };
 
 // The page's own key handlers for keys this guard keeps from the game: the guard stops each such key on the window,

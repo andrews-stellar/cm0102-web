@@ -61,7 +61,7 @@ jobs:
             checks: cloud-check.mjs draw-check.mjs
           - name: vault, editor, create club, scout, early
             timeout: 20
-            checks: vault-check.cjs editor-check.mjs ownclub-check.mjs scout-check.mjs early-check.mjs
+            checks: vault-check.cjs editor-check.mjs ownclub-check.mjs scout-check.mjs early-check.mjs focus-check.mjs
           - name: review, end, memory, move, tour, news, settings, backgrounds, language
             timeout: 20
             checks: review-check.mjs end-check.mjs lowmemory-check.mjs move-check.mjs tour-check.mjs whatsnew-check.mjs settings-check.mjs backgrounds-check.mjs i18n-check.mjs
