@@ -532,6 +532,7 @@ export function mountYearCard({ FS, readBlob, dir, saves = null, log = () => {},
   const onKey = (e) => {
     if (!dialog.open || !slides.length || own(e.target) && e.key === ' ') return;
     if (e.key === 'ArrowRight') { e.preventDefault(); go(at + 1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); go(at - 1); }
+    else if (e.key === 'Enter' && e.target === dialog) { e.preventDefault(); dialog.close(); }   // no button has the focus when it opens (modal.js): Enter closes it, as it did on the X
   };
   dialog.addEventListener('keydown', onKey);
   onPageKey((e) => { if (document.querySelector('dialog[open]') === dialog) onKey(e); });

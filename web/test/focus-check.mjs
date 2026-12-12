@@ -78,6 +78,17 @@ try {
       await p.waitForTimeout(300);
       const f = await focused(p);
       check(`${name}: opened, nothing of it focused`, await p.locator(`${dialog}[open]`).count() === 1 && idle(f), f);
+      // Left and Right switch the tabs while the dialog itself has the focus, and no tab takes it (nothing outlined).
+      const rows = { '#saves': '#saves .tabs [aria-selected="true"]', '#account': '#settings-tabs [aria-selected="true"]' };
+      if (rows[dialog]) {
+        const sel = () => p.evaluate((q) => document.querySelector(q)?.id, rows[dialog]);
+        const before = await sel();
+        await p.keyboard.press('ArrowRight');
+        const after = await sel();
+        check(`${name}: Right switches the tab with the dialog focused, and no tab takes the focus`, after !== before && idle(await focused(p)), `${before} -> ${after}, ${await focused(p)}`);
+        await p.keyboard.press('ArrowLeft');
+        check(`${name}: Left goes back`, await sel() === before && idle(await focused(p)), await sel());
+      }
       await p.keyboard.press('Escape');
       await p.waitForTimeout(300);
       const back = await focused(p);

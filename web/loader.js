@@ -561,16 +561,17 @@ let keyboard = null;
 // last, among the tabs offered (one whose section is hidden is not). On the window before guardKeys, whose listener stops
 // every key of an open dialog there, so that the game gets none of them.
 function savesTabKeys(e) {
-  const list = e.target instanceof Element ? e.target.closest('#saves .tabs') : null;
+  const onDialog = e.target === $('saves');          // the dialog itself has the focus when it opens (modal.js): no tab is outlined
+  const list = onDialog ? $('saves').querySelector('.tabs') : e.target instanceof Element ? e.target.closest('#saves .tabs') : null;
   if (!list) return;
   const tabs = [...list.querySelectorAll('[data-tab]')].filter((b) => getComputedStyle(b).display !== 'none');
-  const at = tabs.indexOf(e.target.closest('[data-tab]'));
+  const at = onDialog ? tabs.findIndex((b) => b.getAttribute('aria-selected') === 'true') : tabs.indexOf(e.target.closest('[data-tab]'));
   const to = at < 0 ? undefined : { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[e.key];
   if (to === undefined) return;
   e.preventDefault();
   const b = tabs[(to + tabs.length) % tabs.length];
   showSavesTab(b.dataset.tab);
-  b.focus();
+  if (!onDialog) b.focus();
 }
 addEventListener('keydown', savesTabKeys, true);
 guardKeys();
@@ -679,7 +680,7 @@ function restartForPictures() {
   $('account').close();
   M.rtRestart();
 }
-const settings = mountSettings({ module: () => window.Module, running: () => running, log, onAccount: () => account.refresh(),
+const settings = mountSettings({ module: () => window.Module, running: () => running, log, onPageKey, onAccount: () => account.refresh(),
   access: (key = 'game-options') => featureAccess(key), joining: () => account.waitForLegend(),
   onOption: (name, value) => optionStore.keep({ [name]: value }), onBackgrounds: () => backgrounds.show() });
 account.onAccountChange(() => settings.refresh());
@@ -1701,7 +1702,10 @@ function askBigSet({ name, players, inGame }) {
   return new Promise((done) => {
     let answered = false;
     const off = onLanguage(draw);
-    const answer = (way) => { if (answered) return; answered = true; off(); if (box.open) box.close(); done(way); };
+    // The box opens with the focus on itself, no button of it (modal.js): Enter still means the recommended way, as when "on
+    // its own" had the focus.
+    const offKey = onPageKey((e) => { if (box.open && e.target === box && e.key === 'Enter') { e.preventDefault(); answer('alone'); } });
+    const answer = (way) => { if (answered) return; answered = true; off(); offKey(); if (box.open) box.close(); done(way); };
     draw();
     $('bigset-alone').onclick = () => answer('alone');
     $('bigset-here').onclick = () => answer('here');

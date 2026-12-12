@@ -247,7 +247,9 @@ async function bigSets() {
     && (await flag(p)) === null && (await p.$$('.ed-row')).length > 0 && Boolean(await p.evaluate(() => window.__fake)));
   await p.evaluate(() => { window.__slowStore = 1500; window.__mark = window.__syncLog.length; });
   await openSet(p, BIG, { asked: true });
-  await p.click('#bigset-alone');
+  // No initial focus (the owner, 12 December 2026): the box itself has it, no button of it; Enter still means "on its own".
+  check('iPhone, big data set: the box opens with no button focused (the box has the focus)', await p.evaluate(() => document.activeElement?.id === 'bigset-ask'));
+  await p.keyboard.press('Enter');
   await p.waitForFunction(() => /Opening the editor on its own/.test(document.getElementById('overlay').textContent), null, { timeout: 5000 });
   const storing = await p.waitForFunction(() => window.__syncLog.slice(window.__mark).includes('store'), null, { timeout: 5000 }).then(() => true, () => false);
   check('iPhone, big data set, on its own: the user folder is being stored before the page loads again', storing && (await loadedAt(p)) === first);
@@ -323,6 +325,19 @@ try {
     check(`${label}: an open save's title is its name`, (await p.textContent('#editor-title')) === 'Juventus 2001-07-29.sav'
       && (await p.textContent('#editor-home-button')).trim() === '← Squad Hub');
     check(`${label}: Edit opens the save, its players best first`, (await p.$$eval('.ed-row b', (b) => b.map((x) => x.textContent))).join() === 'Gianluigi Buffon,Alessandro Del Piero');
+    if (!touch) {
+      // No initial focus (the owner, 12 December 2026): the dialog itself has it, and its keys still work from there.
+      const act = () => p.evaluate(() => ({ id: document.activeElement?.id, pane: document.querySelector('#editor [data-pane][aria-selected="true"]')?.dataset.pane }));
+      check(`${label}: Squad Hub opens with no tab or field focused (the dialog has the focus)`, (await act()).id === 'editor', JSON.stringify(await act()));
+      await p.keyboard.press('ArrowRight');
+      let a = await act();
+      check(`${label}: Right switches the tab with the dialog focused, and no tab takes the focus`, a.pane !== 'players' && a.id === 'editor', JSON.stringify(a));
+      await p.keyboard.press('ArrowLeft');
+      a = await act();
+      check(`${label}: Left goes back to Players`, a.pane === 'players' && a.id === 'editor', JSON.stringify(a));
+      await p.keyboard.type('del');
+      check(`${label}: a letter typed with the dialog focused goes into the search`, (await p.inputValue('#editor-search')) === 'del', await p.inputValue('#editor-search'));
+    }
     await p.fill('#editor-search', 'del pie');
     await p.waitForFunction(() => document.querySelectorAll('.ed-row').length === 1);
     await p.click('.ed-row');

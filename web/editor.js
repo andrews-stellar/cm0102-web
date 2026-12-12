@@ -1312,16 +1312,26 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
   list.onclick = (e) => { const b = e.target.closest('[data-row]'); if (b) show(Number(b.dataset.row)); };
   tabs.onclick = (e) => { const b = e.target.closest('[data-pane]'); if (b && b.dataset.pane !== pane) setPane(b.dataset.pane); };
   const tabKey = (e) => {
-    if (!(e.target instanceof Node) || !tabs.contains(e.target)) return;
+    const onDialog = e.target === dialog;             // the dialog itself has the focus when it opens (modal.js): no tab is outlined
+    if (!(e.target instanceof Node) || !(onDialog || tabs.contains(e.target))) return;
     const all = [...tabs.querySelectorAll('[data-pane]')], at = all.findIndex((b) => b.dataset.pane === pane);
     const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
     const b = all[(to + all.length) % all.length];
     if (b.dataset.pane !== pane) setPane(b.dataset.pane);
-    b.focus();
+    if (!onDialog) b.focus();
   };
-  if (onPageKey) onPageKey(tabKey); else tabs.addEventListener('keydown', tabKey);
+  // A letter typed while the dialog itself has the focus goes to the search (a computer: on a phone a focused field opens
+  // the keyboard, and nothing opens it by itself).
+  const typeKey = (e) => {
+    if (e.target !== dialog || !model || pane !== 'players' || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+    if (matchMedia?.('(pointer: coarse)').matches || !search.offsetParent) return;
+    search.focus();
+  };
+  const dialogKey = (e) => { tabKey(e); typeKey(e); };
+  dialog.addEventListener('keydown', dialogKey);
+  if (onPageKey) onPageKey((e) => { if (!tabs.contains(e.target) && e.target !== dialog) return; tabKey(e); typeKey(e); }); else tabs.addEventListener('keydown', tabKey);
   found.onclick = (e) => {
     if (e.target.closest('#scout-invite')) { invite(); return; }
     if (e.target.closest('[data-early-signin]')) { invite(); return; }        // the locked line (early.js)

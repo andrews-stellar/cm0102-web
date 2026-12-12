@@ -80,7 +80,7 @@ const GROUPS = () => [
 // (loader.js featureAccess: { state, badge, locked }); joining(): a player who goes to become a Club Legend; onOption(name,
 // value): a change the engine took, to keep for the player (gameoptions.js).
 export function mountSettings({ module, running, log, onAccount = () => {}, access = () => ({ state: 'open', badge: '', locked: '' }),
-  joining = () => {}, onOption = () => {}, onBackgrounds = () => {} }) {
+  joining = () => {}, onOption = () => {}, onBackgrounds = () => {}, onPageKey = null }) {
   // access(key): the early access of features.js key (the section's own without one).
   const OPEN = { state: 'open', badge: '', locked: '' };
   const accessOf = (key) => (key ? access(key) ?? OPEN : access());
@@ -99,13 +99,21 @@ export function mountSettings({ module, running, log, onAccount = () => {}, acce
     if (name === 'options' || name === 'patches') { held.clear(); drawGame(); } else if (name === 'backgrounds') onBackgrounds(); else onAccount();
   };
   for (const b of tabs) b.onclick = () => show(b.dataset.tab);
-  $('settings-tabs').addEventListener('keydown', (e) => {
+  // Left and Right between the tabs: from a tab (it takes the focus) and from the dialog itself, which has the focus when it
+  // opens (modal.js: no tab is outlined; it stays so). keyboard.js hands the keys of an open dialog to onPageKey.
+  const tabKeys = (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const onDialog = e.target === dialog;
+    if (!onDialog && !$('settings-tabs').contains(e.target)) return;
     const i = tabs.findIndex((b) => b.getAttribute('aria-selected') === 'true');
     const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    e.preventDefault();
     show(next.dataset.tab);
-    next.focus();
-  });
+    if (!onDialog) next.focus();
+  };
+  $('settings-tabs').addEventListener('keydown', tabKeys);
+  dialog.addEventListener('keydown', (e) => { if (e.target === dialog) tabKeys(e); });
+  onPageKey?.(tabKeys);
 
   const engine = () => {
     const M = module();
