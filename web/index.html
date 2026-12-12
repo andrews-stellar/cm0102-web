@@ -212,7 +212,11 @@
   #year-pill .yi-chip-open { min-height: 32px; font-size: 13px; padding: 0 4px 0 4px; gap: 6px; }
   #year-pill .yi-play { width: 22px; height: 22px; font-size: 10px; }
   #year-pill[hidden] { display: none; }
-  @media (max-width: 600px) { #year-pill { display: none; } }
+  /* Only with its words, and never at the cost of the bar's: at 720 px or less the bar's buttons are icons only, and
+     where the buttons do not fit with their names the bar lets the pill go first (ui.js fitBar, class shed; review
+     C115), so it turns compact at the same width as without the pill. There, as on a phone, Help's line. */
+  @media (max-width: 720px) { #year-pill { display: none; } }
+  #bar.shed .bar-extra { display: none; }
   #app.fs #year-pill { display: none; }
   .box.error { border-color: var(--bad); }
   .box.error h1 { color: var(--bad); }
@@ -975,7 +979,7 @@
     <span class="brand"><img class="brand-logo" src="/icon.svg" alt="" width="22" height="22"><span class="brand-text">CM 01/02</span></span>
     <span id="beta" hidden data-t>Beta</span>
     <span id="status" role="status">Loading…</span>
-    <span id="year-pill" class="yi-chip" hidden><button type="button" class="yi-chip-open" id="year-pill-open"><span class="yi-play" aria-hidden="true">▶</span><span data-t>Your 2026 in CM</span></button><button type="button" class="yi-chip-x" id="year-pill-x" aria-label="Close" title="Close" data-t-attr="aria-label,title"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></button></span>
+    <span id="year-pill" class="yi-chip bar-extra" hidden><button type="button" class="yi-chip-open" id="year-pill-open" aria-label="Your 2026 in CM" data-t-attr="aria-label"><span class="yi-play" aria-hidden="true">▶</span><span data-t>Your 2026 in CM</span></button><button type="button" class="yi-chip-x" id="year-pill-x" aria-label="Close" title="Close" data-t-attr="aria-label,title"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></button></span>
     <button id="kbd-open" hidden aria-pressed="false" aria-label="Keyboard" data-t-attr="aria-label">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/></svg><span data-t>Keyboard</span></button>
     <button id="right-click" hidden aria-pressed="false" aria-label="Right click" title="The next tap on the game is a click of the right button" data-t-attr="aria-label,title">
