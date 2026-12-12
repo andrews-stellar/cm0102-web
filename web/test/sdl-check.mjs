@@ -196,7 +196,7 @@ try {
     const paths = async (c) => (await c.keys()).map((r) => new URL(r.url).pathname);
     return [...await paths(await caches.open(`cm0102-shell-r-${release}`)), ...await paths(shell)];
   };
-  await p.waitForFunction(`(${keptPaths})().then((k) => Boolean(k) && Boolean(navigator.serviceWorker.controller))`, null, { timeout: 60000 }).catch(() => {});
+  for (const end = Date.now() + 60000; Date.now() < end && !(await p.evaluate(keptPaths)); ) await new Promise((r) => setTimeout(r, 500));   // asked from here: waitForFunction does not wait for an async answer
   const keptN = (await p.evaluate(keptPaths)) ?? [];
   check('after a start the page and the engine are kept for a start without a connection',
     ['/', '/loader.js', '/layout.js', '/files.json', '/engine/cm0102_recomp.js', '/engine/cm0102_recomp.wasm'].every((u) => keptN.includes(u)), `${keptN.length} kept`);

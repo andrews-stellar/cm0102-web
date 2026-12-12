@@ -41,6 +41,16 @@ const NO_CARD = { timeout: 300 };
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((r) => server.stdout.on('data', (d) => { process.stdout.write(`server: ${d}`); if (/open http/.test(d)) r(); }));
+  // Waits until the kept copy (sw.js) is a release (any, or this one): asked from here, as waitForFunction does not
+  // wait for an async answer.
+  const copyKept = async (pg, release = null, ms = 60000) => {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      const now = await pg.evaluate(async () => (await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text()) ?? null).catch(() => null);
+      if (now && (!release || now === release)) return now;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return null;
+  };
   let ok = true;
   const check = (what, cond, detail = '') => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`); ok &&= cond; };
   const b = await chromium.launch();
@@ -1991,7 +2001,7 @@ const NO_CARD = { timeout: 300 };
       await pg.click('#go');
       await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
       await pg.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration())?.active), null, { timeout: 20000 }).catch(() => {});
-      await pg.waitForFunction(async () => Boolean(await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text()), null, { timeout: 60000 }).catch(() => {});   // the copy: the page's files, files.json and the engine (a while after the start)
+      await copyKept(pg);   // the copy: the page's files, files.json and the engine (a while after the start)
       check('a while after the start the copy is kept: the pointer names its release', await pg.evaluate(async () => Boolean(await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text())),
         `${((await pg.textContent('#log')).match(/page: .*(copy|kept for).*/g) ?? ['no line of the copy in the log']).join(' | ').slice(0, 300)} :: ${JSON.stringify(await pg.evaluate(async () => ({ caches: await caches.keys(), sw: Boolean(navigator.serviceWorker.controller), fake: Boolean(window.__fake) })))} :: ${(await pg.textContent('#log')).split('\n').slice(-3).join(' | ').slice(0, 200)}`);
       // The page from the kept copy, the server up again for the rest (an iPhone, 17 November 2026: the page from the
@@ -2074,7 +2084,7 @@ const NO_CARD = { timeout: 300 };
         await pg.click('#go');
         await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
         await pg.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 }).catch(() => {});
-        await pg.waitForFunction(async () => Boolean(await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text()), null, { timeout: 60000 }).catch(() => {});   // the copy is made (on main: never; 20 s there)
+        await copyKept(pg);   // the copy is made (on main: never; 20 s there)
         await pg.waitForTimeout(500);
         await pg.close();
       };
@@ -2106,7 +2116,7 @@ const NO_CARD = { timeout: 300 };
         await pg.goto(home);
         await pg.waitForSelector('.box.error', { timeout: 60000 }).catch(() => {});
         const boxed = /memory/.test(await pg.textContent('#overlay').catch(() => ''));
-        await pg.waitForFunction(async (r) => (await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text()) === r, 'release-three', { timeout: 30000 }).catch(() => {});
+        await copyKept(pg, 'release-three');
         await pg.close();
         mode.down = true;
         pg = await ctx.newPage();
