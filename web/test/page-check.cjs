@@ -1993,7 +1993,7 @@ const NO_CARD = { timeout: 300 };
       await pg.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration())?.active), null, { timeout: 20000 }).catch(() => {});
       await pg.waitForFunction(async () => Boolean(await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text()), null, { timeout: 60000 }).catch(() => {});   // the copy: the page's files, files.json and the engine (a while after the start)
       check('a while after the start the copy is kept: the pointer names its release', await pg.evaluate(async () => Boolean(await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text())),
-        ((await pg.textContent('#log')).match(/page: .*(copy|kept for).*/g) ?? ['no line of the copy in the log']).join(' | ').slice(0, 300));
+        `${((await pg.textContent('#log')).match(/page: .*(copy|kept for).*/g) ?? ['no line of the copy in the log']).join(' | ').slice(0, 300)} :: ${JSON.stringify(await pg.evaluate(async () => ({ caches: await caches.keys(), sw: Boolean(navigator.serviceWorker.controller), fake: Boolean(window.__fake) })))} :: ${(await pg.textContent('#log')).split('\n').slice(-3).join(' | ').slice(0, 200)}`);
       // The page from the kept copy, the server up again for the rest (an iPhone, 17 November 2026: the page from the
       // copy while the Fly machine woke, then a newer loader.js from the server, which stopped on a missing element).
       // The copy's loader.js is marked; with the page from the copy, the loader must be the copy's too.

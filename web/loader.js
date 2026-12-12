@@ -1337,7 +1337,7 @@ async function keepCopyNow(info, withEngine) {
   const release = info.release;
   if (typeof release !== 'string' || !/^[\w.-]{1,64}$/.test(release) || !info.chosen || !('serviceWorker' in navigator)) return;
   const shell = await openCache(SHELL);
-  if (!shell) return;
+  if (!shell) { log('page: the copy for a start without a connection is not made: this browser gives no cache'); return; }
   const was = (await (await shell.match(COPY_CURRENT))?.text()) || null;
   const engine = ['js', 'wasm'].map((ext) => engineUrl(info.chosen, `cm0102_recomp.${ext}`));
   if (was !== release) {
@@ -1347,7 +1347,7 @@ async function keepCopyNow(info, withEngine) {
       if (!withEngine && !atStartBox) return;           // the player started: the rest waits for a quiet moment
       if (url !== '/files.json' && await files.match(url)) continue;       // from a load of this release that was cut
       let r;
-      try { r = await fetch(url, { cache: 'no-cache' }); } catch { return; }   // no connection now: the copy stays as it is
+      try { r = await fetch(url, { cache: 'no-cache' }); } catch (e) { log(`page: the copy for a start without a connection is not made: ${url} did not come (${e?.message ?? e})`); return; }   // the copy stays as it is
       if (!r.ok) { log(`page: the copy for a start without a connection is not made: ${url} gave ${r.status}`); return; }
       // files.json last: the server may have gone to a newer release while the files came; then this is not a copy.
       if (url === '/files.json' && (await r.clone().json().catch(() => null))?.release !== release) {
@@ -1362,7 +1362,7 @@ async function keepCopyNow(info, withEngine) {
     if (await shell.match(url)) continue;
     if (!withEngine) return;                           // the pointer waits for this release's engine
     let r;
-    try { r = await fetch(url, { cache: 'no-cache' }); } catch { return; }
+    try { r = await fetch(url, { cache: 'no-cache' }); } catch (e) { log(`page: the copy for a start without a connection is not made: ${url} did not come (${e?.message ?? e})`); return; }
     if (!r.ok) { log(`page: the copy for a start without a connection is not made: ${url} gave ${r.status}`); return; }
     await shell.put(url, r);
   }
