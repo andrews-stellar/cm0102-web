@@ -68,6 +68,9 @@ try {
     await p.goto(site.BASE);
     await toGame(p);
     await p.waitForTimeout(800);
+    // The game itself is as on main: it has the keys as soon as it runs, with no click, and again when a page dialog closes.
+    const game = await focused(p);
+    check('the game takes the keys without a click: the canvas has the focus once it runs', game.startsWith('canvas#canvas'), game);
     for (const [name, opener, dialog] of [['Help', '#help-open', '#help'], ['Settings', '#settings-open', '#account'], ['Saved games', '#saves-open', '#saves'], ['Squad Hub', '#editor-open', '#editor']]) {
       if (!await p.locator(opener).isVisible().catch(() => false)) { check(`${name}: its button is on the page`, false); continue; }
       await p.locator(opener).click();
@@ -78,7 +81,7 @@ try {
       await p.keyboard.press('Escape');
       await p.waitForTimeout(300);
       const back = await focused(p);
-      check(`${name}: closed, the focus goes back to its button or to the game`, back.startsWith('button') || back.startsWith('canvas') || back === 'body', back);
+      check(`${name}: closed, the keys are the game's again (the canvas has the focus)`, back.startsWith('canvas#canvas'), back);
     }
     // The tour (Help, Show the tour): its card has the focus, no button of it, and its keys still work.
     await p.locator('#help-open').click();
