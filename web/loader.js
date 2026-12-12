@@ -469,6 +469,7 @@ let report = null, saveInPlay = () => null;          // Send to the developer (r
 // quiet: a stop that is no error to look at (a save the game refused, endtext.js): no error report goes, and the box
 // has no Send to the developer.
 function fail(title, detail, { quiet = false } = {}) {
+  keepCopy({ withEngine: true });                    // a load that never starts the engine keeps the copy fresh too
   visit.end();                                       // the page stopped and says why: not a sudden stop
   stopped = true;                                    // no game to wait for: the cards show with the error box (cards.js)
   try { cards.refresh(); } catch { /* before the cards are made: they read stopped then */ }
@@ -1317,23 +1318,82 @@ async function bringIn(files) {
   }
 }
 
-// After a good start: the page and the engine into the cache that sw.js answers from when there is no connection.
-async function primeOffline(info) {
-  const cache = await openCache(SHELL);
-  if (!cache || !('serviceWorker' in navigator)) return;
+// The kept copy, for a start without a connection (sw.js): the page files and files.json of this release in a cache of
+// their own (cm0102-shell-r-<release>), the engine under its version in cm0102-shell, and the pointer there
+// (/__copy/current), which moves to this release only when all of it is kept. So the copy is always one whole release:
+// a load that is cut leaves the copy before it. It is made right after files.json came (withEngine false: the engine is
+// only fetched for it once the page has made or failed to make the engine, see the calls), so a load that never starts
+// the engine (out of memory, a blocked browser) refreshes it too, as long as its engine is the kept one. A page that
+// itself came from the copy keeps nothing: its files.json is the copy's.
+const COPY_CURRENT = '/__copy/current';
+let copyInfo = null, pageFromCopy = false, copying = Promise.resolve();
+function keepCopy({ withEngine }) {
+  const info = copyInfo;
+  if (!info || pageFromCopy) return copying;
+  copying = copying.then(() => keepCopyNow(info, withEngine)).catch((e) => log(`page: not kept for a start without a connection: ${e}`));
+  return copying;
+}
+async function keepCopyNow(info, withEngine) {
+  const release = info.release;
+  if (typeof release !== 'string' || !/^[\w.-]{1,64}$/.test(release) || !info.chosen || !('serviceWorker' in navigator)) return;
+  const shell = await openCache(SHELL);
+  if (!shell) return;
+  const was = (await (await shell.match(COPY_CURRENT))?.text()) || null;
   const engine = ['js', 'wasm'].map((ext) => engineUrl(info.chosen, `cm0102_recomp.${ext}`));
-  const wanted = [...(info.shell ?? []), '/files.json', ...engine];
-  for (const req of await cache.keys()) {
+  if (was !== release) {
+    const files = await openCache(`${SHELL}-r-${release}`);
+    if (!files) return;
+    for (const url of [...(info.shell ?? []), '/files.json']) {
+      if (url !== '/files.json' && await files.match(url)) continue;       // from a load of this release that was cut
+      let r;
+      try { r = await fetch(url, { cache: 'no-cache' }); } catch { return; }   // no connection now: the copy stays as it is
+      if (!r.ok) return;
+      // files.json last: the server may have gone to a newer release while the files came; then this is not a copy.
+      if (url === '/files.json' && (await r.clone().json().catch(() => null))?.release !== release) { await caches.delete(`${SHELL}-r-${release}`); return; }
+      await files.put(url, r);
+    }
+  }
+  for (const url of engine) {
+    if (await shell.match(url)) continue;
+    if (!withEngine) return;                           // the pointer waits for this release's engine
+    let r;
+    try { r = await fetch(url, { cache: 'no-cache' }); } catch { return; }
+    if (!r.ok) return;
+    await shell.put(url, r);
+  }
+  if (was !== release) {
+    await shell.put(COPY_CURRENT, new Response(release));
+    log(`page: kept for a start without a connection: release ${release}`);
+  }
+  for (const req of await shell.keys()) {
     const u = new URL(req.url);
-    if (u.pathname.startsWith('/engine/') && !engine.includes(u.pathname + u.search)) await cache.delete(req);
+    if (u.pathname.startsWith('/engine/') && !engine.includes(u.pathname + u.search)) await shell.delete(req);
   }
-  for (const url of wanted) {
-    try {
-      if (url.startsWith('/engine/') && await cache.match(url)) continue;
-      const r = await fetch(url, { cache: 'no-cache' });
-      if (r.ok) await cache.put(url, r);
-    } catch { /* offline now: the cache keeps what it has */ }
+  if (was !== release) navigator.serviceWorker.controller?.postMessage({ type: 'copied' });
+}
+// Where this tab's page came from, as the service worker noted it: { note: { from: 'copy' | 'server', release }, current }.
+function whence() {
+  const worker = navigator.serviceWorker?.controller;
+  if (!worker) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(null), 1500);
+    channel.port1.onmessage = (e) => { clearTimeout(timer); resolve(e.data ?? null); };
+    try { worker.postMessage({ type: 'whence' }, [channel.port2]); } catch { clearTimeout(timer); resolve(null); }
+  });
+}
+// After files.json: the log says when the page is the kept copy; a page from the server tells the worker its release
+// (its files then never come from another release, sw.js) and makes the copy.
+async function copyStep(info) {
+  const told = await whence().catch(() => null);
+  pageFromCopy = told?.note?.from === 'copy';
+  if (pageFromCopy) {
+    log(`page: this page came from the kept copy (${told.note.release ? `release ${told.note.release}` : 'from before releases were kept apart'}): the server did not answer in time, or there is no connection`);
+    return;
   }
+  if (typeof info.release === 'string') navigator.serviceWorker?.controller?.postMessage({ type: 'release', release: info.release });
+  copyInfo = info;
+  keepCopy({ withEngine: false });
 }
 
 // ---- The engine. ----
@@ -2148,7 +2208,7 @@ function runEngine(files, info) {
       };
       addEventListener('pagehide', onHide);
       document.addEventListener('visibilitychange', () => { if (document.hidden) onHide(); });
-      primeOffline(info).catch((e) => log(`page: not kept for a start without a connection: ${e}`));
+      keepCopy({ withEngine: true });
       if (editorAlone) { aloneStarted(editor); return; }
       keyboard = mountKeyboard({ log, layout, toast });
       // What the engine says about itself, a few times a second: the size of its picture, and the text entry that takes
@@ -2374,6 +2434,7 @@ async function yearInviteStep(info) {
 }
 
 function blocked(problems, note = { key: 'Nothing was downloaded.' }) {
+  keepCopy({ withEngine: true });                    // a load that never starts the engine keeps the copy fresh too
   stopped = true;                                    // no game to wait for: the cards show with the box (cards.js)
   try { cards.refresh(); } catch { /* before the cards are made: they read stopped then */ }
   status(() => t('This browser cannot run the game'));
@@ -2575,6 +2636,7 @@ async function start() {
   catch (e) { tabGameSet(null); fail({ key: 'The server does not answer' }, String(e)); return; }
   hopBase = typeof info.hop === 'string' && /^https?:\/\//.test(info.hop) ? info.hop : null;
   info.chosen = pickEngine(info);
+  await copyStep(info);
   if (!info.chosen) { fail({ key: 'The engine is not built' }, { key: 'Build it first: web/README.md, step 4.' }); return; }
   log(deviceMemoryLine());
   if (editorAlone) log(`page: the editor on its own, for the data set ${editorAlone.set}: the game does not start in this visit`);

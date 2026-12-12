@@ -1996,7 +1996,8 @@ const NO_CARD = { timeout: 300 };
       // copy while the Fly machine woke, then a newer loader.js from the server, which stopped on a missing element).
       // The copy's loader.js is marked; with the page from the copy, the loader must be the copy's too.
       await pg.evaluate(async () => {
-        const c = await caches.open('cm0102-shell');
+        const release = await (await (await caches.open('cm0102-shell')).match('/__copy/current')).text();
+        const c = await caches.open(`cm0102-shell-r-${release}`);
         const key = (await c.keys()).find((k) => new URL(k.url).pathname === '/loader.js');
         const text = await (await c.match(key)).text();
         await c.put(key, new Response(`window.__fromCopy = true;\n${text}`, { headers: { 'content-type': 'text/javascript' } }));
