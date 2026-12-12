@@ -1348,9 +1348,13 @@ async function keepCopyNow(info, withEngine) {
       if (url !== '/files.json' && await files.match(url)) continue;       // from a load of this release that was cut
       let r;
       try { r = await fetch(url, { cache: 'no-cache' }); } catch { return; }   // no connection now: the copy stays as it is
-      if (!r.ok) return;
+      if (!r.ok) { log(`page: the copy for a start without a connection is not made: ${url} gave ${r.status}`); return; }
       // files.json last: the server may have gone to a newer release while the files came; then this is not a copy.
-      if (url === '/files.json' && (await r.clone().json().catch(() => null))?.release !== release) { await caches.delete(`${SHELL}-r-${release}`); return; }
+      if (url === '/files.json' && (await r.clone().json().catch(() => null))?.release !== release) {
+        log('page: the copy for a start without a connection is not made: the server went to another release meanwhile');
+        await caches.delete(`${SHELL}-r-${release}`);
+        return;
+      }
       await files.put(url, r);
     }
   }
@@ -1359,7 +1363,7 @@ async function keepCopyNow(info, withEngine) {
     if (!withEngine) return;                           // the pointer waits for this release's engine
     let r;
     try { r = await fetch(url, { cache: 'no-cache' }); } catch { return; }
-    if (!r.ok) return;
+    if (!r.ok) { log(`page: the copy for a start without a connection is not made: ${url} gave ${r.status}`); return; }
     await shell.put(url, r);
   }
   if (was !== release) {
