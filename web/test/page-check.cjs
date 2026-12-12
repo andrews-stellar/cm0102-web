@@ -2105,9 +2105,11 @@ const NO_CARD = { timeout: 300 };
         await ctx.close();
       }
       // (b) A load that never starts the engine (out of memory) still makes the copy the new release, whole: with no
-      // connection after it, the page, its loader and files.json are all the new release's.
+      // connection after it, the page, its loader and files.json are all the new release's. (An iPhone: there the page
+      // makes the stand-in engine itself, so a refusal of its memory reaches the page.)
       {
-        const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } });
+        const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
+          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/141.0 Mobile/15E148 Safari/604.1' });
         Object.assign(mode, { release: null, slow: null, down: false });
         await firstStart(ctx);
         Object.assign(mode, { release: 'release-three' });
