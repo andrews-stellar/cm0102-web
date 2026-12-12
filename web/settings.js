@@ -13,6 +13,7 @@
 // the game's Options box has them on its Squads tab); Options the game's others. A patch still in early access for
 // this player is locked in the engine too (applyLocks, web_options.c): it runs at its default and the game's own Options
 // box leaves its row out, so the box is no way round the lock.
+import { openModal } from './modal.js';
 import { onLanguage, t } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -203,7 +204,7 @@ export function mountSettings({ module, running, log, onAccount = () => {}, acce
     // tab of options follow.
     refresh() { applyLocks(); if (dialog.open && (!$('settings-options').hidden || !$('settings-patches-panel').hidden)) drawGame(); },
     // Settings on a tab: 'options' (the gear), 'patches', 'backgrounds' or 'account' (account.js opens it so).
-    open(tab = 'options') { show(tab); if (!dialog.open) dialog.showModal(); },
+    open(tab = 'options') { show(tab); openModal(dialog); },
     // Settings, Options at the Colours row (Help, Colours): the choice in view with the focus, or, while the colours
     // are someone else's early access, the access line (its first link, else the line itself).
     openColours() {

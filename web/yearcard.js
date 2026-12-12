@@ -11,6 +11,7 @@
 // What it tells is only what the saves can tell truthfully: the careers, the finished seasons and their matches, the
 // trophies won, the biggest win and the worst defeat, the best scorer and the player of a season, the biggest signing
 // and sale. Play time is not in a save, so it is left out. A slide the saves have nothing for is skipped.
+import { openModal } from './modal.js';
 import { openCareer } from './career.js';
 import { feeText, SITE } from './review.js';
 import { listSaves } from './saves.js';
@@ -564,8 +565,7 @@ export function mountYearCard({ FS, readBlob, dir, saves = null, log = () => {},
     body.innerHTML = introHtml();
     setBack('green');
     const introStart = performance.now();
-    if (!dialog.open) dialog.showModal();
-    $('yearcard-x').focus({ preventScroll: true });
+    openModal(dialog);
     reading ??= readYear().finally(() => { reading = null; });
     let year = null;
     try { year = await reading; }

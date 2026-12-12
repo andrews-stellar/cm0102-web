@@ -64,6 +64,7 @@ export function mountTour({ doc = document, win = window, storage = null, steps 
     card = doc.createElement('div');
     card.id = 'tour';
     card.setAttribute('role', 'dialog');
+    card.tabIndex = -1;                        // the card itself holds the keys at first (Escape, Enter); no button of it is focused
     card.setAttribute('aria-modal', 'false');
     card.setAttribute('aria-labelledby', 'tour-title');
     card.innerHTML = `<p class="tour-count" id="tour-count"></p><h3 id="tour-title"></h3><p id="tour-text"></p>
@@ -107,15 +108,17 @@ export function mountTour({ doc = document, win = window, storage = null, steps 
     ring.classList.add('tour-target');
     words();
     place();
-    card.querySelector('#tour-next').focus({ preventScroll: true });
   }
 
   // A language chosen while the card is up: the card in it at once.
   onLanguage(() => { if (card && list[at]) { words(); place(); } });
 
-  // Escape in the card ends the tour.
+  // Escape in the card ends the tour; Enter with the card itself focused (nothing of it is, at first: the owner, 12
+  // December 2026) goes to the next step.
   const onKey = (e) => {
-    if (card && e.key === 'Escape' && e.target instanceof Node && card.contains(e.target)) { e.preventDefault(); end(); }
+    if (!card || !(e.target instanceof Node) || !card.contains(e.target)) return;
+    if (e.key === 'Escape') { e.preventDefault(); end(); }
+    else if (e.key === 'Enter' && e.target === card) { e.preventDefault(); card.querySelector('#tour-next').click(); }
   };
 
   function end() {
@@ -140,6 +143,7 @@ export function mountTour({ doc = document, win = window, storage = null, steps 
     win.addEventListener('resize', place);
     unhookKey = onPageKey?.(onKey) ?? null;
     go(0);
+    card.focus({ preventScroll: true });
     onStart();
     return true;
   }

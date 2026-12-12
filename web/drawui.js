@@ -1,5 +1,6 @@
 // The monthly draw on the page (draw.mjs; docs/specs/2026-11-29-monthly-draw-spec.md): the card that tells of it (once a
 // month in this browser, until the player joins), the Join dialog, the winner's card, and the draw's line in Account.
+import { openModal } from './modal.js';
 import { language, onLanguage, t, tn } from './i18n.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -87,7 +88,7 @@ export function mountDraw({ account, toast, log = () => {} }) {
 
   function openJoin() {
     dialog.querySelector('#draw-note').textContent = '';
-    dialog.showModal();
+    openModal(dialog);
   }
   if (dialog) {
     dialog.querySelector('#draw-cancel').onclick = () => dialog.close();

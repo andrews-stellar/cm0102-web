@@ -4,6 +4,7 @@
 //   backups/ first, so Load Game lists the edited save and Saved games the old one.
 // - A data set (dataset.js): a folder of Databases in the user folder with the 20 database files, which the game lists
 //   under Database when a new game starts (src/recomp_rt/win/dbfolders.h). A new one is a copy of the game's own data.
+import { openModal } from './modal.js';
 import { ATTRIBUTES, FORMATIONS, MANAGER_HIDDEN, PERSONALITY, POSITIONS, STAFF_JOBS, SaveGame, clubFinances, clubInfo, clubNationName, managerAttributes, managerName as ownManagerName, nonPlayers, writeClub, writeManagerAttributes, writeManagerName } from './savedit.js';
 import { ATTRIBUTES as DATA_ATTRIBUTES, DATA_SET_FILES, DataSet, dateShift } from './dataset.js';
 import { copyFile, listSaves, readBlob, readBytes, storeSave } from './saves.js';
@@ -337,7 +338,7 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
 
   async function openSave(file) {
     kind = 'save'; name = file; edited = new Set(); backedUp = false; current = null; lists = undefined;
-    if (!dialog.open) dialog.showModal();
+    openModal(dialog);
     showEditing(file);
     list.innerHTML = `<p class="small">${esc(t('Opening the saved game…'))}</p>`;
     say(isRunning() ? () => t('Loaded in the game now? Save here, then load it again in the game: saving in the game first would undo these changes.') : '');
@@ -350,7 +351,6 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
       onActivity({ phase: 'editor open', players: playerCount });
       dirty();
       redrawList();                                   // the Scout, if it was chosen while the save opened
-      if (pane === 'players') search.focus();
     } catch (e) {
       model = null;
       list.innerHTML = '';
@@ -382,7 +382,7 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
     if (await opensAlone({ name: n, players: await playersOf(n) })) return;
     kind = 'set'; name = n; edited = new Set(); current = null; clubs = null; nations = null; lists = null;
     ownClub.reset(); ownPlayer.reset();
-    if (!dialog.open) dialog.showModal();
+    openModal(dialog);
     showEditing(n);
     list.innerHTML = `<p class="small">${esc(t('Opening the data set…'))}</p>`;
     say('');
@@ -412,7 +412,6 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
       }
       dirty();
       results();
-      search.focus();
     } catch (e) {
       model = null;
       list.innerHTML = '';
@@ -1419,6 +1418,6 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
     openSet,
     // The account changed (account.js): the Scout's matches for the account as it is now.
     redraw() { if (dialog.open && model && pane === 'ownplayer') ownPlayer.draw(); else if (dialog.open && model && pane === 'ownclub') ownClub.draw(); else if (dialog.open && model && pane === 'scout') runScout(); else if (dialog.open && model && pane === 'managers') drawManagers(); else if (dialog.open && model && pane === 'clubs') drawClubs(); else if (dialog.open && model && pane === 'players') results(); },
-    open() { if (!dialog.open) dialog.showModal(); say(''); showHome(); },
+    open() { openModal(dialog); say(''); showHome(); },
   };
 }

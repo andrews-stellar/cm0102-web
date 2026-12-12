@@ -6,6 +6,7 @@
 // What was seen is kept per account on the server when signed in (cloud.mjs setShown), so a new device does not show
 // it again, and per browser (localStorage cm0102-news-seen) otherwise. For every player, not early access (the owner's
 // decision, 7 December 2026).
+import { openModal } from './modal.js';
 import { onLanguage, t } from './i18n.js';
 import { badgeHtml, earlyDate } from './early.js';
 import { FEATURES } from './features.js';
@@ -84,9 +85,12 @@ const icon = (where) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[wher
 // replay(): 'returning' or 'new' while an admin replays the start on the preview (loader.js, Help): the account's server
 // marker reads as the release before the latest ('returning') or none ('new'), and nothing goes up to the server.
 export function mountWhatsNew({ account, showMe = () => {}, canShow = () => true, onChange = () => {}, storage = null, log = () => {},
-  news: allNews = NEWS, features = FEATURES, doc = document, replay = () => null } = {}) {
+  news: allNews = NEWS, features = FEATURES, doc = document, replay = () => null, onPageKey = null } = {}) {
   const dialog = doc.getElementById('whatsnew'), body = doc.getElementById('whatsnew-body');
   const helpOpen = doc.getElementById('help-open'), helpNew = doc.getElementById('help-news-new');
+  // The panel opens with the focus on itself, not on its OK button (the owner, 12 December 2026): Enter, which pressed that
+  // button, still closes it (keyboard.js keeps the page's keys from the game while a dialog is open).
+  onPageKey?.((e) => { if (dialog?.open && e.key === 'Enter' && e.target === dialog) doc.getElementById('whatsnew-ok')?.click(); });
   // The releases out today, on the page's clock (an admin's pretend day reads at each use, so a reload is not needed).
   const out = () => outOn(allNews);
   let news = out(), latest = news[0]?.id ?? null;
@@ -143,8 +147,7 @@ export function mountWhatsNew({ account, showMe = () => {}, canShow = () => true
   function open(c) {
     content = c;
     draw();
-    dialog.showModal();
-    dialog.querySelector('#whatsnew-ok')?.focus({ preventScroll: true });
+    openModal(dialog);
     onChange();
     return new Promise((r) => { closed = r; });
   }

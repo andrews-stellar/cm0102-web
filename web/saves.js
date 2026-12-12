@@ -6,6 +6,7 @@
 // The game writes *.sav files in the user folder (src/recomp_rt/win/files.c; the option save_folder can name another
 // folder, which the browser build does not use). A save in progress is temp_save_file.sav, renamed when it is done;
 // older copies are in backups/ (option save_backups).
+import { openModal } from './modal.js';
 import { ownable, toStoredBlob } from './disk.js';
 import { zipOfBlobs } from './zip.js';
 import { sortUpload } from './upload.js';
@@ -533,7 +534,7 @@ export function mountSavesPanel({ FS, sync, log, cloud = () => null, promo = () 
   }
   wireMenus(list);
 
-  document.getElementById('saves-open').onclick = () => { say(''); render(); dialog.showModal(); };
+  document.getElementById('saves-open').onclick = () => { say(''); render(); openModal(dialog); };
   document.getElementById('saves-close').onclick = () => dialog.close();
   document.getElementById('saves-upload').onclick = () => input.click();
   // One zip of everything (zipOfBlobs: the files of the vault go from disk, not through memory).
