@@ -2029,6 +2029,96 @@ const NO_CARD = { timeout: 300 };
       await ctx.close();
     }
 
+    // The kept copy and a new release (web/README.md, "As an app"; the year story's author, 12 December 2026). A small
+    // proxy in front of the server plays a release: files.json names it, the page (a meta) and loader.js (a line)
+    // carry it; it can hold one file back, and it can be down.
+    {
+      const http = require('node:http');
+      const mode = { release: null, slow: null, slowMs: 0, down: false };
+      const proxy = http.createServer((req, res) => {
+        if (mode.down) { req.socket.destroy(); return; }
+        const pathOnly = req.url.split('?')[0];
+        const marked = mode.release && ['/', '/files.json', '/loader.js'].includes(pathOnly) ? mode.release : null;
+        const pass = () => {
+          const headers = { ...req.headers, host: `127.0.0.1:${PORT}` };
+          if (marked) { delete headers['if-none-match']; delete headers['if-modified-since']; headers['accept-encoding'] = 'identity'; }
+          const up = http.request({ host: '127.0.0.1', port: PORT, path: req.url, method: req.method, headers }, (r) => {
+            if (!marked || r.statusCode !== 200) { res.writeHead(r.statusCode, r.headers); r.pipe(res); return; }
+            const chunks = [];
+            r.on('data', (c) => chunks.push(c));
+            r.on('end', () => {
+              let body = Buffer.concat(chunks).toString();
+              if (pathOnly === '/files.json') body = JSON.stringify({ ...JSON.parse(body), release: marked });
+              else if (pathOnly === '/') body = body.replace('<head>', `<head><meta name="check-release" content="${marked}">`);
+              else body = `window.__loaderOf = ${JSON.stringify(marked)};\n${body}`;
+              const h = { ...r.headers };
+              for (const k of ['content-length', 'etag', 'last-modified']) delete h[k];
+              res.writeHead(200, h);
+              res.end(body);
+            });
+          });
+          up.on('error', () => res.destroy());
+          req.pipe(up);
+        };
+        if (mode.slow?.test(req.url)) setTimeout(pass, mode.slowMs); else pass();
+      });
+      await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+      const home = `http://127.0.0.1:${proxy.address().port}/`;
+      const firstStart = async (ctx) => {
+        const pg = await ctx.newPage();
+        await pg.goto(home);
+        await pg.waitForSelector('#go');
+        await pg.click('#go');
+        await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
+        await pg.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 }).catch(() => {});
+        await pg.waitForTimeout(5000);                  // the copy is made
+        await pg.close();
+      };
+      const whatRan = (pg) => pg.evaluate(() => ({ page: document.querySelector('meta[name="check-release"]')?.content ?? 'old', loader: window.__loaderOf ?? 'old' })).catch((e) => ({ page: 'none', loader: String(e).slice(0, 60) }));
+      // (a) A new release, and its loader.js comes 8 s late: the page came from the server, so its loader is the
+      // server's, however late; never the copy's old one beside the new page.
+      {
+        const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } });
+        Object.assign(mode, { release: null, slow: null, down: false });
+        await firstStart(ctx);
+        Object.assign(mode, { release: 'release-two', slow: /^\/loader\.js/, slowMs: 8000 });
+        const pg = await ctx.newPage();
+        await pg.goto(home);
+        await pg.waitForFunction(() => window.__fake || document.querySelector('#go, .box.error'), null, { timeout: 40000 }).catch(() => {});
+        const ran = await whatRan(pg);
+        check('a new release whose loader.js comes late: the new page runs the new loader, not the kept copy\'s old one',
+          ran.page === 'release-two' && ran.loader === 'release-two', JSON.stringify(ran));
+        await ctx.close();
+      }
+      // (b) A load that never starts the engine (out of memory) still makes the copy the new release, whole: with no
+      // connection after it, the page, its loader and files.json are all the new release's.
+      {
+        const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } });
+        Object.assign(mode, { release: null, slow: null, down: false });
+        await firstStart(ctx);
+        Object.assign(mode, { release: 'release-three' });
+        await ctx.addInitScript(() => { const no = () => Promise.reject(new RangeError('Out of memory')); WebAssembly.instantiateStreaming = no; WebAssembly.instantiate = no; });
+        let pg = await ctx.newPage();
+        await pg.goto(home);
+        await pg.waitForSelector('.box.error', { timeout: 60000 }).catch(() => {});
+        const boxed = /memory/.test(await pg.textContent('#overlay').catch(() => ''));
+        await pg.waitForTimeout(6000);                  // the copy is made
+        await pg.close();
+        mode.down = true;
+        pg = await ctx.newPage();
+        await pg.goto(home).catch(() => {});
+        await pg.waitForSelector('#go, .box.error', { timeout: 40000 }).catch(() => {});
+        const ran = await whatRan(pg);
+        const log = await pg.textContent('#log').catch(() => '');
+        const filesOf = await pg.evaluate(async () => (await (await fetch('/files.json')).json()).release).catch(() => 'none');
+        check('an out-of-memory load of a new release still refreshes the kept copy: with no connection the whole new build comes, and the log says where from',
+          boxed && ran.page === 'release-three' && ran.loader === 'release-three' && filesOf === 'release-three'
+          && /page: this page came from the kept copy \(release release-three\)/.test(log), `${boxed} ${JSON.stringify(ran)} ${filesOf} | ${(log.match(/page: this page came.*/) ?? ['no line'])[0]}`);
+        await ctx.close();
+      }
+      proxy.close();
+    }
+
     // A page from before one tab at a time (it takes no turn) in another tab. The saves' storage is now version 2: a
     // page of the last code closes its version 1 connection when asked and cannot open it again, so it writes nothing
     // more there; an older one that keeps its connection holds the new page up, which says so and goes on once it closes.
