@@ -74,7 +74,8 @@ const NO_CARD = { timeout: 300 };
     // page makes from a Blob.
     const REFUSE_ALL = 'WebAssembly.Memory = function () { throw new RangeError("could not allocate memory"); };';
     // In a Worker: no memory over 128 MB (the out-of-memory probe, memcheck.js largestMemoryNow).
-    const REFUSE_OVER_128 = '{ const R = WebAssembly.Memory; if (typeof WorkerGlobalScope !== "undefined") { WebAssembly.Memory = function (d) { if (d && d.initial > 2048) throw new RangeError("Out of memory"); return new R(d); }; } }';
+    // Its answer comes 1.5 s late, so that the box is there, and a button of it focused, before the line arrives.
+    const REFUSE_OVER_128 = '{ const R = WebAssembly.Memory; if (typeof WorkerGlobalScope !== "undefined") { WebAssembly.Memory = function (d) { if (d && d.initial > 2048) throw new RangeError("Out of memory"); return new R(d); }; const say = self.postMessage.bind(self); self.postMessage = (m) => setTimeout(() => say(m), 1500); } }';
     const REFUSE_LARGE = '{ const M = WebAssembly.Memory; WebAssembly.Memory = function (d) { if (d.initial > 1000) throw new RangeError("could not allocate memory"); return new M(d); }; WebAssembly.Memory.prototype = M.prototype; }';
     const inWorkersToo = (src) => `${src}\n{ const make = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => make(b instanceof Blob && /javascript/.test(b.type) ? new Blob([${JSON.stringify(`${src}\n`)}, b], { type: b.type }) : b); }`;
     let g = await gate('no JSPI', { suspend: 'jspi', init: () => { delete WebAssembly.Suspending; } });
@@ -254,7 +255,14 @@ const NO_CARD = { timeout: 300 };
         WebAssembly.Memory.prototype = Real.prototype;
         window.open = (...a) => { window.__opened.push(a); return null; };
       })})();`, after: async (pg) => {
+        // The player has tabbed to Start again before the probe's answer comes (the owner, 12 December 2026): the
+        // line goes into the box without the box being made anew, so the button keeps the keyboard.
+        const lineThere = () => /page: out of memory:/.test(document.getElementById('log').textContent);
+        const early = !(await pg.evaluate(lineThere));
+        await pg.focus('#fail-again');
+        const again = await pg.evaluateHandle(() => document.getElementById('fail-again'));
         await pg.waitForFunction(() => /page: out of memory:/.test(document.getElementById('log').textContent), null, { timeout: 8000 }).catch(() => {});
+        const focus = { early, id: await pg.evaluate(() => document.activeElement?.id ?? ''), same: await pg.evaluate((el) => document.activeElement === el && el.isConnected, again) };
         await pg.waitForTimeout(300);                              // the report goes right after the line
         // The box on a narrow phone (the owner's iPhone, 12 December 2026: the text cut off on the right, the buttons
         // past the edge): nothing of it is wider than the window, with a long word in its log lines too.
@@ -267,7 +275,7 @@ const NO_CARD = { timeout: 300 };
         await pg.evaluate(() => { const pre = document.querySelector('#overlay pre'); if (pre) pre.textContent += `\npage: at getWasmTableEntry@https://preview.example.app/engine/cm0102_recomp.js?v=${'x'.repeat(80)}:1:97336`; });
         const fitLong = await fits();
         const before = { made: await pg.evaluate(() => window.__made), nudges: await pg.evaluate(() => window.__nudges), fit, fitLong,
-          inPage: await pg.evaluate(() => window.__inPage ?? 0), logNow: await pg.textContent('#log'),
+          inPage: await pg.evaluate(() => window.__inPage ?? 0), logNow: await pg.textContent('#log'), focus,
           boxNow: (await pg.textContent('#overlay')).replace(/\s+/g, ' '),
           buttons: await pg.locator('#overlay button').allTextContents() };
         await pg.click('#fail-newtab');
@@ -288,6 +296,8 @@ const NO_CARD = { timeout: 300 };
       // drawn. The box is drawn again with it.
       check('the out-of-memory box itself shows the "largest memory" line, for a screenshot',
         /page: out of memory: the largest memory the browser still gives is 128 MB/.test(g.after.boxNow), g.after.boxNow.slice(-260));
+      check('the line arrives after the player tabbed to Start again: the same button still has the keyboard',
+        g.after.focus.early && g.after.focus.id === 'fail-again' && g.after.focus.same, JSON.stringify(g.after.focus));
       // Review C113: the probe's memories are a Worker's (ended at once); the page itself made none over one page.
       check('the probe of the largest memory makes nothing in the page (a Worker that is ended)', g.after.inPage <= 1, `${g.after.inPage} pages in the page`);
       // Review C112: the automatic report of the box carries that line.
