@@ -752,6 +752,33 @@ try {
       check('the pill in the bar: closed, it stays hidden after a reload', await p.locator('#year-pill').isHidden() && await p.locator('#yi-chip').count() === 0);
       await ctx.close();
     }
+    // Review C115: in the bar, the pill shows its words or does not show at all, and it never makes the bar's buttons
+    // lose their names sooner than without it (main): at 768, 1024 and 1140 px, in English and German.
+    for (const lang of ['en', 'de']) {
+      const { ctx, p } = await page(ME(), { clock: '2026-12-21T10:00:00Z', local: { ...seen, [INVITE_KEY]: '1', 'cm0102-lang': lang }, view: { viewport: { width: 1440, height: 900 } } });
+      await saveHere(p);
+      await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+      await toGame(p);
+      for (const width of [768, 1024, 1140]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p.waitForTimeout(400);
+        const r = await p.evaluate(async () => {
+          const pill = document.getElementById('year-pill'), bar = document.getElementById('bar'), open = document.getElementById('year-pill-open');
+          const shown = pill.offsetParent !== null, words = shown ? open.innerText.trim() : '';
+          const name = open.getAttribute('aria-label') || open.innerText.trim();
+          const withPill = bar.classList.contains('compact');
+          pill.hidden = true;                    // as without the pill (closed, or main): the bar fits itself again
+          await new Promise((k) => setTimeout(k, 300));
+          const without = bar.classList.contains('compact');
+          pill.hidden = false;
+          await new Promise((k) => setTimeout(k, 300));
+          return { shown, words, name, withPill, without };
+        });
+        check(`the pill in the bar, ${lang}, ${width} px: its words or not at all, a name always, and the bar's buttons keep their names as without it`,
+          (!r.shown || r.words.length > 3) && r.name.length > 3 && r.withPill === r.without, JSON.stringify(r));
+      }
+      await ctx.close();
+    }
     // The owner, 11 December 2026: a lookup of the saves that never answers (a stuck browser storage) must not keep the
     // player from the game: past its time, no invite and no chip this time, said in the log, and not marked as had.
     {
