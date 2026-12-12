@@ -1991,7 +1991,7 @@ const NO_CARD = { timeout: 300 };
       await pg.click('#go');
       await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
       await pg.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration())?.active), null, { timeout: 20000 }).catch(() => {});
-      await pg.waitForTimeout(4000);                    // primeOffline: the page's files, files.json and the engine
+      await pg.waitForFunction(async () => Boolean(await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text()), null, { timeout: 60000 }).catch(() => {});   // the copy: the page's files, files.json and the engine (a while after the start)
       // The page from the kept copy, the server up again for the rest (an iPhone, 17 November 2026: the page from the
       // copy while the Fly machine woke, then a newer loader.js from the server, which stopped on a missing element).
       // The copy's loader.js is marked; with the page from the copy, the loader must be the copy's too.
@@ -2072,7 +2072,8 @@ const NO_CARD = { timeout: 300 };
         await pg.click('#go');
         await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
         await pg.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 }).catch(() => {});
-        await pg.waitForTimeout(5000);                  // the copy is made
+        await pg.waitForFunction(async () => Boolean(await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text()), null, { timeout: 60000 }).catch(() => {});   // the copy is made (on main: never; 20 s there)
+        await pg.waitForTimeout(500);
         await pg.close();
       };
       const whatRan = (pg) => pg.evaluate(() => ({ page: document.querySelector('meta[name="check-release"]')?.content ?? 'old', loader: window.__loaderOf ?? 'old' })).catch((e) => ({ page: 'none', loader: String(e).slice(0, 60) }));
@@ -2103,7 +2104,7 @@ const NO_CARD = { timeout: 300 };
         await pg.goto(home);
         await pg.waitForSelector('.box.error', { timeout: 60000 }).catch(() => {});
         const boxed = /memory/.test(await pg.textContent('#overlay').catch(() => ''));
-        await pg.waitForTimeout(6000);                  // the copy is made
+        await pg.waitForFunction(async (r) => (await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text()) === r, 'release-three', { timeout: 30000 }).catch(() => {});
         await pg.close();
         mode.down = true;
         pg = await ctx.newPage();

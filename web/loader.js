@@ -1321,12 +1321,12 @@ async function bringIn(files) {
 // The kept copy, for a start without a connection (sw.js): the page files and files.json of this release in a cache of
 // their own (cm0102-shell-r-<release>), the engine under its version in cm0102-shell, and the pointer there
 // (/__copy/current), which moves to this release only when all of it is kept. So the copy is always one whole release:
-// a load that is cut leaves the copy before it. It is made right after files.json came (withEngine false: the engine is
-// only fetched for it once the page has made or failed to make the engine, see the calls), so a load that never starts
-// the engine (out of memory, a blocked browser) refreshes it too, as long as its engine is the kept one. A page that
+// a load that is cut leaves the copy before it. It is also made at the start box (withEngine false: the engine is
+// only fetched for it once the page has made or failed to make the engine, see keepCopyWhenQuiet), so a load that never
+// starts the engine (out of memory, a blocked browser, a tab closed at the start box) refreshes it too. A page that
 // itself came from the copy keeps nothing: its files.json is the copy's.
 const COPY_CURRENT = '/__copy/current';
-let copyInfo = null, pageFromCopy = false, copying = Promise.resolve();
+let copyInfo = null, pageFromCopy = false, copying = Promise.resolve(), atStartBox = false;
 function keepCopy({ withEngine }) {
   const info = copyInfo;
   if (!info || pageFromCopy) return copying;
@@ -1344,6 +1344,7 @@ async function keepCopyNow(info, withEngine) {
     const files = await openCache(`${SHELL}-r-${release}`);
     if (!files) return;
     for (const url of [...(info.shell ?? []), '/files.json']) {
+      if (!withEngine && !atStartBox) return;           // the player started: the rest waits for a quiet moment
       if (url !== '/files.json' && await files.match(url)) continue;       // from a load of this release that was cut
       let r;
       try { r = await fetch(url, { cache: 'no-cache' }); } catch { return; }   // no connection now: the copy stays as it is
@@ -1393,7 +1394,15 @@ async function copyStep(info) {
   }
   if (typeof info.release === 'string') navigator.serviceWorker?.controller?.postMessage({ type: 'release', release: info.release });
   copyInfo = info;
-  keepCopy({ withEngine: false });
+}
+// When the copy is made (the owner, 12 December 2026: never while the engine starts or a game is saved, so that it
+// takes no memory or connection from them on a weak phone): while the start box waits for the player (nothing else
+// loads then; the engine is not fetched for it), COPY_AFTER_MS after the engine started, and only once no save is being
+// written, and from an error box or a blocked start (nothing else runs there).
+const COPY_AFTER_MS = 15000;
+function keepCopyWhenQuiet() {
+  const go = () => { if (storing || syncing) setTimeout(go, 2000); else keepCopy({ withEngine: true }); };
+  setTimeout(go, COPY_AFTER_MS);
 }
 
 // ---- The engine. ----
@@ -2208,7 +2217,7 @@ function runEngine(files, info) {
       };
       addEventListener('pagehide', onHide);
       document.addEventListener('visibilitychange', () => { if (document.hidden) onHide(); });
-      keepCopy({ withEngine: true });
+      keepCopyWhenQuiet();
       if (editorAlone) { aloneStarted(editor); return; }
       keyboard = mountKeyboard({ log, layout, toast });
       // What the engine says about itself, a few times a second: the size of its picture, and the text entry that takes
@@ -2767,6 +2776,8 @@ async function start() {
     // The first visit, or part of the files: one click before a large download.
     status(() => t('Ready'));
     const me = await Promise.race([account.ready, new Promise((r) => setTimeout(r, 1500))]);
+    atStartBox = true;
+    keepCopy({ withEngine: false });                   // while the box waits for the player; it stops when they start
     await new Promise((r) => {
       overlay(() => `<h1>${t('CM 01/02, in your browser')}</h1>
       <p>${toGet > 0 ? (have ? t('{size} of game files download into this browser once ({here} are here already).', { size: mb(toGet), here: mb(have) })
@@ -2779,6 +2790,7 @@ async function start() {
       <div class="row"><button class="primary" id="go">${t('Start the game')}</button><span class="free-note">${t('Free · no account, no payment')}</span></div>
       ${plansForStart(me)}`, '', { go: () => { if (lowWarn) { try { localStorage.setItem(LOW_KEY, '1'); } catch { /* told again next time */ } } r(); }, 'go-plans': (e) => { e.preventDefault(); account.open(); }, 'go-signin': (e) => { e.preventDefault(); account.open(); } });
     });
+    atStartBox = false;
   }
   if (!await myTurn()) return;
   visitBegan = Date.now();

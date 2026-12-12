@@ -22,7 +22,7 @@ const releaseCache = (release) => `${SHELL}-r-${release}`;
 const tabKey = (id) => `/__copy/tab/${id}`;
 
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim().then(() => tidy()).catch(() => {})));
 
 // The release that is the copy, or null (none yet: the copy from before releases, if any).
 async function current() {
@@ -88,7 +88,9 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(file(e.request, e.clientId));
 });
 
-// What is no longer of use: the caches of releases that are neither the copy nor a living tab's, the notes of tabs
+// What is kept at most: the copy's release and those of the tabs that are open now (a tab's files must stay one
+// release). Everything else goes, when the copy moves and when the worker starts anew:
+// the caches of releases that are neither the copy nor a living tab's, the notes of tabs
 // that are gone, and, once there is a copy of a release, the page files from before releases.
 async function tidy() {
   const shell = await caches.open(SHELL);
