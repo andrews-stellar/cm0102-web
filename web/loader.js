@@ -474,7 +474,8 @@ function fail(title, detail, { quiet = false } = {}) {
   const titleEn = english(title), detailEn = english(detail);
   status(() => shown(title));
   if (quiet) log(`page: ${titleEn}: ${detailEn}`);
-  let last = lines.slice(-8).join('\n');             // the box's lines; an out-of-memory box gets one more below
+  const last = lines.slice(-8).join('\n');
+  let late = '';                                      // an out-of-memory box's one more line, which comes after the box
   const tell = () => { if (!quiet) stats?.report(`${titleEn}: ${detailEn}`, lines.slice(-60), 'fail'); };
   // The memory of a tab is only given back for sure when the tab is closed (a page that loaded again in the same tab
   // once kept the game before it: letEngineGo), so that is the first thing to try.
@@ -493,16 +494,19 @@ function fail(title, detail, { quiet = false } = {}) {
       const line = (`page: out of memory: the largest memory the browser still gives is ${r.mb === null ? 'not known (no Worker answered)' : `${r.mb} MB`} (asked: ${PROBE_MB.join(', ')}); load ${tabLoads || '?'} of the page in this tab${inApp ? ', in the app on the home screen' : ''}`);
       log(line);
       // Into the box too, which was drawn before the answer came: a screenshot of the box then carries the line (the
-      // owner's iPhone, 12 December 2026). Only while this box is still the one shown.
-      last = last ? `${last}\n${line}` : line;
-      if (overlayNow === shownBox) drawOverlay(overlayNow.html(), overlayNow.kind);
+      // owner's iPhone, 12 December 2026). Only the line's own element gets its text: the box is not made anew, so
+      // the button the player has tabbed to keeps the keyboard. A later redraw (another language) has it from `late`.
+      late = line;
+      const el = overlayNow === shownBox ? document.getElementById('fail-late') : null;
+      if (el) { el.textContent = line; el.hidden = false; }
       tell();
     });
   } else tell();
   const memory = () => (outOfMemory ? `<p>${t('The browser ran out of memory for the game.')} ${
     t('{close}: loading the page again in this same tab does not give its memory back.', { close: `<b>${inApp ? t('Close the app and open it again') : t('Close this tab and open the game in a new one')}</b>` })} ${
     t('If it happens again, close the other tabs of this site, or quit the browser and open it again.')} ${t('Your saves stay in this browser.')}</p>` : '');
-  overlay(() => `<h1>${esc(shown(title))}</h1><p>${esc(shown(detail))}</p>${memory()}${last ? `<pre class="small" style="white-space:pre-wrap;margin:0 0 14px">${esc(last)}</pre>` : ''}
+  overlay(() => `<h1>${esc(shown(title))}</h1><p>${esc(shown(detail))}</p>${memory()}${last ? `<pre class="small" style="white-space:pre-wrap;margin:0 0 14px">${esc(last)}</pre>` : ''}${
+    outOfMemory ? `<pre class="small" id="fail-late" style="white-space:pre-wrap;margin:-8px 0 14px"${late ? '' : ' hidden'}>${esc(late)}</pre>` : ''}
     <div class="row">${outOfMemory && !inApp ? `<button class="primary" id="fail-newtab">${t('Open in a new tab')}</button>` : ''}<button${outOfMemory && !inApp ? '' : ' class="primary"'} id="fail-again">${t('Start again')}</button>${report && !quiet ? `<button id="fail-report">${t('Send to the developer')}</button>` : ''}<span class="small">${t('Your saves stay in this browser.')}</span></div>`, 'error', {
     'fail-report': () => report?.open({ message: `${titleEn}: ${detailEn}`, shown: () => `${shown(title)}: ${shown(detail)}`, where: 'the error box' }),
     // Out of memory: the game in a new tab, from the click. A tab that window.open makes runs in this tab's process in

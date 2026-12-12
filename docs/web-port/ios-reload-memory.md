@@ -255,8 +255,9 @@ The preview with the hop (b61ec231), the same iPhone, 81 tabs: the box again. It
 came back from the hop was refused as well. Whether it had a process of its own is not known.
 
 The line "out of memory: the largest memory the browser still gives …" was not in the screenshot: it is logged when
-the probe's Worker answers, after the box is drawn. The box is now drawn again with that line under its log lines
-(`loader.js` `fail`), so a screenshot carries it. A report without the player's yes to statistics is still not sent.
+the probe's Worker answers, after the box is drawn. The box now has an element of its own for that line, under its log lines,
+which gets its text when the answer comes (`loader.js` `fail`, `#fail-late`): a screenshot carries it, and the box is
+not made anew, so a button the player has tabbed to keeps the keyboard. A report without the player's yes to statistics is still not sent.
 
 What the owner's next checks tell: a tab opened by hand that starts means the limit is the page's process and Chrome
 on iOS did not give the hop a new one; refused there but fine after quitting Chrome means the limit is across
