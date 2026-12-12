@@ -686,25 +686,53 @@ try {
       await shot(p, `strip-game-${name.replace(/\W+/g, '-')}`);
       await ctx.close();
     }
-    // Had already: no invite again; the strip on the start screen opens the story; its ✕ hides it for good (after a
-    // reload too), and the game's picture takes the room back; Start the game and the box's links as before.
+    // Had already: no invite again. On the start screen the pill above the start box (the owner, 12 December 2026: "I
+    // liked this kind of wrap 2026 year style button, just add an X to close"), not the strip; its ✕ hides it for good
+    // (after a reload too), never opens the story, and the story stays in Help.
+    {
+      const { ctx, p } = await page(ME(), { clock: '2026-12-21T10:00:00Z', local: { ...seen, [INVITE_KEY]: '1' }, view: { ...devices['iPhone 13'] } });
+      await saveHere(p);
+      await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+      check('the invite: had once, not again', await p.locator('#overlay .year-invite').count() === 0);
+      const pill = await p.locator('#yi-chip').isVisible().catch(() => false);
+      check('the pill after the invite, on the start screen, in place of the strip', pill && await p.locator('#year-strip').isHidden(), await p.locator('#overlay').innerText().catch(() => ''));
+      const x = await p.evaluate(() => { const e = document.getElementById('yi-chip-x'); if (!e) return null; const b = e.getBoundingClientRect(); return { w: b.width, h: b.height, label: e.getAttribute('aria-label'), focused: document.activeElement === e || document.activeElement === document.getElementById('yi-chip') }; });
+      check('the pill: a ✕ inside it, 32 px or more to tap, named Close, not focused on open', x && x.w >= 32 && x.h >= 32 && x.label === 'Close' && !x.focused, JSON.stringify(x));
+      await shot(p, 'pill-start');
+      await p.tap('#yi-chip-x');
+      await p.waitForTimeout(400);
+      const gone = await p.evaluate((k) => ({ pill: Boolean(document.getElementById('yi-chip')), story: document.getElementById('yearcard').open, key: localStorage.getItem(k), go: Boolean(document.getElementById('go')?.offsetParent) }), 'cm0102-year-chip-2026');
+      check('the pill: its ✕ hides it for good, and does not open the story', !gone.pill && !gone.story && gone.key === 'closed' && gone.go, JSON.stringify(gone));
+      await p.reload();
+      await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+      await p.waitForTimeout(1500);
+      check('the pill: closed, it stays hidden after a reload (and no strip)', await p.locator('#yi-chip').count() === 0 && await p.locator('#year-strip').isHidden());
+      await p.click('#help-open');
+      await p.click('#help-yearcard');
+      check('the pill closed: the story still opens from Help', await p.waitForSelector('#yearcard[open] #yearcard-body[data-slide]', { timeout: 30000 }).then(() => true, () => false));
+      await ctx.close();
+    }
+    // The pill opens the story; then in the game, the strip (the pill is the start screen's): the whole strip opens the
+    // story, its ✕ hides it for good (after a reload too) and gives the keys back to the game.
     {
       const { ctx, p } = await page(ME(), { clock: '2026-12-21T10:00:00Z', local: { ...seen, [INVITE_KEY]: '1' }, view: { viewport: { width: 1440, height: 900 } } });
       await saveHere(p);
       await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
-      check('the invite: had once, not again', await p.locator('#overlay .year-invite').count() === 0);
+      await p.click('#yi-chip');
+      check('the pill opens the story', await p.waitForSelector('#yearcard[open] #yearcard-body[data-slide]', { timeout: 30000 }).then(() => true, () => false));
+      await p.click('#yearcard-x');
+      await toGame(p);
+      check('the strip: Start the game starts the game', await gameRuns(p));
       const strip = await p.locator('#year-strip').isVisible().catch(() => false);
-      check('the strip after the invite, on the start screen', strip && await p.locator('#overlay .yi-chip').count() === 0);
-      await shot(p, 'strip-start');
+      check('the strip after the invite, in the game, the pill gone with the start box', strip && await p.locator('#yi-chip').count() === 0);
       if (strip) {
         // The owner: the whole strip opens the story, not only its words (a click well away from them, 150 px in).
         const b = await p.evaluate(() => { const r = document.getElementById('year-strip').getBoundingClientRect(); return { y: (r.top + r.bottom) / 2 }; });
         await p.mouse.click(150, b.y);
         check('the strip: a click anywhere on it, away from its words, opens the story', await p.waitForSelector('#yearcard[open] #yearcard-body[data-slide]', { timeout: 30000 }).then(() => true, () => false));
         await p.click('#yearcard-x');
+        await p.waitForTimeout(400);
       }
-      await toGame(p);
-      check('the strip: Start the game starts the game', await gameRuns(p));
       const before = await p.evaluate(() => Math.round(document.getElementById('stage').getBoundingClientRect().height));
       await p.click('#year-strip-x');
       await p.waitForTimeout(400);
@@ -717,7 +745,7 @@ try {
       await p.reload();
       await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
       await p.waitForTimeout(2000);
-      check('the strip: closed, it stays hidden after a reload', await p.locator('#year-strip').isHidden());
+      check('the strip: closed, it stays hidden after a reload', await p.locator('#year-strip').isHidden() && await p.locator('#yi-chip').count() === 0);
       await ctx.close();
     }
     // The owner, 11 December 2026: a lookup of the saves that never answers (a stuck browser storage) must not keep the

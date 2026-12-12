@@ -2333,16 +2333,28 @@ const inviteHtml = () => `<div class="yi-snow" aria-hidden="true"></div><div cla
 // for good in this browser (STRIP_KEY). In the game it lays out above the picture (the stage shrinks, layout.js follows
 // it), never over it; full screen and a phone held sideways leave it out (the game has the whole height there).
 const STRIP_KEY = `cm0102-year-chip-${STORY_YEAR}`;
-function yearStrip() {
+// The pill above the start box (the owner, 12 December 2026: "I liked this kind of wrap 2026 year style button, just add
+// an X to close"): the start screen's way in, in place of the strip while the start box shows; its ✕ closes both for
+// good (the same key). Help keeps its line to the story.
+let startBoxUp = false;
+function yearWayIn() {
   let had = false, closed = false;
   try { had = localStorage.getItem(INVITE_KEY) === '1'; closed = localStorage.getItem(STRIP_KEY) === 'closed'; } catch { /* not kept: not shown */ }
-  $('year-strip').hidden = !(cardOn() && !yearInviteOff && yearSavesHere > 0 && had && !closed);
+  return cardOn() && !yearInviteOff && yearSavesHere > 0 && had && !closed;
 }
-$('year-strip-open').onclick = () => { log('page: year story strip: opened the story'); openYearCard({ from: $('year-strip-open') }); };
-$('year-strip-x').onclick = () => {
+function yearStrip() { $('year-strip').hidden = startBoxUp || !yearWayIn(); }
+const yearChip = () => (yearWayIn()
+  ? `<span class="yi-chip" id="yi-chip-wrap"><button type="button" class="yi-chip-open" id="yi-chip"><span class="yi-play" aria-hidden="true">▶</span>${esc(t('Your 2026 in CM'))}</button><button type="button" class="yi-chip-x" id="yi-chip-x" aria-label="${esc(t('Close'))}" title="${esc(t('Close'))}"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></button></span>`
+  : '');
+const closeYearWayIn = () => {
   try { localStorage.setItem(STRIP_KEY, 'closed'); } catch { /* shown again next time */ }
   log('page: year story strip: closed for good');
   $('year-strip').hidden = true;
+  $('yi-chip-wrap')?.remove();
+};
+$('year-strip-open').onclick = () => { log('page: year story strip: opened the story'); openYearCard({ from: $('year-strip-open') }); };
+$('year-strip-x').onclick = () => {
+  closeYearWayIn();
   if (running) setTimeout(backToGame);               // the keys back to the game, as after the bar's buttons (review C103)
 };
 async function yearInvite(info) {
@@ -2705,8 +2717,9 @@ async function start() {
     // The first visit, or part of the files: one click before a large download.
     status(() => t('Ready'));
     const me = await Promise.race([account.ready, new Promise((r) => setTimeout(r, 1500))]);
+    startBoxUp = true; yearStrip();
     await new Promise((r) => {
-      overlay(() => `<h1>${t('CM 01/02, in your browser')}</h1>
+      overlay(() => `${yearChip()}<h1>${t('CM 01/02, in your browser')}</h1>
       <p>${toGet > 0 ? (have ? t('{size} of game files download into this browser once ({here} are here already).', { size: mb(toGet), here: mb(have) })
         : t('{size} of game files download into this browser once.', { size: mb(toGet) }))
         : t('The game files are in this browser already.')} ${t('The game then runs in this tab, on your device.')} ${t('Nothing is installed.')}</p>
@@ -2715,8 +2728,10 @@ async function start() {
       ${warnings.length || iphoneHint ? `<ul>${hintItem()}${warnings.map((w) => `<li>${esc(shown(w))}</li>`).join('')}</ul>` : ''}
       ${TOUCH ? `<p class="small">${t('On a touch screen: tap to click, long press for the right button (keep the finger down to drag with it), two fingers to scroll.')} ${t('Help has the list.')}</p>` : ''}
       <div class="row"><button class="primary" id="go">${t('Start the game')}</button><span class="free-note">${t('Free · no account, no payment')}</span></div>
-      ${plansForStart(me)}`, '', { go: () => { if (lowWarn) { try { localStorage.setItem(LOW_KEY, '1'); } catch { /* told again next time */ } } r(); }, 'go-plans': (e) => { e.preventDefault(); account.open(); }, 'go-signin': (e) => { e.preventDefault(); account.open(); } });
+      ${plansForStart(me)}`, '', { go: () => { if (lowWarn) { try { localStorage.setItem(LOW_KEY, '1'); } catch { /* told again next time */ } } r(); }, 'go-plans': (e) => { e.preventDefault(); account.open(); }, 'go-signin': (e) => { e.preventDefault(); account.open(); },
+        'yi-chip': () => openYearCard({ from: $('yi-chip') }), 'yi-chip-x': (e) => { e.stopPropagation(); closeYearWayIn(); } });
     });
+    startBoxUp = false; yearStrip();
   }
   if (!await myTurn()) return;
   visitBegan = Date.now();

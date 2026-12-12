@@ -194,6 +194,17 @@
   .box.year-invite .yi-later { border: 1px solid rgba(255,255,255,.25); background: transparent; color: #fff; font-weight: 500; }
   @media (hover: hover) and (pointer: fine) { .box.year-invite .yi-go:hover { filter: brightness(1.06); } .box.year-invite .yi-later:hover { background: rgba(255,255,255,.08); } }
   .box.year-invite button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  /* The year story's pill above the start box (loader.js yearChip; docs/design/year-story/invite-chip-*.png), with its ✕
+     inside, at the right (32 px to tap). */
+  .yi-chip { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin: -4px 0 14px; padding: 0 5px 0 0; border-radius: 22px;
+    border: 1px solid rgba(242,193,78,.5); background: linear-gradient(160deg, #10301f, #1d0a0e); color: #fff; }
+  .yi-chip .yi-chip-open { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 6px 0 8px; margin: 0; border: 0; border-radius: 21px;
+    background: transparent; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
+  .yi-chip .yi-play { width: 26px; height: 26px; border-radius: 50%; background: #3ddc84; color: #06210f; display: grid; place-items: center; font-size: 11px; }
+  .yi-chip .yi-chip-x { width: 32px; height: 32px; padding: 0; margin: 0; border: 0; border-radius: 16px; background: transparent; color: rgba(255,255,255,.75);
+    display: grid; place-items: center; cursor: pointer; }
+  @media (hover: hover) and (pointer: fine) { .yi-chip .yi-chip-x:hover { background: rgba(255,255,255,.1); color: #fff; } }
+  .yi-chip button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
   /* The year story's strip under the bar (loader.js yearStrip): the story's colours, the text in the middle on a wide
      screen, at the left on a phone; the ✕ at the right. Still. */
   #year-strip { flex: none; position: relative; display: flex; align-items: center; justify-content: center; height: 40px; padding: 0;
