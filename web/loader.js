@@ -2328,37 +2328,36 @@ const inviteHtml = () => `<div class="yi-snow" aria-hidden="true"></div><div cla
   <div class="yi-pitch" aria-hidden="true"><div class="yi-goal"></div><div class="yi-ball"></div></div>
   <div class="yi-row"><button class="yi-go" id="yi-watch"><span aria-hidden="true">▶</span> ${esc(t('Watch your year'))}</button>
     <button class="yi-later" id="yi-start">${esc(t('Start the game'))}</button></div>`;
-// The strip under the bar (the owner, 11 December 2026; docs/design/year-story/chip-row-*.png): after the invite, on
-// every screen while the story is on, for a player with a save here; the whole strip opens the story, its ✕ closes it
-// for good in this browser (STRIP_KEY). In the game it lays out above the picture (the stage shrinks, layout.js follows
-// it), never over it; full screen and a phone held sideways leave it out (the game has the whole height there).
+// The way into the year story after the invite (the owner, 12 December 2026: "I liked this kind of wrap 2026 year style
+// button, just add an X to close"; docs/design/year-story/invite-chip-*.png): the pill "▶ Your 2026 in CM" with a ✕
+// inside, while the story is on, for a player with a save here. Above the start box while it shows; in the bar on every
+// other screen of a laptop or a tablet (index.html #year-pill; a narrow screen has no room in its bar: Help's line is
+// the way in there). Its ✕ closes both for good in this browser (STRIP_KEY, this year's; next year's story has its own).
+// It took the place of the strip under the bar (11 December), by the owner's choice; Help keeps its line.
 const STRIP_KEY = `cm0102-year-chip-${STORY_YEAR}`;
-// The pill above the start box (the owner, 12 December 2026: "I liked this kind of wrap 2026 year style button, just add
-// an X to close"): the start screen's way in, in place of the strip while the start box shows; its ✕ closes both for
-// good (the same key). Help keeps its line to the story.
 let startBoxUp = false;
 function yearWayIn() {
   let had = false, closed = false;
   try { had = localStorage.getItem(INVITE_KEY) === '1'; closed = localStorage.getItem(STRIP_KEY) === 'closed'; } catch { /* not kept: not shown */ }
   return cardOn() && !yearInviteOff && yearSavesHere > 0 && had && !closed;
 }
-function yearStrip() { $('year-strip').hidden = startBoxUp || !yearWayIn(); }
+function yearPill() { $('year-pill').hidden = startBoxUp || !yearWayIn(); }
 const yearChip = () => (yearWayIn()
   ? `<span class="yi-chip" id="yi-chip-wrap"><button type="button" class="yi-chip-open" id="yi-chip"><span class="yi-play" aria-hidden="true">▶</span>${esc(t('Your 2026 in CM'))}</button><button type="button" class="yi-chip-x" id="yi-chip-x" aria-label="${esc(t('Close'))}" title="${esc(t('Close'))}"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></button></span>`
   : '');
 const closeYearWayIn = () => {
   try { localStorage.setItem(STRIP_KEY, 'closed'); } catch { /* shown again next time */ }
-  log('page: year story strip: closed for good');
-  $('year-strip').hidden = true;
+  log('page: year story pill: closed for good');
+  $('year-pill').hidden = true;
   $('yi-chip-wrap')?.remove();
 };
-$('year-strip-open').onclick = () => { log('page: year story strip: opened the story'); openYearCard({ from: $('year-strip-open') }); };
-$('year-strip-x').onclick = () => {
+$('year-pill-open').onclick = () => { log('page: year story pill: opened the story'); openYearCard({ from: $('year-pill-open') }); };
+$('year-pill-x').onclick = () => {
   closeYearWayIn();
   if (running) setTimeout(backToGame);               // the keys back to the game, as after the bar's buttons (review C103)
 };
 async function yearInvite(info) {
-  try { await yearInviteStep(info); } finally { yearStrip(); }
+  try { await yearInviteStep(info); } finally { yearPill(); }
 }
 async function yearInviteStep(info) {
   yearInviteOff = info?.yearInvite === false;
@@ -2717,7 +2716,7 @@ async function start() {
     // The first visit, or part of the files: one click before a large download.
     status(() => t('Ready'));
     const me = await Promise.race([account.ready, new Promise((r) => setTimeout(r, 1500))]);
-    startBoxUp = true; yearStrip();
+    startBoxUp = true; yearPill();
     await new Promise((r) => {
       overlay(() => `${yearChip()}<h1>${t('CM 01/02, in your browser')}</h1>
       <p>${toGet > 0 ? (have ? t('{size} of game files download into this browser once ({here} are here already).', { size: mb(toGet), here: mb(have) })
@@ -2731,7 +2730,7 @@ async function start() {
       ${plansForStart(me)}`, '', { go: () => { if (lowWarn) { try { localStorage.setItem(LOW_KEY, '1'); } catch { /* told again next time */ } } r(); }, 'go-plans': (e) => { e.preventDefault(); account.open(); }, 'go-signin': (e) => { e.preventDefault(); account.open(); },
         'yi-chip': () => openYearCard({ from: $('yi-chip') }), 'yi-chip-x': (e) => { e.stopPropagation(); closeYearWayIn(); } });
     });
-    startBoxUp = false; yearStrip();
+    startBoxUp = false; yearPill();
   }
   if (!await myTurn()) return;
   visitBegan = Date.now();
