@@ -8,7 +8,9 @@
 // The copy is one release, whole (12 December 2026; before, one cache was written over file by file, and a page from
 // the server could get one late script from an older copy):
 // - cm0102-shell-r-<release>: the page files and files.json of one release (files.json release).
-// - cm0102-shell: the engines under their version, the pointer /__copy/current (the release that is the copy: the page
+// - cm0102-shell-engines: the copy's engine, under its version (not in cm0102-shell: a page of the code before this
+//   keeps its own engine there and removes every other one).
+// - cm0102-shell: the pointer /__copy/current (the release that is the copy: the page
 //   sets it when that release's cache is complete and its engine is kept), the notes of the tabs, and the page files of
 //   a copy from before releases (used while there is no pointer yet).
 // - A tab's note, /__copy/tab/<client id>: where its page came from. From the copy: every file of that tab comes from
@@ -16,6 +18,7 @@
 //   for comes from the cache of the page's own release, if that is kept, never from another release. The notes are in
 //   the cache, not in memory: the browser ends an idle worker (an iPhone often) and starts it again with nothing.
 const SHELL = 'cm0102-shell';
+const ENGINES = `${SHELL}-engines`;
 const CURRENT = '/__copy/current';
 const WAIT_MS = 6000;          // a server that does not give the page this long, with a kept copy at hand: the copy
 const releaseCache = (release) => `${SHELL}-r-${release}`;
@@ -84,7 +87,10 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== self.location.origin || /^\/(game|api|auth|s)\//.test(url.pathname)) return;   // s: share links (shares.mjs)
   if (e.request.mode === 'navigate') { e.respondWith(page(e.request, e.resultingClientId)); return; }
   // The engine under its version never changes: the kept one first.
-  if (url.pathname.startsWith('/engine/') && url.searchParams.has('v')) { e.respondWith(kept(e.request, null).then((r) => r ?? fetch(e.request))); return; }
+  if (url.pathname.startsWith('/engine/') && url.searchParams.has('v')) {
+    e.respondWith(caches.open(ENGINES).then((c) => c.match(e.request)).then((r) => r ?? kept(e.request, null)).then((r) => r ?? fetch(e.request)));
+    return;
+  }
   e.respondWith(file(e.request, e.clientId));
 });
 
@@ -112,7 +118,7 @@ async function tidy() {
   if (oldCopyInUse) return;
   for (const req of await shell.keys()) {
     const path = new URL(req.url).pathname;
-    if (!path.startsWith('/__copy/') && !path.startsWith('/engine/')) await shell.delete(req);
+    if (!path.startsWith('/__copy/')) await shell.delete(req);   // its engine too: the copy's is in cm0102-shell-engines
   }
 }
 

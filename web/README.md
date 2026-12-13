@@ -1706,7 +1706,8 @@ from), and Safari deletes a site's files after 7 days without a visit unless the
 
 **The kept copy is one release, whole** (`web/sw.js`, `loader.js` `keepCopy`; 12 December 2026). The page files and
 files.json of a release go into a cache of their own (`cm0102-shell-r-<release>`, the release of files.json); the
-engine stays in `cm0102-shell` under its version; the pointer `/__copy/current` there names the release that is the
+engine is in `cm0102-shell-engines` under its version (a page of the code before this removes every engine but its
+own from `cm0102-shell`); the pointer `/__copy/current` in `cm0102-shell` names the release that is the
 copy, and moves only when that release's files are all kept and its engine too. A load that is cut leaves the copy
 before it. The copy is made right after files.json came, on every load, and again from an error box or a blocked
 start, so a load that never starts the engine (out of memory on an iPhone) refreshes it as well; before, only a

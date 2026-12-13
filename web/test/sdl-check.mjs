@@ -194,7 +194,7 @@ try {
     const release = await (await shell.match('/__copy/current'))?.text();
     if (!release) return null;
     const paths = async (c) => (await c.keys()).map((r) => new URL(r.url).pathname);
-    return [...await paths(await caches.open(`cm0102-shell-r-${release}`)), ...await paths(shell)];
+    return [...await paths(await caches.open(`cm0102-shell-r-${release}`)), ...await paths(await caches.open('cm0102-shell-engines')), ...await paths(shell)];
   };
   for (const end = Date.now() + 60000; Date.now() < end && !(await p.evaluate(keptPaths)); ) await new Promise((r) => setTimeout(r, 500));   // asked from here: waitForFunction does not wait for an async answer
   const keptN = (await p.evaluate(keptPaths)) ?? [];

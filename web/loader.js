@@ -469,7 +469,6 @@ let report = null, saveInPlay = () => null;          // Send to the developer (r
 // quiet: a stop that is no error to look at (a save the game refused, endtext.js): no error report goes, and the box
 // has no Send to the developer.
 function fail(title, detail, { quiet = false } = {}) {
-  keepCopy({ withEngine: true });                    // a load that never starts the engine keeps the copy fresh too
   visit.end();                                       // the page stopped and says why: not a sudden stop
   stopped = true;                                    // no game to wait for: the cards show with the error box (cards.js)
   try { cards.refresh(); } catch { /* before the cards are made: they read stopped then */ }
@@ -488,6 +487,10 @@ function fail(title, detail, { quiet = false } = {}) {
   // Safari, with none of the app's saves), so there is no Open in a new tab there, and the advice is to close the app
   // (review C109).
   const inApp = isStandalone();
+  // A load that never starts the engine keeps the copy fresh too: once no save is being stored (review C118: a box
+  // can come while the user folder is on its way to the browser's storage), and without the engine's 52 MB after an
+  // out-of-memory box (the page loads again or hops next; the next good load fetches it).
+  keepCopyWhenQuiet({ after: 0, withEngine: !outOfMemory });
   // For the report: how much the browser still gives, and how many times the page was loaded in this tab. Asked in a
   // Worker that is ended at once (review C113), and logged before the report is sent, so that it carries the line
   // (review C112): the report of an out-of-memory box waits for the Worker's answer, 2 s at most.
@@ -1325,7 +1328,7 @@ async function bringIn(files) {
 // only fetched for it once the page has made or failed to make the engine, see keepCopyWhenQuiet), so a load that never
 // starts the engine (out of memory, a blocked browser, a tab closed at the start box) refreshes it too. A page that
 // itself came from the copy keeps nothing: its files.json is the copy's.
-const COPY_CURRENT = '/__copy/current';
+const COPY_CURRENT = '/__copy/current', COPY_ENGINES = `${SHELL}-engines`;
 let copyInfo = null, pageFromCopy = false, copying = Promise.resolve(), atStartBox = false;
 function keepCopy({ withEngine }) {
   const info = copyInfo;
@@ -1336,43 +1339,54 @@ function keepCopy({ withEngine }) {
 async function keepCopyNow(info, withEngine) {
   const release = info.release;
   if (typeof release !== 'string' || !/^[\w.-]{1,64}$/.test(release) || !info.chosen || !('serviceWorker' in navigator)) return;
-  const shell = await openCache(SHELL);
-  if (!shell) { log('page: the copy for a start without a connection is not made: this browser gives no cache'); return; }
+  const shell = await openCache(SHELL), engines = await openCache(COPY_ENGINES);
+  if (!shell || !engines) { log('page: the copy for a start without a connection is not made: this browser gives no cache'); return; }
+  const not = (why) => { log(`page: the copy for a start without a connection is not made: ${why}`); return false; };
   const was = (await (await shell.match(COPY_CURRENT))?.text()) || null;
-  const engine = ['js', 'wasm'].map((ext) => engineUrl(info.chosen, `cm0102_recomp.${ext}`));
-  if (was !== release) {
+  // The release's files: each one asked of the cache as it is now, the missing ones fetched. Also when the pointer
+  // names this release already (review C117: a copy that lost its files, by the worker's tidy or the browser's own
+  // clearing, mends itself; a match per file is cheap). false: not whole.
+  const filesWhole = async () => {
     const files = await openCache(`${SHELL}-r-${release}`);
-    if (!files) return;
+    if (!files) return false;
     for (const url of [...(info.shell ?? []), '/files.json']) {
-      if (!withEngine && !atStartBox) return;           // the player started: the rest waits for a quiet moment
-      if (url !== '/files.json' && await files.match(url)) continue;       // from a load of this release that was cut
+      if (await files.match(url)) continue;
+      if (!withEngine && !atStartBox) return false;     // the player started: the rest waits for a quiet moment
       let r;
-      try { r = await fetch(url, { cache: 'no-cache' }); } catch (e) { log(`page: the copy for a start without a connection is not made: ${url} did not come (${e?.message ?? e})`); return; }   // the copy stays as it is
-      if (!r.ok) { log(`page: the copy for a start without a connection is not made: ${url} gave ${r.status}`); return; }
+      try { r = await fetch(url, { cache: 'no-cache' }); } catch (e) { return not(`${url} did not come (${e?.message ?? e})`); }
+      if (!r.ok) return not(`${url} gave ${r.status}`);
       // files.json last: the server may have gone to a newer release while the files came; then this is not a copy.
       if (url === '/files.json' && (await r.clone().json().catch(() => null))?.release !== release) {
-        log('page: the copy for a start without a connection is not made: the server went to another release meanwhile');
         await caches.delete(`${SHELL}-r-${release}`);
-        return;
+        return not('the server went to another release meanwhile');
       }
       await files.put(url, r);
     }
-  }
+    return true;
+  };
+  if (!(await filesWhole())) return;
+  // The engine, in a cache of the copy's own: a page of the code before this keeps its engine in cm0102-shell and
+  // removes every other one there (review R17), so the copy's engine is not kept there. One that is there is taken over.
+  const engine = ['js', 'wasm'].map((ext) => engineUrl(info.chosen, `cm0102_recomp.${ext}`));
   for (const url of engine) {
-    if (await shell.match(url)) continue;
+    if (await engines.match(url)) continue;
+    const before = await shell.match(url);
+    if (before) { await engines.put(url, before); continue; }
     if (!withEngine) return;                           // the pointer waits for this release's engine
     let r;
-    try { r = await fetch(url, { cache: 'no-cache' }); } catch (e) { log(`page: the copy for a start without a connection is not made: ${url} did not come (${e?.message ?? e})`); return; }
-    if (!r.ok) { log(`page: the copy for a start without a connection is not made: ${url} gave ${r.status}`); return; }
-    await shell.put(url, r);
+    try { r = await fetch(url, { cache: 'no-cache' }); } catch (e) { not(`${url} did not come (${e?.message ?? e})`); return; }
+    if (!r.ok) { not(`${url} gave ${r.status}`); return; }
+    await engines.put(url, r);
   }
+  // The engine may have taken a while: the files once more, of the cache as it is now, before the pointer names them.
+  if (!(await filesWhole())) return;
   if (was !== release) {
     await shell.put(COPY_CURRENT, new Response(release));
     log(`page: kept for a start without a connection: release ${release}`);
   }
-  for (const req of await shell.keys()) {
+  for (const req of await engines.keys()) {
     const u = new URL(req.url);
-    if (u.pathname.startsWith('/engine/') && !engine.includes(u.pathname + u.search)) await shell.delete(req);
+    if (!engine.includes(u.pathname + u.search)) await engines.delete(req);
   }
   if (was !== release) navigator.serviceWorker.controller?.postMessage({ type: 'copied' });
 }
@@ -1396,17 +1410,21 @@ async function copyStep(info) {
     log(`page: this page came from the kept copy (${told.note.release ? `release ${told.note.release}` : 'from before releases were kept apart'}): the server did not answer in time, or there is no connection`);
     return;
   }
-  if (typeof info.release === 'string') navigator.serviceWorker?.controller?.postMessage({ type: 'release', release: info.release });
   copyInfo = info;
+  // The worker's note for this tab names its release, so that its tidy leaves this release's files alone. A first visit
+  // has no worker yet when it comes here: it is told when one takes the tab (review C117).
+  const tell = () => { if (typeof info.release === 'string') navigator.serviceWorker?.controller?.postMessage({ type: 'release', release: info.release }); };
+  tell();
+  navigator.serviceWorker?.addEventListener('controllerchange', tell);
 }
 // When the copy is made (the owner, 12 December 2026: never while the engine starts or a game is saved, so that it
 // takes no memory or connection from them on a weak phone): while the start box waits for the player (nothing else
 // loads then; the engine is not fetched for it), COPY_AFTER_MS after the engine started, and only once no save is being
 // written, and from an error box or a blocked start (nothing else runs there).
 const COPY_AFTER_MS = 15000;
-function keepCopyWhenQuiet() {
-  const go = () => { if (storing || syncing) setTimeout(go, 2000); else keepCopy({ withEngine: true }); };
-  setTimeout(go, COPY_AFTER_MS);
+function keepCopyWhenQuiet({ after = COPY_AFTER_MS, withEngine = true } = {}) {
+  const go = () => { if (storing || syncing) setTimeout(go, 1000); else keepCopy({ withEngine }); };
+  setTimeout(go, after);
 }
 
 // ---- The engine. ----
@@ -2447,7 +2465,7 @@ async function yearInviteStep(info) {
 }
 
 function blocked(problems, note = { key: 'Nothing was downloaded.' }) {
-  keepCopy({ withEngine: true });                    // a load that never starts the engine keeps the copy fresh too
+  keepCopyWhenQuiet({ after: 0 });                   // a load that never starts the engine keeps the copy fresh too
   stopped = true;                                    // no game to wait for: the cards show with the box (cards.js)
   try { cards.refresh(); } catch { /* before the cards are made: they read stopped then */ }
   status(() => t('This browser cannot run the game'));
