@@ -164,3 +164,32 @@ test('the lost name goes when the save is here again, when the player removes it
   assert.equal(sync.keeps('Lost.sav'), false);
   assert.equal(JSON.parse(FS.readFile('/user/.cloud-sync.json', { encoding: 'utf8' })).lost?.['Lost.sav'], undefined, 'and it is gone from the file');
 });
+
+// Review C121: another account's first sync on this browser started a fresh state and its first keep() wrote the sync file
+// without the first account's lost names; the next start removed the older copies the fix had kept.
+test('another account signs in on this browser: the names the first account\'s cloud had or lost still keep their older copies (C121)', async () => {
+  const { removeOrphanCopies } = await import('../saves.js');
+  const { syncedNames } = await import('../account.js');
+  const v = fakeSaveBytes(73), w = fakeSaveBytes(74);
+  const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = new URL(url, 'http://page');
+    if (u.pathname === '/api/saves' && (opts.method ?? 'GET') === 'GET') return json({ saves: [{ name: 'Other.sav', etag: '"B1"', rawSize: w.length, saved: 5000, sha: S2 }], maxSaves: 30, store: 's1' });
+    if (u.searchParams.get('direct') === 'get') return json({ direct: true, url: 'https://store/get', etag: '"B1"', saved: 5000, rawSize: w.length, sha: S2 });
+    if (u.href === 'https://store/get') return new Response(gzipSync(w));
+    return json({ error: 'not in the stand-in' }, 404);
+  };
+  const FS = memFS();
+  for (const n of ['Lost.1.sav', 'Held.1.sav', 'Deleted.1.sav']) FS.writeFile(`/user/backups/${n}`, v);
+  FS.writeFile('/user/.cloud-sync.json', JSON.stringify({ account: 'a@example.com', store: 's1',
+    saves: { 'Held.sav': { etag: '"E1"', size: 4, mtime: 1 } }, lost: { 'Lost.sav': 5 } }));
+  const sync = createCloudSync({ FS, sync: () => {}, log: () => {}, toast: () => {}, account: 'b@example.com' });
+  const jobs = await sync.run({ replace: true });
+  assert.deepEqual(jobs.map((j) => `${j.do} ${j.name}`), ['down Other.sav'], 'account B\'s first sync writes the file');
+  const synced = syncedNames(FS);
+  assert.ok(synced.has('lost.sav') && synced.has('held.sav'), `still known: ${[...synced]}`);
+  assert.equal(sync.keeps('Lost.sav'), true);
+  const gone = removeOrphanCopies(FS, { inCloud: (name) => sync.keeps(name) || synced.has(name.toLowerCase()) });
+  assert.equal(gone.n, 1, 'only the copy of a save the sync never knew goes');
+  assert.ok(FS.files.has('/user/backups/Lost.1.sav') && FS.files.has('/user/backups/Held.1.sav'));
+});

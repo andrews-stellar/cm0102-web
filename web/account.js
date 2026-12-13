@@ -229,6 +229,13 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
   try {
     const kept = JSON.parse(FS.readFile(STATE, { encoding: 'utf8' }));
     if (kept.account === account && kept.saves) state = kept;
+    else if (kept.saves) {
+      // Another account signs in here: its records go, but the older copies in this browser belong to the browser's files, not to
+      // an account (review C121). The names its cloud held or had lost stay known as lost; each is cleared when the save is here
+      // again, when the player removes it, or when no copy of it is left.
+      const names = { ...(kept.lost ?? {}), ...Object.fromEntries(Object.entries(kept.saves).filter(([, e]) => heldInCloud(e)).map(([n]) => [n, Date.now()])) };
+      if (Object.keys(names).length) state.lost = names;
+    }
   } catch { /* the first sync on this browser */ }
   let chain = Promise.resolve(), busy = new Set(), held = new Set(), stopped = false, full = false, last = null, count = null, max = null;
   let limits = { packed: 0, raw: 0 };            // what the cloud takes of one save (the saves list), 0: not told
