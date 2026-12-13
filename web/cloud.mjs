@@ -24,7 +24,7 @@ import { createReadStream } from 'node:fs';
 import { createGunzip } from 'node:zlib';
 import { spool, unspool } from './spool.mjs';
 import { GOOGLE, SignInError, googleFinish, googleStart, readCookies, sealer, setCookie } from './auth.mjs';
-import { applyMembership, checkCoffeeSignature, memberKey, normalEmail } from './billing.mjs';
+import { applyMembership, checkCoffeeSignature, memberKey, normalEmail, settleMembers } from './billing.mjs';
 import { S3Error, s3FromEnv } from './s3.mjs';
 import { movePhase } from './move.js';
 import { atLeast, higher, levelsFromEnv, paidLevel, rank } from './levels.mjs';
@@ -396,11 +396,11 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
   async function memberAt(key, fresh = false) {
     if (!coffee) return null;
     const c = members.get(key);
-    if (!fresh && c && Date.now() - c.at < 60000) return c.member;
+    if (!fresh && c && Date.now() - c.at < 60000) return settled(c.member);
     const buf = await s3.getBuffer(key);
     const m = buf ? JSON.parse(buf.toString()) : null;
     members.set(key, { member: m, at: Date.now() });
-    return m;
+    return settled(m);
   }
 
   // A membership an admin linked to an account (the admin page, Members): a supporter who pays Buy Me a Coffee with
@@ -460,6 +460,10 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
   const memberLevel = (m) => (coffee ? paidLevel(m, coffee.levels) : { level: 'supporter', known: false });
   const levelGives = (m) => atLeast(memberLevel(m).level, 'squad');
   const memberOn = (m) => running(m) && levelGives(m);
+  // A record of an email's memberships as it stands now: the best running one at the top (billing.mjs, review C120).
+  // Every read of a members/ record goes through it.
+  const rankOf = (m) => rank(memberLevel(m).level);
+  const settled = (m) => settleMembers(m, Date.now(), rankOf);
 
   // An account's level (levels.mjs): the highest of what it pays (a Buy Me a Coffee
   // membership: its level), what an admin gave (grants/), the server's lists (CM_CLOUD_FOR, CM_CLOUD_USERS, a plan set
@@ -555,7 +559,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       account: (sub) => from(acc, accountKey(sub), () => account(sub, true)),
       grant: (sub) => from(gr, grantKey(sub), () => grant(sub, true)),
       memberLink: (sub) => from(li, linkKey(sub), () => memberLink(sub, true)),
-      memberAt: (key) => from(me, key, () => memberAt(key, true)),
+      memberAt: async (key) => settled(await from(me, key, () => memberAt(key, true))),
       prize: async (sub) => (pr.failed.has(`prizes/${sub}.json`) ? prize(sub, true) : prizeNow(pr.records.get(`prizes/${sub}.json`) ?? null)),
     };
     const out = new Map();
@@ -872,7 +876,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       send(res, 200, { ignored: 'no email' }); return;
     }
     const had = await member(email, true);
-    const next = applyMembership(had, event);
+    const next = applyMembership(had, event, Date.now(), rankOf);
     if (!next) { await noteLast(type, 'older than the last event of that membership: nothing to do'); send(res, 200, { ignored: 'older than the last event' }); return; }
     await s3.put(memberKey(email), Buffer.from(JSON.stringify(next)), { type: 'application/json' });
     members.set(memberKey(email), { member: next, at: Date.now() });
@@ -952,7 +956,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       let held = null, linked = null, gone = 0, kept = 0;
       for (const key of keys) {
         let got, m;
-        try { got = await s3.getWithEtag(key); m = got ? JSON.parse(got.body.toString()) : null; } catch { continue; }
+        try { got = await s3.getWithEtag(key); m = got ? settled(JSON.parse(got.body.toString())) : null; } catch { continue; }
         if (m && !m.email) {
           // A blank (removeMemberAt on a store that ignores If-Match on DELETE): its key is still a hash of the email,
           // and the privacy page says a membership that is over is deleted (review C58). A day after it was made it
@@ -998,7 +1002,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     // is the membership's.
     const [all, last, links, accountList] = await Promise.all([snapshot('members/'),
       s3.getBuffer(LAST_COFFEE).then((b) => (b ? JSON.parse(b.toString()) : null)).catch(() => null), allLinks().catch(() => []), allAccounts().catch(() => [])]);
-    const list = [...all.records.values()].map((m) => (m?.email ? m : null));
+    const list = [...all.records.values()].map((m) => (m?.email ? settled(m) : null));
     const linkedTo = new Map(links.map((l) => [l.member, `g:${l.sub}`]));
     const byEmail = new Map(accountList.map((a) => [normalEmail(a.email), `g:${a.sub}`]));
     return { on: true, levels: coffee.levels, last,
@@ -1437,11 +1441,12 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     // one that runs) is read again and checked again, before anything of the account goes: a renewal that makes it
     // renew again stops the deletion with the 409.
     const key = memberKey(user.email);
-    const renews = (m) => Boolean(m?.on && !m.cancelAt && m.status === 'active');
+    // Any membership of the email that renews: the top or one beside it (review C120).
+    const renews = (m) => [m, ...Object.values(m?.others ?? {})].some((x) => Boolean(x?.on && !x.cancelAt && x.status === 'active'));
     const read = async () => {
       const got = await s3.getWithEtag(key);
       let m = null;
-      try { m = got ? JSON.parse(got.body.toString()) : null; } catch { m = null; }
+      try { m = got ? settled(JSON.parse(got.body.toString())) : null; } catch { m = null; }
       return { m: m?.email ? m : null, etag: got?.etag ?? null };   // a blank record (no email) is none
     };
     // A record that cannot be read is no "none" (review C57): a membership that renews would be missed, and the account
