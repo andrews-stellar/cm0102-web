@@ -1021,7 +1021,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const mailer = createMailer({ apiKey: process.env.RESEND_API_KEY || null, from: process.env.CM_MAIL_FROM || 'CM 01/02 Web <draw@cm0102.app>', log: (t) => console.log(t) });
   const draw = !channel && store && cloud && process.env.CM_DRAW !== 'off' ? createDraw({ s3: store, cloud, mail: mailer, log: (t) => console.log(t),
     first: /^\d{4}-\d{2}$/.test(process.env.CM_DRAW_FIRST ?? '') ? process.env.CM_DRAW_FIRST : '2026-11',
-    christmas: process.env.CM_CHRISTMAS === 'off' ? null : CHRISTMAS.level,      // the December draw on 1 January (review C80)
     site: (process.env.CM_PUBLIC_URL ?? siteUrl ?? '').replace(/\/+$/, ''), joinUrl: coffee?.url ?? '',
     // A news email's stop link: the account sealed with the session secret, good for 400 days.
     ...newsLinks(process.env.CM_SESSION_SECRET) }) : null;

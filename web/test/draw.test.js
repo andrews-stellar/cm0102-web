@@ -250,10 +250,10 @@ test('two weeks after the prize, the membership could not be read: nothing delet
   } finally { await s.close(); }
 });
 
-test('two weeks after the prize: its cloud saves are deleted, unless the account has Cloud Saves then or had cloud saves before', async () => {
+test('two weeks after the prize: its cloud saves are deleted, unless the account has Cloud Saves then (saves from before the prize do not matter)', async () => {
   const s = await setUp({ plans: { 2: { level: 'free', paidLevel: null, cloud: false } }, first: '2026-01' });
   try {
-    // 2 had cloud saves before the draw (a member once): the terms' 12 months keep them, not the draw's two weeks.
+    // 2 had cloud saves before the draw (a member once): the same two weeks as everyone (the owner, 13 December 2026).
     await s.s3.put('saves/2/b.sav.gz', Buffer.from('x'), { type: 'application/gzip' });
     for (const sub of ['1', '2', '3']) await s.draw.join(user(sub), ok);
     const draws = ['1', '2', '3'].map((sub, i) => ({ month: `2026-${String(9 + i).padStart(2, '0')}`, sub }));
@@ -268,7 +268,7 @@ test('two weeks after the prize: its cloud saves are deleted, unless the account
     }
     void createHash;
     const p1 = await s.draw.prizeOf('1'), p2 = await s.draw.prizeOf('2');
-    assert.ok(p1.deleteAfter && !p2.deleteAfter, 'the two weeks only for a prize that brought the first cloud saves');
+    assert.ok(p1.deleteAfter && p2.deleteAfter, 'the two weeks for every prize');
     s.plans[3] = { level: 'legend', paidLevel: 'legend', cloud: true };   // 3 became a Club Legend in time
     s.at('2026-12-26T01:00:00Z');
     await s.draw.tick();                                 // the reminders, which the deletion needs
@@ -277,11 +277,11 @@ test('two weeks after the prize: its cloud saves are deleted, unless the account
     assert.deepEqual(s.dropped, [], 'not yet: the prize just ended');
     s.at('2027-01-14T01:00:00Z');
     await s.draw.tick();
-    assert.deepEqual(s.dropped, ['1'], 'two weeks on: only the winner with no Cloud Saves now and none before');
+    assert.deepEqual([...s.dropped].sort(), ['1', '2'], 'two weeks on: every winner with no Cloud Saves now, whatever they had before');
     assert.ok((await s.draw.prizeOf('1')).deleted);
     assert.equal((await s.draw.prizeOf('3')).kept, 'Cloud Saves');
     await s.draw.tick();
-    assert.deepEqual(s.dropped, ['1'], 'once');
+    assert.deepEqual([...s.dropped].sort(), ['1', '2'], 'once');
   } finally { await s.close(); }
 });
 
@@ -503,26 +503,67 @@ test("a stop link whose entry cannot be read says so (try again), and changes no
   } finally { await s.close(); }
 });
 
-// A winner's old cloud saves are kept for the terms' 12 months, a new account's only two weeks (draw.mjs, `had`). During the
-// Christmas week every signed-in account has Cloud Saves, so the draw of 1 January decides "had" from the files' modified
-// times: a save from before the week counts, one written in it does not. Overwriting an old save in the week stamps it
-// anew (S3 keeps no creation date), so the winner who played over their old save looks like one with no saves before.
-test('a winner with an old save who overwrote it in the Christmas week is still one who had saves (kept 12 months, not two weeks)', async () => {
-  const xmas = { from: '2026-12-24T00:00:00Z', until: '2027-01-02T00:00:00Z' };
-  const old = '2026-11-25T10:00:00.000Z', overwritten = '2026-12-28T15:00:00.000Z';
-  const run = async (modified) => {
+// The prize's cloud saves, one rule for every winner (the owner, 13 December 2026): deleted two weeks after the prize ends,
+// whenever the saves were made (before the prize, overwritten in the Christmas week, or none), unless the account has Cloud
+// Saves at that moment (a membership, a gift, Club Legend). No look at what existed before, and no file's date.
+const winAt = async (s, sub, saveModified) => {
+  const d = s.draw;
+  await d.join(user(sub), ok);
+  if (saveModified) s.fake.objects.set(`saves/${sub}/old.sav`, { body: Buffer.from('save'), etag: '"s"', type: 'application/octet-stream', meta: {}, modified: saveModified });
+  s.at('2027-01-01T00:10:00Z');                                  // the draw of December, in the Christmas week's two days
+  await d.tick();
+  return JSON.parse((await s.s3.getBuffer(`prizes/${sub}.json`)).toString());
+};
+
+test('every winner gets deleteAfter = the prize end + 14 days: an old save, one overwritten in the Christmas week, and none', async () => {
+  for (const modified of ['2026-11-25T10:00:00.000Z', '2026-12-28T15:00:00.000Z', null]) {
     const s = await setUp({ start: '2026-11-20T10:00:00Z' });
     try {
-      const d = s.make(() => 0);
-      const withXmas = createDraw({ s3: s.s3, cloud: { planOfSub: async () => ({ level: 'free', paidLevel: null }), accounts: async () => [], dropCloudFiles: async () => {} }, mail: s.mail,
-        now: () => Date.parse('2027-01-01T00:10:00Z'), first: '2026-11', site: 'https://cm0102.app', joinUrl: '', log: () => {}, pick: () => 0, christmas: xmas, pace: 0,
-        newsToken: (sub) => `tok-${sub}`, newsSub: () => null });
-      await d.join(user('1'), ok);
-      s.fake.objects.set('saves/1/old.sav', { body: Buffer.from('save'), etag: '"s"', type: 'application/octet-stream', meta: {}, modified });
-      await withXmas.tick();
-      return JSON.parse((await s.s3.getBuffer('prizes/1.json')).toString());
+      const p = await winAt(s, '1', modified);
+      assert.equal(p.deleteAfter, new Date(Date.parse(p.until) + 14 * 86400000).toISOString(), `saves modified ${modified}`);
     } finally { await s.close(); }
-  };
-  assert.equal((await run(old)).deleteAfter, undefined, 'an old save, not touched: kept as the terms say');
-  assert.equal((await run(overwritten)).deleteAfter, undefined, 'the same save overwritten on 28 December: still an old save of the account');
+  }
+});
+
+test('the reminder gives everyone the 14-day date and says a membership keeps the saves', async () => {
+  const s = await setUp({ start: '2026-11-20T10:00:00Z' });
+  try {
+    const p = await winAt(s, '1', '2026-11-25T10:00:00.000Z');
+    s.at(new Date(Date.parse(p.until) - 3 * 86400000).toISOString());
+    await s.draw.tick();
+    const mail = s.mails.find((m) => /ends on/.test(m.subject));
+    assert.ok(mail, 'the reminder is sent');
+    const day = new Date(p.deleteAfter).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    assert.match(mail.text, new RegExp(`stay in the cloud until ${day}; then they are deleted for good`));
+    assert.doesNotMatch(mail.text, /12 months|may be deleted/);
+    assert.match(mail.text, /your cloud saves stay/i, 'and that becoming a Club Legend keeps them');
+  } finally { await s.close(); }
+});
+
+test('at day 14 a winner with an active membership keeps the saves; one with old saves and no membership loses them', async () => {
+  for (const [member, kept] of [[true, true], [false, false]]) {
+    const s = await setUp({ start: '2026-11-20T10:00:00Z' });
+    try {
+      const p = await winAt(s, '1', '2026-11-25T10:00:00.000Z');
+      s.at(new Date(Date.parse(p.until) - 3 * 86400000).toISOString());
+      await s.draw.tick();                                       // reminded
+      if (member) s.plans['1'] = { level: 'squad', paidLevel: 'squad', cloud: true };
+      s.at(new Date(Date.parse(p.deleteAfter) + 3600000).toISOString());
+      await s.draw.tick();
+      const after = JSON.parse((await s.s3.getBuffer('prizes/1.json')).toString());
+      assert.deepEqual(s.dropped, kept ? [] : ['1'], member ? 'a membership at that moment: nothing is deleted' : 'no membership: the cloud files go');
+      assert.equal(Boolean(after.kept), kept);
+      assert.equal(Boolean(after.deleted), !kept);
+    } finally { await s.close(); }
+  }
+});
+
+test('a prize won under the old rule (no deleteAfter) gets the same two weeks', async () => {
+  const s = await setUp({ start: '2026-12-20T00:00:00Z' });
+  try {
+    await s.s3.put('prizes/5.json', Buffer.from(JSON.stringify({ sub: '5', level: 'legend', from: '2026-12-01T00:10:00.000Z', until: '2026-12-31T00:10:00.000Z', month: '2026-11' })), { type: 'application/json' });
+    await s.draw.tick();
+    const p = JSON.parse((await s.s3.getBuffer('prizes/5.json')).toString());
+    assert.equal(p.deleteAfter, '2027-01-14T00:10:00.000Z');
+  } finally { await s.close(); }
 });
