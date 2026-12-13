@@ -631,6 +631,10 @@ $('people').onclick = (e) => {
   if (back) { e.stopPropagation(); give(back.dataset.takeBack, null); return; }
   const errs = e.target.closest('[data-their-errors]');
   if (errs) { showErrorsOf(errs.dataset.theirErrors); return; }
+  const bk = e.target.closest('[data-backups]');
+  if (bk) { e.stopPropagation(); showBackups(bk.dataset.backups); return; }
+  const rs = e.target.closest('[data-restore]');
+  if (rs) { e.stopPropagation(); restoreBackup(rs.dataset.restore, rs.dataset.at); return; }
   const cp = e.target.closest('[data-copy-id]');
   if (cp) { copy(cp.dataset.copyId, cp); return; }
   if (e.target.closest('tr.detail, a, button:not([data-toggle])')) return;
@@ -686,6 +690,33 @@ function whoHtml(p, byId, browsersOf) {
     : `<div class="sub">${esc(p.browser)}</div>`}`;
 }
 
+// The 30-day backups of an account's deleted cloud files (cloud.mjs backupsOf): listed by date on a click, restored by a click.
+const backupLists = {};
+const subOf = (p) => (/^g:/.test(p.id) ? p.id.slice(2) : null);
+async function showBackups(sub) {
+  const r = await fetch(`/api/admin/backups?sub=${encodeURIComponent(sub)}`, { credentials: 'same-origin' }).catch(() => null);
+  const j = await r?.json().catch(() => ({}));
+  if (!r?.ok) { alert(`Not read: ${j?.error ?? `the server answered ${r?.status ?? 'nothing'}`}`); return; }
+  backupLists[sub] = j.backups;
+  renderPeople();
+}
+async function restoreBackup(sub, at) {
+  if (!confirm(`Restore the cloud files of ${at.slice(0, 10)} to this account? Files that exist again are not overwritten. If the account has no Cloud Saves, they go under the normal rules again (told first, two weeks).`)) return;
+  const r = await fetch('/api/admin/backups', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-cm': '1' }, body: JSON.stringify({ sub, at }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(`Not restored: ${j.error ?? `the server answered ${r.status}`}`); return; }
+  alert(`Restored ${j.restored} files${j.skipped ? `; ${j.skipped} not (they exist again)` : ''}.`);
+  await showBackups(sub);
+}
+const backupsHtml = (p) => {
+  const sub = subOf(p);
+  if (!sub) return '';
+  const list = backupLists[sub];
+  const rows = list ? (list.length ? list.map((b) => `<li>${esc(b.at.slice(0, 10))} ${esc(b.at.slice(11, 16).replace('-', ':'))} UTC · ${num(b.files)} files · ${mb(b.bytes)} <button class="small" data-restore="${esc(sub)}" data-at="${esc(b.at)}">Restore</button></li>`).join('')
+    : '<li>No backups (they are kept 30 days after a deletion).</li>') : '';
+  return `<button class="small" data-backups="${esc(sub)}">Cloud backups</button>${rows ? `<ul class="browsers">${rows}</ul>` : ''}`;
+};
+
 function detailHtml(p, browsersOf) {
   const mine = browsersOf[p.id] ?? [];
   const sized = (x) => `${num(x?.n ?? 0)} · ${mb(x?.bytes ?? 0)}`;
@@ -694,7 +725,7 @@ function detailHtml(p, browsersOf) {
   // An account with no play record (not counted, or not played since): only what its account record holds.
   if (p.noStats) return `<tr class="detail"><td colspan="${COLS.length + 1}"><dl class="facts">
     ${fact('Signed up', esc(when(p.first)))}${fact('Last sign-in', esc(when(p.last)))}${fact('Play', 'No play statistics recorded')}${fact('Id', `<code>${esc(p.id)}</code>`)}
-  </dl><div class="detail-tools"><button class="small" data-copy-id="${esc(p.email || p.id)}">Copy ${p.email ? 'email' : 'id'}</button></div></td></tr>`;
+  </dl><div class="detail-tools"><button class="small" data-copy-id="${esc(p.email || p.id)}">Copy ${p.email ? 'email' : 'id'}</button> ${backupsHtml(p)}</div></td></tr>`;
   return `<tr class="detail"><td colspan="${COLS.length + 1}"><dl class="facts">
     ${fact('First seen', esc(when(p.first)))}${fact('Last seen', esc(when(p.last)))}${fact('Played', `${hours(p.seconds)} in ${num(p.sessions)} visits, ${num(p.days)} days`)}
     ${fact('Saves', sized(p.saves))}${fact('Older copies', sized(p.older))}${fact('Data sets', sized(p.sets))}
@@ -702,7 +733,7 @@ function detailHtml(p, browsersOf) {
     ${fact('Vault', p.vault ? 'on' : '<span class="warn">off in the last visit</span>')}${fact('Id', `<code>${esc(p.id)}</code>`)}
   </dl>${mine.length ? `<ul class="browsers">${mine.map((b) => `<li>Browser <code>${esc(b.id.slice(2, 10))}</code> · ${esc(b.browser)} · seen ${esc(ago(b.last))} · ${hours(b.seconds)} before it signed in</li>`).join('')}</ul>` : ''}
   <div class="detail-tools">${reports ? `<button class="small" data-their-errors="${esc(p.id)}">Their error reports (${reports})</button>` : ''}
-    <button class="small" data-copy-id="${esc(p.email || p.id)}">Copy ${p.email ? 'email' : 'id'}</button></div></td></tr>`;
+    <button class="small" data-copy-id="${esc(p.email || p.id)}">Copy ${p.email ? 'email' : 'id'}</button> ${backupsHtml(p)}</div></td></tr>`;
 }
 
 function renderPeople() {

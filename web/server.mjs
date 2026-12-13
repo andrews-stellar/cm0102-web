@@ -363,6 +363,25 @@ async function statsRoute(req, res, url, { stats, cloud, admins, adminToken, sup
     json(res, r.status ?? 200, r);
     return;
   }
+  if (path === '/api/admin/backups') {
+    // The 30-day backups of an account's deleted cloud files (cloud.mjs): the list by date, and a restore (only from the admin
+    // page, or with the token).
+    if (!cloud?.backupsOf) { req.resume(); json(res, 404, { error: 'no backups on this server (they need the store)' }); return; }
+    if (req.method === 'GET') {
+      const sub = /^[\w.-]{1,40}$/.test(url.searchParams.get('sub') ?? '') ? url.searchParams.get('sub') : null;
+      if (!sub) { json(res, 400, { error: 'sub: the account\'s id' }); return; }
+      json(res, 200, { backups: await cloud.backupsOf(sub) });
+      return;
+    }
+    const from = req.headers.origin;
+    if (req.method !== 'POST' || (!(adminToken && bearer === adminToken) && (req.headers['x-cm'] !== '1' || (from && new URL(from).host !== req.headers.host)))) {
+      req.resume(); json(res, req.method === 'POST' ? 403 : 405, { error: req.method === 'POST' ? 'not from the admin page' : 'GET or POST' }); return;
+    }
+    const body = await readJson(req, 1024);
+    if (!/^[\w.-]{1,40}$/.test(String(body.sub ?? ''))) { json(res, 400, { error: 'sub: the account\'s id' }); return; }
+    try { json(res, 200, await cloud.restoreBackup(String(body.sub), String(body.at ?? ''))); } catch (err) { json(res, err.status ?? 500, { error: err.status ? err.message : 'the restore failed' }); }
+    return;
+  }
   if (path === '/api/admin/stats' && req.method === 'GET') {
     const sum = await stats.summary();
     sum.people = sum.people.map((p) => ({ ...p }));              // copies: the plans below are not statistics
@@ -1061,6 +1080,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     site: (process.env.CM_PUBLIC_URL ?? siteUrl ?? '').replace(/\/+$/, ''), joinUrl: coffee?.url ?? '',
     contact: /@/.test(process.env.CM_CONTACT ?? '') ? process.env.CM_CONTACT.trim() : '' }) : null;
   cloudEnd?.start();
+  // The 30-day backups of deleted cloud files (cloud.mjs purgeBackups): each hour, on the main site only.
+  if (!channel && store && cloud?.purgeBackups) {
+    const purge = () => cloud.purgeBackups().catch((e) => console.log(`cloud: the backups' purge failed: ${e.message}`));
+    setTimeout(purge, 120000).unref?.();
+    setInterval(purge, 3600000).unref?.();
+  }
   console.log(draw ? `the draw: on, drawn on the 1st of each month; emails ${mailer.on ? 'by Resend' : 'off (RESEND_API_KEY)'}` : 'the draw: off (it needs the store and accounts, or CM_DRAW=off)');
   const server = createApp({ asyncifyReads: process.env.CM_ASYNCIFY_READS ?? 'webkit', channel, stopped, previewAudience: () => preview.audience(), mainUrl: (process.env.CM_MAIN_URL ?? 'https://cm0102.app').replace(/\/+$/, ''), draw, gameDir, buildDir, asyncifyDir, cloud, site, stats, statsMode: process.env.CM_STATS === 'optout' ? 'optout' : 'optin', admins,
     adminToken: process.env.CM_ADMIN_TOKEN ?? null, supportToken: process.env.CM_SUPPORT_TOKEN ?? null, library, backgrounds, shares, early, move, publicUrl: process.env.CM_PUBLIC_URL ?? null, hopUrl: hopFromEnv(process.env),

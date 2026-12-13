@@ -1407,15 +1407,75 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
 
   // An account's files in the cloud: its saves (and their notes), data sets, tactics, background pictures (backgrounds.mjs) and unfinished
   // uploads (the account stays). The draw calls it two weeks after a prize that brought them (draw.mjs).
-  async function dropCloudFiles(sub) {
-    for (const o of await s3.list(`saves/${sub}/`)) await s3.delete(o.key);
-    for (const o of await s3.list(`sets/${sub}/`)) await s3.delete(o.key);
-    for (const o of await s3.list(`backgrounds/users/${sub}/`)) await s3.delete(o.key);
-    for (const o of await s3.list(`incoming/${sub}/`)) await s3.delete(o.key);
+  // A 30-day backup of every deletion of an account's cloud files (the owner, 13 December 2026): the files are copied on the
+  // store (the bytes do not come here) to backup/<id>/<deleted at>/<their own keys>, then deleted. Nothing of the page, the sync
+  // or the account's API lists backup/. purgeBackups (hourly, server.mjs) removes a backup 30 days after it was made; an admin
+  // lists and restores them (backupsOf, restoreBackup; the admin page). The account's own deletion (backup: false) is immediate.
+  const BACKUP_DAYS = 30;
+  const bkStamp = (t) => new Date(t).toISOString().replace(/[:.]/g, '-');
+  const bkTime = (stamp) => Date.parse(stamp.replace(/^(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, '$1:$2:$3.$4Z'));
+  async function dropCloudFiles(sub, { backup = true } = {}) {
+    if (backup) {
+      const keep = [];
+      for (const p of [`saves/${sub}/`, `sets/${sub}/`, `backgrounds/users/${sub}/`]) for (const o of await s3.list(p)) keep.push(o.key);
+      for (const k of [tacticsKey(sub), ledgerKey(sub)]) if (await s3.head(k).catch(() => null)) keep.push(k);
+      const stamp = bkStamp(Date.now());
+      for (const k of keep) await s3.copy(k, `backup/${sub}/${stamp}/${k}`);     // all copied before any is deleted
+      for (const k of keep) await s3.delete(k);
+    } else {
+      for (const o of await s3.list(`saves/${sub}/`)) await s3.delete(o.key);
+      for (const o of await s3.list(`sets/${sub}/`)) await s3.delete(o.key);
+      for (const o of await s3.list(`backgrounds/users/${sub}/`)) await s3.delete(o.key);
+      await s3.delete(tacticsKey(sub));
+      await s3.delete(ledgerKey(sub));
+    }
+    for (const o of await s3.list(`incoming/${sub}/`)) await s3.delete(o.key);      // temporary uploads: no backup
     for (const o of await s3.list(`unsent/${sub}/`)) await s3.delete(o.key);
-    await s3.delete(tacticsKey(sub));
-    await s3.delete(ledgerKey(sub));
-    log(`cloud: account ${sub}: its cloud files deleted`);
+    log(`cloud: account ${sub}: its cloud files deleted${backup ? ' (kept 30 days in the backup)' : ''}`);
+  }
+  // The backups of an account, newest first: [{ at, files, bytes }] (at: the stamp of the move).
+  async function backupsOf(sub) {
+    const by = new Map();
+    for (const o of await s3.list(`backup/${sub}/`)) {
+      const stamp = o.key.slice(`backup/${sub}/`.length).split('/')[0];
+      const e = by.get(stamp) ?? { at: stamp, files: 0, bytes: 0 };
+      e.files++; e.bytes += o.size;
+      by.set(stamp, e);
+    }
+    return [...by.values()].sort((x, y) => (x.at < y.at ? 1 : -1));
+  }
+  // Back to the account, each under its own key; one that exists again is not overwritten. The files restored leave the backup.
+  async function restoreBackup(sub, at) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/.test(String(at ?? ''))) throw Object.assign(new Error('no such backup'), { status: 404 });
+    const prefix = `backup/${sub}/${at}/`, objs = await s3.list(prefix);
+    if (!objs.length) throw Object.assign(new Error('no such backup'), { status: 404 });
+    let restored = 0, skipped = 0;
+    for (const o of objs) {
+      const key = o.key.slice(prefix.length);
+      if (await s3.head(key).catch(() => null)) { skipped++; continue; }
+      await s3.copy(o.key, key);
+      await s3.delete(o.key);
+      restored++;
+    }
+    log(`cloud: account ${sub}: ${restored} files restored from the backup of ${at}${skipped ? ` (${skipped} left: they exist again)` : ''}`);
+    return { restored, skipped };
+  }
+  // Each hour: a backup 30 days old goes. The log has the account and a count, no names.
+  async function purgeBackups({ now = Date.now() } = {}) {
+    const old = new Map();
+    for (const o of await s3.list('backup/')) {
+      const [sub, stamp] = o.key.slice('backup/'.length).split('/');
+      const t = bkTime(stamp ?? '');
+      if (!sub || !(now - t >= BACKUP_DAYS * 86400000)) continue;               // not a date: kept (fail-safe)
+      (old.get(sub) ?? old.set(sub, []).get(sub)).push(o.key);
+    }
+    let purged = 0;
+    for (const [sub, list] of old) {
+      for (const k of list) await s3.delete(k);
+      purged += list.length;
+      log(`cloud: backup of ${sub}: ${list.length} files purged (30 days)`);
+    }
+    return { purged };
   }
 
   async function deleteAccount(req, res, user) {
@@ -1479,7 +1539,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       if (removed) { members.delete(key); break; }
       try { cur = await read(); } catch (err) { unread(err); return; }   // written meanwhile: read again, check again
     }
-    await dropCloudFiles(user.sub);
+    await dropCloudFiles(user.sub, { backup: false });        // the player's own request: erased at once, no backup
     await s3.delete(grantKey(user.sub));
     await s3.delete(linkKey(user.sub));
     memberLinks.delete(user.sub);
@@ -1601,7 +1661,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     accounts: allAccounts,
     sweepMembers,                                  // review C52 (tests)
     deleteHonoursIfMatch,                          // tests
-    dropCloudFiles,
+    dropCloudFiles, backupsOf, restoreBackup, purgeBackups,
     statsOf,
     memberships,
     async handle(req, res, url) {
