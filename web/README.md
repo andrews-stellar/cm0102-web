@@ -1704,6 +1704,22 @@ wait; the saves of the flight stay in the browser, and Cloud Saves send them onc
 must have room for the game files (a browser that refuses them, as one with a full disk does, has nothing to start
 from), and Safari deletes a site's files after 7 days without a visit unless the page is on the home screen.
 
+**The kept copy is one release, whole** (`web/sw.js`, `loader.js` `keepCopy`; 12 December 2026). The page files and
+files.json of a release go into a cache of their own (`cm0102-shell-r-<release>`, the release of files.json); the
+engine is in `cm0102-shell-engines` under its version (a page of the code before this removes every engine but its
+own from `cm0102-shell`); the pointer `/__copy/current` in `cm0102-shell` names the release that is the
+copy, and moves only when that release's files are all kept and its engine too. A load that is cut leaves the copy
+before it. The copy is made right after files.json came, on every load, and again from an error box or a blocked
+start, so a load that never starts the engine (out of memory on an iPhone) refreshes it as well; before, only a
+started engine did, and such a phone kept a copy that was weeks old. The worker notes for each tab where its page came
+from (in the cache: a browser ends an idle worker). A page from the copy gets every file from that release's cache.
+A page from the server gets its files from the server, however late: before, a script that took more than 6 s came
+from the copy, an old script beside a new page. When the network fails for one file, it comes from the copy only if
+the copy is the page's own release. The log says "this page came from the kept copy (release …)". A copy from before
+this (one cache, no release) is used until the first whole copy is kept, then removed. The worker's tidy keeps, at most,
+the copy's release, the releases of the tabs open now, and the engines those run: a tab still on the release before
+can start its game with no connection after another tab made a newer release the copy.
+
 A server that does not answer in 6 seconds (a machine waking up, often right after a deploy) gets the page from the kept
 copy, with that copy's files.json, while the game files always come from the server. After a deploy their sizes then
 differ from the list ("Seasons/names.tsv: 261848 of 261854 bytes", reports of 7 December 2026), which no retry mends.
