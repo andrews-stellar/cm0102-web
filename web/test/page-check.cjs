@@ -2145,8 +2145,10 @@ const NO_CARD = { timeout: 300 };
         await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
         Object.assign(mode, { slow: /cm0102_recomp\.wasm/, slowMs: 12000 });      // the copy's engine fetch takes a while
         const filesKept = () => pg.evaluate(async () => ((await caches.has('cm0102-shell-r-release-four')) ? (await (await caches.open('cm0102-shell-r-release-four')).keys()).length : 0));
-        for (const end = Date.now() + 40000; Date.now() < end && !(await filesKept()); ) await new Promise((r) => setTimeout(r, 300));
-        await pg.waitForTimeout(1500);                  // the copy now waits for the engine
+        // files.json is the last of the release's files: with it there, the copy is at its engine.
+        const filesDone = () => pg.evaluate(async () => (await caches.has('cm0102-shell-r-release-four')) && Boolean(await (await caches.open('cm0102-shell-r-release-four')).match('/files.json')));
+        for (const end = Date.now() + 40000; Date.now() < end && !(await filesDone()); ) await new Promise((r) => setTimeout(r, 200));
+        await pg.waitForTimeout(1000);                  // the copy now waits for the engine
         const before = await filesKept();
         await pg.evaluate(() => navigator.serviceWorker.controller?.postMessage({ type: 'copied' }));
         const pointed = await copyKept(pg, 'release-four');

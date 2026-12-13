@@ -1330,13 +1330,13 @@ async function bringIn(files) {
 // itself came from the copy keeps nothing: its files.json is the copy's.
 const COPY_CURRENT = '/__copy/current', COPY_ENGINES = `${SHELL}-engines`;
 let copyInfo = null, pageFromCopy = false, copying = Promise.resolve(), atStartBox = false;
-function keepCopy({ withEngine }) {
+function keepCopy({ withEngine, onlyAtStartBox = false }) {
   const info = copyInfo;
   if (!info || pageFromCopy) return copying;
-  copying = copying.then(() => keepCopyNow(info, withEngine)).catch((e) => log(`page: not kept for a start without a connection: ${e}`));
+  copying = copying.then(() => keepCopyNow(info, withEngine, onlyAtStartBox)).catch((e) => log(`page: not kept for a start without a connection: ${e}`));
   return copying;
 }
-async function keepCopyNow(info, withEngine) {
+async function keepCopyNow(info, withEngine, onlyAtStartBox) {
   const release = info.release;
   if (typeof release !== 'string' || !/^[\w.-]{1,64}$/.test(release) || !info.chosen || !('serviceWorker' in navigator)) return;
   const shell = await openCache(SHELL), engines = await openCache(COPY_ENGINES);
@@ -1351,7 +1351,7 @@ async function keepCopyNow(info, withEngine) {
     if (!files) return false;
     for (const url of [...(info.shell ?? []), '/files.json']) {
       if (await files.match(url)) continue;
-      if (!withEngine && !atStartBox) return false;     // the player started: the rest waits for a quiet moment
+      if (onlyAtStartBox && !atStartBox) return false;   // the player started: the rest waits for a quiet moment
       let r;
       try { r = await fetch(url, { cache: 'no-cache' }); } catch (e) { return not(`${url} did not come (${e?.message ?? e})`); }
       if (!r.ok) return not(`${url} gave ${r.status}`);
@@ -2799,7 +2799,7 @@ async function start() {
     status(() => t('Ready'));
     const me = await Promise.race([account.ready, new Promise((r) => setTimeout(r, 1500))]);
     atStartBox = true;
-    keepCopy({ withEngine: false });                   // while the box waits for the player; it stops when they start
+    keepCopy({ withEngine: false, onlyAtStartBox: true });   // while the box waits for the player; it stops when they start
     await new Promise((r) => {
       overlay(() => `<h1>${t('CM 01/02, in your browser')}</h1>
       <p>${toGet > 0 ? (have ? t('{size} of game files download into this browser once ({here} are here already).', { size: mb(toGet), here: mb(have) })
