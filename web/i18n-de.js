@@ -1566,5 +1566,5 @@ export default {
   "Your seasons, your trophies, your hero: your year, slide by slide.": "Deine Saisons, deine Titel, dein Held: dein Jahr, Seite für Seite.",
   "Watch your year": "Dein Jahr ansehen",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Dieses Gerät kann einer Browserseite nicht so viel Speicher geben: eine TV-Box oder ein älteres Handy kann das oft nicht, egal welche Browserversion. Das Spiel läuft auf einem Computer, einem iPad oder einem neueren Handy.",
-  "Your <b>2026</b> in CM: <em>watch your year</em>": "Dein <b>2026</b> in CM: <em>sieh dir dein Jahr an</em>",
+  "The game files are in this browser already, apart from a few small ones ({size}).": "Die Spieldateien sind schon in diesem Browser, bis auf ein paar kleine ({size}).",
 };

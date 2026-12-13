@@ -194,26 +194,30 @@
   .box.year-invite .yi-later { border: 1px solid rgba(255,255,255,.25); background: transparent; color: #fff; font-weight: 500; }
   @media (hover: hover) and (pointer: fine) { .box.year-invite .yi-go:hover { filter: brightness(1.06); } .box.year-invite .yi-later:hover { background: rgba(255,255,255,.08); } }
   .box.year-invite button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-  /* The year story's strip under the bar (loader.js yearStrip): the story's colours, the text in the middle on a wide
-     screen, at the left on a phone; the ✕ at the right. Still. */
-  #year-strip { flex: none; position: relative; display: flex; align-items: center; justify-content: center; height: 40px; padding: 0;
-    background: radial-gradient(60% 220% at 20% 0%, #1f5c3a 0%, transparent 70%), radial-gradient(60% 220% at 85% 100%, #5a1220 0%, transparent 70%), #0b1410;
-    border-bottom: 1px solid rgba(242,193,78,.35); color: #fff; font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
-  #year-strip[hidden] { display: none; }
-  /* The whole strip is the button to the story (the owner, 11 December 2026), its words in the middle (at the left on a
-     phone); the ✕ is a button of its own above it, at the right. */
-  #year-strip .ystrip-open { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
-    padding: 0 48px; margin: 0; border: 0; border-radius: 0;
-    background: transparent; color: #fff; font-family: inherit; font-weight: 700; font-size: 14px; line-height: 1; white-space: nowrap; overflow: hidden; cursor: pointer; }
-  #year-strip .ystrip-open > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-  #year-strip .ystrip-open b { color: #f2c14e; } #year-strip .ystrip-open em { font-style: normal; color: #3ddc84; }
-  #year-strip .ystrip-play { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #3ddc84; color: #06210f; display: grid; place-items: center; font-size: 10px; }
-  #year-strip .ystrip-x { position: absolute; z-index: 1; right: 4px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; padding: 0; margin: 0; border: 0; border-radius: 20px;
-    background: transparent; color: rgba(255,255,255,.8); display: grid; place-items: center; cursor: pointer; }
-  @media (hover: hover) and (pointer: fine) { #year-strip .ystrip-open:hover { background: rgba(255,255,255,.08); } #year-strip .ystrip-x:hover { background: rgba(255,255,255,.1); } }
-  #year-strip button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
-  @media (max-width: 600px) { #year-strip .ystrip-open { justify-content: flex-start; padding: 0 44px 0 8px; } }
-  #app.fs #year-strip { display: none; }
+  /* The year story's pill above the start box (loader.js yearChip; docs/design/year-story/invite-chip-*.png), with its ✕
+     inside, at the right (32 px to tap). */
+  .yi-chip { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin: -4px 0 14px; padding: 0 5px 0 0; border-radius: 22px;
+    border: 1px solid rgba(242,193,78,.5); background: linear-gradient(160deg, #10301f, #1d0a0e); color: #fff; }
+  .yi-chip .yi-chip-open { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 6px 0 8px; margin: 0; border: 0; border-radius: 21px;
+    background: transparent; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
+  .yi-chip .yi-play { width: 26px; height: 26px; border-radius: 50%; background: #3ddc84; color: #06210f; display: grid; place-items: center; font-size: 11px; }
+  .yi-chip .yi-chip-x { width: 32px; height: 32px; padding: 0; margin: 0; border: 0; border-radius: 16px; background: transparent; color: rgba(255,255,255,.75);
+    display: grid; place-items: center; cursor: pointer; }
+  @media (hover: hover) and (pointer: fine) { .yi-chip .yi-chip-x:hover { background: rgba(255,255,255,.1); color: #fff; } }
+  .yi-chip button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+  /* The pill in the bar (loader.js yearPill; the owner, 12 December 2026): the same pill, compact, after the status, on
+     every screen of a laptop or a tablet; not on a narrow screen (no room in the bar: the start box's pill and Help),
+     not in full screen nor in a phone's side bar. */
+  #year-pill.yi-chip { flex: none; min-height: 34px; margin: 0; padding: 0 1px 0 0; }
+  #year-pill .yi-chip-open { min-height: 32px; font-size: 13px; padding: 0 4px 0 4px; gap: 6px; }
+  #year-pill .yi-play { width: 22px; height: 22px; font-size: 10px; }
+  #year-pill[hidden] { display: none; }
+  /* Only with its words, and never at the cost of the bar's: at 720 px or less the bar's buttons are icons only, and
+     where the buttons do not fit with their names the bar lets the pill go first (ui.js fitBar, class shed; review
+     C115), so it turns compact at the same width as without the pill. There, as on a phone, Help's line. */
+  @media (max-width: 720px) { #year-pill { display: none; } }
+  #bar.shed .bar-extra { display: none; }
+  #app.fs #year-pill { display: none; }
   .box.error { border-color: var(--bad); }
   .box.error h1 { color: var(--bad); }
   .box ul { margin: 0 0 14px; padding-left: 18px; color: var(--muted); }
@@ -911,7 +915,7 @@
     #app:not(.fs) #bar .brand, #app:not(.fs) #bar #status, #app:not(.fs) #bar button span, #app:not(.fs) #bar a.coffee span { display: none; }
     #app:not(.fs) #bar button, #app:not(.fs) #bar a.coffee { flex: none; width: 42px; height: 36px; padding: 0; justify-content: center; }
     #app:not(.fs) #stage { min-width: 0; }
-    #year-strip { display: none; }
+    #year-pill { display: none; }
   }
   /* ... and on a touch screen, kept off the top edge: iOS keeps it for its own swipe (Notification Centre) and a tap
      there may never reach the page. The game's Action button sits in the picture's top right corner, and two players
@@ -975,6 +979,7 @@
     <span class="brand"><img class="brand-logo" src="/icon.svg" alt="" width="22" height="22"><span class="brand-text">CM 01/02</span></span>
     <span id="beta" hidden data-t>Beta</span>
     <span id="status" role="status">Loading…</span>
+    <span id="year-pill" class="yi-chip bar-extra" hidden><button type="button" class="yi-chip-open" id="year-pill-open" aria-label="Your 2026 in CM" data-t-attr="aria-label"><span class="yi-play" aria-hidden="true">▶</span><span data-t>Your 2026 in CM</span></button><button type="button" class="yi-chip-x" id="year-pill-x" aria-label="Close" title="Close" data-t-attr="aria-label,title"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></button></span>
     <button id="kbd-open" hidden aria-pressed="false" aria-label="Keyboard" data-t-attr="aria-label">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/></svg><span data-t>Keyboard</span></button>
     <button id="right-click" hidden aria-pressed="false" aria-label="Right click" title="The next tap on the game is a click of the right button" data-t-attr="aria-label,title">
@@ -1004,10 +1009,6 @@
     <button id="bar-fold" aria-expanded="true" aria-label="Hide these buttons" title="Hide these buttons" data-t-attr="aria-label,title">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
   </header>
-  <div id="year-strip" hidden>
-    <button type="button" id="year-strip-open" class="ystrip-open"><span class="ystrip-play" aria-hidden="true">▶</span><span data-t-html>Your <b>2026</b> in CM: <em>watch your year</em></span></button>
-    <button type="button" id="year-strip-x" class="ystrip-x" aria-label="Close" title="Close" data-t-attr="aria-label,title"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button>
-  </div>
   <div id="stage">
     <canvas id="canvas" tabindex="0" width="1280" height="800" aria-label="The game" data-t-attr="aria-label"></canvas>
     <div id="fx" aria-hidden="true"></div>

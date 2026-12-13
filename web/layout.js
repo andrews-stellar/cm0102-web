@@ -123,7 +123,8 @@ export function mountLayout({ app, bar, stage, canvas, chip, isTouch }) {
     s.setProperty('--shift', `${shift}px`);
     s.setProperty('--covered', `${availH - visibleH}px`);     // what the on-screen keyboard hides: messages stay above it
     if (app.classList.contains('fs')) {
-      const buttons = bar ? bar.querySelectorAll('button:not([hidden])').length : 6;
+      // The year story's pill (index.html #year-pill) is never in full screen: its two buttons are not the bar's.
+      const buttons = bar ? bar.querySelectorAll('button:not([hidden]):not(#year-pill button)').length : 6;
       app.dataset.bar = barPlace({ left, top }, availW, availH, buttons * BAR_STEP + 10);
       app.style.setProperty('--side-room', `${left}px`);
       app.style.setProperty('--top-room', `${top}px`);

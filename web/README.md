@@ -988,7 +988,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `backgrounds` | Settings, Options: Backgrounds; the game's background pictures | CI | `test/backgrounds-check.mjs` ("the chosen set shows its pictures", "and the pool of pics.cfg names them") |
 | `pinch-zoom` | A touch screen: a pinch zooms the game's picture | by hand | `test/sdl-check.mjs` ("a pinch out zooms the picture about the fingers") |
 | `year-story` | Help, Your 2026 in CM (20 December to 6 January): the year story, slide by slide, and its card (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the story: every slide in order on an iPhone 13", "the story's last slide: the card with Share…, Facebook, X, WhatsApp and Download") |
-| `year-invite` | Before the game, 20 December to 6 January: the year story's invite, once, for a player with a save; then the strip under the bar, on every screen, until its ✕ (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the invite before the game: on its day, a player with a save", "the strip after the invite, on the start screen", "the strip after the invite, in the game") |
+| `year-invite` | Before the game, 20 December to 6 January: the year story's invite, once, for a player with a save; then the pill "▶ Your 2026 in CM" with its ✕, above the start box and in a laptop's bar (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the invite before the game: on its day, a player with a save", "the pill after the invite, on the start screen, above the start box", "the pill in the bar, in the game") |
 | `preview` | Settings, Account: Open the preview (a Club Legend), the locked line (the others), while a preview runs | CI | `test/early-check.mjs` ("the preview, a Club Legend: Open the preview with its address, the release and the Early access badge", "the preview, a Squad Player: the locked line with Become a Club Legend, no link to the preview") |
 
 
@@ -1874,12 +1874,15 @@ every player, not a feature of the game: no early access (the year story has its
     `savesInStorage` reads the browser's storage, read only, before the game runs), the page shows the story's card
     alone: "Let's wrap up your 2026.", "Watch your year" (the story, read from the browser's storage) and "Start the
     game" (the game, or the start box first when files are to be fetched). The game only starts after the choice, so it
-    is never over a game. Afterwards, on every screen, a strip under the bar, "▶ Your 2026 in CM: watch your year"
-    (the owner, 11 December 2026; mockups `docs/design/year-story/chip-row-*.png`; `loader.js` `yearStrip`): the whole
-    strip opens the story, its ✕ closes it for good in this browser (localStorage `cm0102-year-chip-2026` = `closed`).
-    In the game it lays out above the picture (the stage shrinks, and grows back when it is closed), never over it; full
-    screen and a phone held sideways leave it out (the game has the whole height there). It replaced the chip on the
-    start box. Help keeps its line. No save: no invite, no strip. Still (nothing moves). The checks' stand-in site turns it off
+    is never over a game. Afterwards the pill "▶ Your 2026 in CM", with a ✕ inside (32 px, named Close), is the way in
+    (the owner, 12 December 2026: "I liked this kind of wrap 2026 year style button, just add an X to close"; mockups
+    `docs/design/year-story/invite-chip-*.png`; `loader.js` `yearChip`, `yearPill`): above the start box while it shows,
+    and in the bar, after the status, on every other screen of a laptop or a tablet (it takes no row of the game's). A
+    phone's bar has no room for it: there the start box's pill and Help's line are the way in. Full screen and a phone's
+    side bar leave it out. The pill opens the story; its ✕ closes both for good in this browser (localStorage
+    `cm0102-year-chip-2026` = `closed`, this year's: next year's story comes back) and never opens the story; in a game
+    the keys go back to the game. It took the place of the strip under the bar (11 December), by the owner's choice.
+    Help keeps its line. No save: no invite, no pill. Still (nothing moves). The checks' stand-in site turns it off
     (`createApp({ yearInvite: false })`, files.json `yearInvite: false`; demo-site.mjs unless a check asks), so the
     other checks never meet it in its window.
   - **The card** (the last slide, `docs/design/year-story/final.html`): "That was your year / Show it off", the card (a

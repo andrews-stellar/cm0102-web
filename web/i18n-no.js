@@ -1566,5 +1566,5 @@ export default {
   "Your seasons, your trophies, your hero: your year, slide by slide.": "Sesongene dine, troféene dine, helten din: året ditt, side for side.",
   "Watch your year": "Se året ditt",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Denne enheten kan ikke gi en nettside så mye minne: en TV-boks eller en eldre telefon klarer det ofte ikke, uansett nettleserens versjon. Spillet kjører på en datamaskin, en iPad eller en nyere telefon.",
-  "Your <b>2026</b> in CM: <em>watch your year</em>": "Ditt <b>2026</b> i CM: <em>se året ditt</em>",
+  "The game files are in this browser already, apart from a few small ones ({size}).": "Spillfilene ligger allerede i denne nettleseren, bortsett fra noen få små ({size}).",
 };
