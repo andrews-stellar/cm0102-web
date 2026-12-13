@@ -50,6 +50,14 @@ const gzip = (blob) => toDisk(blob.stream().pipeThrough(new CompressionStream('g
 // save in the cloud (loader.js, from the sudden-stop mark of lastvisit.js), and the Account dialog has it with "Get it
 // here". { name: since (ms) } in localStorage, for this browser.
 const KEPT_KEY = 'cm0102-cloud-kept';
+// The names (lower case) the sync file of this browser knows as saves of the cloud, kept or lost from it: a visit of an
+// account with no Cloud Saves runs no sync, but the older copies of those saves still stay (saves.js removeOrphanCopies).
+export function syncedNames(FS) {
+  try {
+    const s = JSON.parse(FS.readFile(STATE, { encoding: 'utf8' }));
+    return new Set([...Object.entries(s.saves ?? {}).filter(([, e]) => heldInCloud(e)).map(([n]) => n), ...Object.keys(s.lost ?? {})].map((n) => n.toLowerCase()));
+  } catch { return new Set(); }
+}
 export function keptInCloud() { try { return JSON.parse(localStorage.getItem(KEPT_KEY) ?? '{}') ?? {}; } catch { return {}; } }
 export function keepInCloud(name, on = true) {
   const k = keptInCloud();
@@ -497,7 +505,12 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
     for (const n of Object.keys(plan.settle)) if (state.saves[n]?.etag !== plan.settle[n].etag && !plan.settle[n].removed) log(`page: cloud saves: ${n}: the cloud has this very file (sent from here), nothing to move`);
     held = new Set(plan.held);
     Object.assign(state.saves, plan.settle);
-    for (const n of plan.forget) delete state.saves[n];
+    // A save the cloud had, now in neither place (the account's cloud files were dropped, or another device removed it): its record
+    // goes, but the name stays in state.lost, so its older copies here are not taken for the copies of a deleted save (a cloud
+    // deletion never removes the browser's files). A name is cleared when the save is here again, when the player removes it in
+    // Saved games, or when no copy of it is left (forgetLost); at most the names of the cloud's saves (30) at any time.
+    for (const n of plan.forget) { if (heldInCloud(state.saves[n])) (state.lost ??= {})[n] = Date.now(); delete state.saves[n]; }
+    if (state.lost) for (const n of Object.keys(state.lost)) if (local.has(n)) delete state.lost[n];
     let i = 0;
     const failed = [], kept = [], keptHere = keptInCloud();
     for (const job of plan.jobs) {
@@ -615,13 +628,22 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
     // The cloud's saves of a newer release (made on the preview), { name, game }: they stay in the cloud (planSync).
     newer() { return stopped ? [] : newerSaves; },
     // Whether the cloud keeps a save of this name (from this device or another): its older copies here stay.
-    keeps(name) { return heldInCloud(state.saves[name]); },
+    keeps(name) { return heldInCloud(state.saves[name]) || Boolean(state.lost?.[name]); },
+    // The names in state.lost that have no older copy left here (names compared without case) go: the set stays small.
+    forgetLost(copyOwners) {
+      if (!state.lost) return;
+      const have = new Set([...copyOwners].map((n) => n.toLowerCase()));
+      let n = 0;
+      for (const name of Object.keys(state.lost)) if (!have.has(name.toLowerCase())) { delete state.lost[name]; n++; }
+      if (n) keep();
+    },
     async remove(name) {
       const r = await call(at(name), { method: 'DELETE', headers: CHANGE });
       if (!r.ok && r.status !== 404) throw fail(`${name} remove`, r);
       const f = listSaves(FS).saves.find((s) => s.name === name);
       state.saves[name] = f ? { etag: null, size: f.size, mtime: +f.mtime, removed: true } : undefined;
       if (!f) delete state.saves[name];
+      if (state.lost) delete state.lost[name];                    // the player's own removal: its older copies may go
       full = false;
       count = count === null ? null : Math.max(0, count - 1);
       keep();
