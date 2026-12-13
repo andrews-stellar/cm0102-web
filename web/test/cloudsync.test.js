@@ -102,3 +102,54 @@ for (const honours of [true, false]) {
     assert.equal(race.gets[0], '"E1"', 'the GET names the link\'s version (If-Match)');
   });
 }
+
+// The owner, 13 December 2026: a deletion of an account's cloud files (draw.mjs, cloudend.mjs, christmas.mjs: dropCloudFiles
+// works on the store only) must never take a save out of the browser. The page sees "in my record, not in the cloud": that is
+// a save only here, never a deleted one.
+test('the account\'s cloud files were dropped: every save here stays, listed, with its bytes, and nothing is sent', async () => {
+  const a = fakeSaveBytes(61), b = fakeSaveBytes(62);
+  standIn([], { bytes: a, saved: 1 });                              // the cloud's list is empty now
+  const FS = memFS();
+  FS.writeFile('/user/Career.sav', a); FS.utime('/user/Career.sav', 7000, 7000);
+  FS.writeFile('/user/Second.sav', b); FS.utime('/user/Second.sav', 8000, 8000);
+  FS.writeFile('/user/backups/Career.sav.1', a);                    // an older copy of a save that is here
+  FS.writeFile('/user/.cloud-sync.json', JSON.stringify({ account: 'a@example.com', store: 's1', saves: {
+    'Career.sav': { etag: '"E1"', size: a.length, mtime: 7000 }, 'Second.sav': { etag: '"E2"', size: b.length, mtime: 8000 } } }));
+  const sync = createCloudSync({ FS, sync: () => {}, log: () => {}, toast: () => {}, account: 'a@example.com' });
+  const jobs = await sync.run({ replace: true });
+  assert.equal(jobs.length, 0, 'nothing to do: the saves here are unchanged, and are not sent again');
+  assert.deepEqual(puts, [], 'nothing went up');
+  assert.deepEqual([...FS.readFile('/user/Career.sav')], [...a], 'the save and its bytes stay');
+  assert.deepEqual([...FS.readFile('/user/Second.sav')], [...b]);
+  assert.ok(FS.files.has('/user/backups/Career.sav.1'), 'its older copy stays');
+  const { listSaves } = await import('../saves.js');
+  assert.deepEqual(listSaves(FS).saves.map((f) => f.name).sort(), ['Career.sav', 'Second.sav'], 'both listed (and so playable)');
+  const state = JSON.parse(FS.readFile('/user/.cloud-sync.json', { encoding: 'utf8' }));
+  assert.ok(state.saves['Career.sav']?.removed, 'recorded as only here (as when removed from the cloud in Saved games)');
+});
+
+test('the cloud is empty and a save here changed afterwards: it is a save to send again only when the account has Cloud Saves (the page runs no sync otherwise)', async () => {
+  const a = fakeSaveBytes(63), a2 = fakeSaveBytes(64);
+  standIn([], { bytes: a, saved: 1 });
+  const FS = memFS();
+  FS.writeFile('/user/Career.sav', a2); FS.utime('/user/Career.sav', 9000, 9000);   // played since
+  FS.writeFile('/user/.cloud-sync.json', JSON.stringify({ account: 'a@example.com', store: 's1', saves: { 'Career.sav': { etag: '"E1"', size: a.length, mtime: 7000, removed: true } } }));
+  const sync = createCloudSync({ FS, sync: () => {}, log: () => {}, toast: () => {}, account: 'a@example.com' });
+  const jobs = await sync.run({ replace: true });
+  assert.deepEqual(jobs.map((j) => `${j.do} ${j.name}`), ['up Career.sav'], 'a changed save goes up again (the page starts this sync only for an account with Cloud Saves: loader.js startCloud)');
+  assert.deepEqual([...FS.readFile('/user/Career.sav')], [...a2], 'and the save here is never removed');
+});
+
+test('the cloud cannot be read (an error, or a refusal): the saves here are not touched', async () => {
+  const a = fakeSaveBytes(65);
+  for (const status of [403, 500]) {
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: 'no' }), { status, headers: { 'content-type': 'application/json' } });
+    const FS = memFS();
+    FS.writeFile('/user/Career.sav', a);
+    FS.writeFile('/user/.cloud-sync.json', JSON.stringify({ account: 'a@example.com', store: 's1', saves: { 'Career.sav': { etag: '"E1"', size: a.length, mtime: 7000 } } }));
+    const sync = createCloudSync({ FS, sync: () => {}, log: () => {}, toast: () => {}, account: 'a@example.com' });
+    await sync.run({ replace: true }).catch(() => {});
+    assert.ok(FS.files.has('/user/Career.sav'), `status ${status}: the save stays`);
+    assert.deepEqual([...FS.readFile('/user/Career.sav')], [...a]);
+  }
+});
