@@ -44,6 +44,7 @@ import { watchProgress } from './progress.js';
 import { createTacticSync } from './tacticsync.js';
 import { mountDraw } from './drawui.js';
 import { MEMORY_KEY, blockedNote } from './blockedtext.js';
+import { introSize } from './startintro.js';
 import { ENGINE_NEED_MB, PROBE_MB, growAfterCollection, largestMemoryNow, memoryCheck } from './memcheck.js';
 import { refusedLoad } from './endtext.js';
 import { MOVED_KEY, exportFiles, moveDates, movePhase, moveSummary, receiveMove, sendMove, inventory } from './move.js';
@@ -2719,9 +2720,7 @@ async function start() {
     startBoxUp = true; yearPill();
     await new Promise((r) => {
       overlay(() => `${yearChip()}<h1>${t('CM 01/02, in your browser')}</h1>
-      <p>${toGet > 0 ? (have ? t('{size} of game files download into this browser once ({here} are here already).', { size: mb(toGet), here: mb(have) })
-        : t('{size} of game files download into this browser once.', { size: mb(toGet) }))
-        : t('The game files are in this browser already.')} ${t('The game then runs in this tab, on your device.')} ${t('Nothing is installed.')}</p>
+      <p>${introSize({ toGet, have, t, mb })} ${t('The game then runs in this tab, on your device.')} ${t('Nothing is installed.')}</p>
       <p class="small">${t('Your saved games stay in this browser too.')} ${
         t('Saved games downloads them, one by one or all at once, so you keep copies: a browser may delete a site\'s data by itself.')}</p>
       ${warnings.length || iphoneHint ? `<ul>${hintItem()}${warnings.map((w) => `<li>${esc(shown(w))}</li>`).join('')}</ul>` : ''}

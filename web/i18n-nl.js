@@ -1566,4 +1566,5 @@ export default {
   "Your seasons, your trophies, your hero: your year, slide by slide.": "Je seizoenen, je prijzen, je held: je jaar, pagina voor pagina.",
   "Watch your year": "Bekijk je jaar",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Dit apparaat kan een browserpagina niet zoveel geheugen geven: een tv-box of een oudere telefoon kan dat vaak niet, welke versie de browser ook heeft. Het spel werkt op een computer, een iPad of een recente telefoon.",
+  "The game files are in this browser already, apart from a few small ones ({size}).": "De spelbestanden staan al in deze browser, op een paar kleine na ({size}).",
 };
