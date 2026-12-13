@@ -1716,7 +1716,9 @@ from (in the cache: a browser ends an idle worker). A page from the copy gets ev
 A page from the server gets its files from the server, however late: before, a script that took more than 6 s came
 from the copy, an old script beside a new page. When the network fails for one file, it comes from the copy only if
 the copy is the page's own release. The log says "this page came from the kept copy (release …)". A copy from before
-this (one cache, no release) is used until the first whole copy is kept, then removed.
+this (one cache, no release) is used until the first whole copy is kept, then removed. The worker's tidy keeps, at most,
+the copy's release, the releases of the tabs open now, and the engines those run: a tab still on the release before
+can start its game with no connection after another tab made a newer release the copy.
 
 A server that does not answer in 6 seconds (a machine waking up, often right after a deploy) gets the page from the kept
 copy, with that copy's files.json, while the game files always come from the server. After a deploy their sizes then

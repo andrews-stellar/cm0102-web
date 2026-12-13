@@ -95,7 +95,7 @@ self.addEventListener('fetch', (e) => {
 });
 
 // What is kept at most: the copy's release and those of the tabs that are open now (a tab's files must stay one
-// release). Everything else goes, when the copy moves and when the worker starts anew:
+// release), and the engines those run. Everything else goes, when the copy moves and when the worker starts anew:
 // the caches of releases that are neither the copy nor a living tab's, the notes of tabs
 // that are gone, and, once there is a copy of a release, the page files from before releases.
 async function tidy() {
@@ -103,6 +103,7 @@ async function tidy() {
   const release = await current();
   const living = new Set((await self.clients.matchAll({ includeUncontrolled: true })).map((c) => c.id));
   const inUse = new Set(release ? [release] : []);
+  const engineOfTabs = new Map();                      // release -> the engine addresses its living tabs told
   let oldCopyInUse = !release;
   for (const req of await shell.keys()) {
     const path = new URL(req.url).pathname;
@@ -110,10 +111,30 @@ async function tidy() {
     if (!living.has(path.slice('/__copy/tab/'.length))) { await shell.delete(req); continue; }
     const note = await (await shell.match(req))?.json().catch(() => null);
     if (note?.release) inUse.add(note.release);
+    if (note?.release && Array.isArray(note.engine)) engineOfTabs.set(note.release, [...(engineOfTabs.get(note.release) ?? []), ...note.engine]);
     if (note?.from === 'copy' && !note.release) oldCopyInUse = true;
   }
   for (const name of await caches.keys()) {
     if (name.startsWith(`${SHELL}-r-`) && !inUse.has(name.slice(`${SHELL}-r-`.length))) await caches.delete(name);
+  }
+  // The engines: one is kept for as long as the copy's release or a living tab's release runs it (the owner, 13
+  // December 2026: a tab still on the release before must be able to start its game with no connection after another
+  // tab made a newer release the copy). A release says which engine it runs in its cache (/__copy/engine, loader.js),
+  // a tab from the server in its note. When that is not known for one of them, no engine is removed.
+  const needed = new Set();
+  let known = true;
+  for (const r of inUse) {
+    const list = await (await (await caches.open(releaseCache(r))).match('/__copy/engine'))?.json().catch(() => null);
+    if (Array.isArray(list)) for (const u of list) needed.add(u);
+    else if (!engineOfTabs.has(r)) known = false;
+  }
+  for (const list of engineOfTabs.values()) for (const u of list) needed.add(u);
+  if (known) {
+    const engines = await caches.open(ENGINES);
+    for (const req of await engines.keys()) {
+      const u = new URL(req.url);
+      if (!needed.has(u.pathname + u.search)) await engines.delete(req);
+    }
   }
   if (oldCopyInUse) return;
   for (const req of await shell.keys()) {
@@ -127,7 +148,8 @@ async function tidy() {
 self.addEventListener('message', (e) => {
   const data = e.data ?? {}, tab = e.source?.id;
   if (data.type === 'release' && typeof data.release === 'string') {
-    e.waitUntil(noteOf(tab).then((note) => (note?.from === 'copy' ? null : setNote(tab, { from: 'server', release: data.release }))));
+    const engine = Array.isArray(data.engine) ? data.engine.filter((u) => typeof u === 'string' && u.startsWith('/engine/')).slice(0, 8) : null;
+    e.waitUntil(noteOf(tab).then((note) => (note?.from === 'copy' ? null : setNote(tab, { from: 'server', release: data.release, ...(engine ? { engine } : {}) }))));
   } else if (data.type === 'whence') {
     e.waitUntil(Promise.all([noteOf(tab), current()]).then(([note, release]) => e.ports[0]?.postMessage({ note, current: release })));
   } else if (data.type === 'copied') {

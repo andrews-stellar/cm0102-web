@@ -1329,7 +1329,7 @@ async function bringIn(files) {
 // only fetched for it once the page has made or failed to make the engine, see keepCopyWhenQuiet), so a load that never
 // starts the engine (out of memory, a blocked browser, a tab closed at the start box) refreshes it too. A page that
 // itself came from the copy keeps nothing: its files.json is the copy's.
-const COPY_CURRENT = '/__copy/current', COPY_ENGINES = `${SHELL}-engines`;
+const COPY_CURRENT = '/__copy/current', COPY_ENGINE = '/__copy/engine', COPY_ENGINES = `${SHELL}-engines`;
 let copyInfo = null, pageFromCopy = false, copying = Promise.resolve(), atStartBox = false;
 function keepCopy({ withEngine, onlyAtStartBox = false }) {
   const info = copyInfo;
@@ -1381,15 +1381,15 @@ async function keepCopyNow(info, withEngine, onlyAtStartBox) {
   }
   // The engine may have taken a while: the files once more, of the cache as it is now, before the pointer names them.
   if (!(await filesWhole())) return;
+  // Which engine this release runs, beside its files: the worker's tidy keeps an engine for as long as the copy or an
+  // open tab's release needs it (review C119: this page once removed every engine but its own, also the one a tab of
+  // the release before still had to start with). The page removes no engine.
+  await (await openCache(`${SHELL}-r-${release}`))?.put(COPY_ENGINE, new Response(JSON.stringify(engine), { headers: { 'Content-Type': 'application/json' } }));
   if (was !== release) {
     await shell.put(COPY_CURRENT, new Response(release));
     log(`page: kept for a start without a connection: release ${release}`);
   }
-  for (const req of await engines.keys()) {
-    const u = new URL(req.url);
-    if (!engine.includes(u.pathname + u.search)) await engines.delete(req);
-  }
-  if (was !== release) navigator.serviceWorker.controller?.postMessage({ type: 'copied' });
+  navigator.serviceWorker.controller?.postMessage({ type: 'copied' });
 }
 // Where this tab's page came from, as the service worker noted it: { note: { from: 'copy' | 'server', release }, current }.
 function whence() {
@@ -1414,7 +1414,8 @@ async function copyStep(info) {
   copyInfo = info;
   // The worker's note for this tab names its release, so that its tidy leaves this release's files alone. A first visit
   // has no worker yet when it comes here: it is told when one takes the tab (review C117).
-  const tell = () => { if (typeof info.release === 'string') navigator.serviceWorker?.controller?.postMessage({ type: 'release', release: info.release }); };
+  const engine = info.chosen ? ['js', 'wasm'].map((ext) => engineUrl(info.chosen, `cm0102_recomp.${ext}`)) : [];
+  const tell = () => { if (typeof info.release === 'string') navigator.serviceWorker?.controller?.postMessage({ type: 'release', release: info.release, engine }); };
   tell();
   navigator.serviceWorker?.addEventListener('controllerchange', tell);
 }
