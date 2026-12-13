@@ -1751,8 +1751,10 @@ Each month one signed-in player who joined wins a month of Club Legend (`draw.mj
   (Club Legend for 30 days), counts in the account's level beside what it pays and an admin's gift (cloud.mjs `prize`),
   and ends by itself. Emails by Resend from `CM_MAIL_FROM` (`RESEND_API_KEY`; without it nothing is sent, the log says
   so): the prize at the draw (its dates and what it gives), and five days before its end (what happens after: the
-  cloud saves are deleted two weeks after the prize ends unless the account has Cloud Saves by then (a winner who had
-  cloud saves before the prize keeps them as the terms say: `deleteAfter` in the prize, cloud.mjs `dropCloudFiles`); Become a Club Legend on Buy Me a Coffee's
+  cloud saves are deleted two weeks after the prize ends unless the account has Cloud Saves by then; a winner who pays
+  (Cloud Saves of their own) has no date and no word of deleting. The date, `deleteAfter` in the prize, is set with this
+  reminder, from the plan then (the owner, 13 December 2026), never less than 13 whole days after it; no look at saves from
+  before the prize or at any file's date; cloud.mjs `dropCloudFiles`); Become a Club Legend on Buy Me a Coffee's
   membership page with the account's email); HTML with a plain-text copy, in the language the player joined in.
 - **The news after a draw.** Right after a draw with a winner, each player in it who ticked "news by email" when
   joining gets one email (`drawmail.js` `resultsMail`, in the language they joined in): who won, that they are in the
@@ -1812,6 +1814,19 @@ and until when, and lists each save with its own Download, and Download all, whi
 .sav file of each, unpacked as it comes: no zip, so no 4 GB limit; the browser may ask once to allow several downloads;
 Upload in Saved games takes them back). The email: `drawmail.js` `cloudEndMail`
 (`node web/mailtest.mjs you@example.com en goodbye` sends it as a test). `CM_CLOUD_GRACE=off`: none of it.
+
+**The 30-day backup** (the owner, 13 December 2026). Every deletion of an account's cloud files (this rule, the draw prize,
+the Christmas week: cloud.mjs `dropCloudFiles`) first copies them on the store to `backup/<id>/<deleted at>/<their own keys>`
+(saves, data sets, pictures, tactics, the year ledger; unfinished uploads are only deleted), where no page, sync or API of
+the account looks. `purgeBackups` (each hour, the main site, server.mjs) removes a backup 30 days on, with a log line of the id
+and a count. The admin page (People, an account's details, **Cloud backups**) lists them by date and restores one
+(`GET`/`POST /api/admin/backups`): each file returns under its own key, one that exists again is not overwritten, and an account
+with no Cloud Saves meets the normal rules again (told first, two weeks). The account's own deletion (`DELETE /api/account`)
+is a real, immediate erasure: no backup, and every backup of an earlier deletion (`backup/<id>/`) goes with it before it
+reports success (`eraseBackups`; a failed removal means the account is not deleted, and the request can be repeated).
+The deletion's forget steps include the backups (`deletionSteps`, so a cleanup left by a restart erases them), the hourly sweep
+erases the backups of an account that is gone (deleted before this), and a restore is refused for an account that is gone. privacy.html says "Deleted cloud saves may stay in our backups for up to 30 days".
+The browser's own saves are never touched by any of it (`test/cloudsync.test.js`).
 
 ## Christmas 2026
 

@@ -313,7 +313,7 @@ test('C79: pretend works on a server with statistics on (as every server with an
   } finally { s.close(); }
 });
 
-test('C80: the December draw on 1 January: cloud files of the Christmas week are not "had before", so the prize has its two weeks', async () => {
+test('C80: the December draw on 1 January: a winner has no date until the reminder, whatever the files\' dates (the owner, 13 December 2026)', async () => {
   const fake = await fakeS3();
   const store = createS3({ endpoint: fake.endpoint, bucket: fake.bucket, accessKeyId: 'tid_test', secretAccessKey: 'tsec_test', pathStyle: true });
   try {
@@ -321,7 +321,7 @@ test('C80: the December draw on 1 January: cloud files of the Christmas week are
     const cloud = { planOfSub: async () => ({ level: 'legend', paidLevel: null, cloud: true }), accounts: async () => [], dropCloudFiles: async () => {} };
     const mails = [];
     const draw = createDraw({ s3: store, cloud, mail: { on: true, send: async (m) => { mails.push(m); return true; } }, now: () => now, first: '2026-11',
-      site: 'https://cm0102.app', log: () => {}, pick: () => 0, christmas: CHRISTMAS.level });
+      site: 'https://cm0102.app', log: () => {}, pick: () => 0 });
     await draw.join({ sub: '9', email: '9@example.com', name: 'Nine W' }, { notItaly: true, adult: true, showName: true, lang: 'en' });
     await store.put('draws/2026-11.json', Buffer.from(JSON.stringify({ month: '2026-11', winner: null })), { type: 'application/json' });
     const put = (key, modified) => { fake.objects.set(key, { body: Buffer.from('x'), etag: '"x"', type: 'application/octet-stream', meta: {}, modified }); };
@@ -329,15 +329,11 @@ test('C80: the December draw on 1 January: cloud files of the Christmas week are
     now = T('2027-01-01T01:00:00Z');
     await draw.tick();
     const prize = JSON.parse((await store.getBuffer('prizes/9.json')).toString());
-    assert.ok(prize.deleteAfter, 'the prize\'s own two weeks: the warm reminder, then deleted, never cloudend\'s goodbye');
-    // A winner with cloud files from before Christmas keeps the terms' rule (no deleteAfter), as on main.
-    await draw.join({ sub: '8', email: '8@example.com', name: 'Eight W' }, { notItaly: true, adult: true, showName: true, lang: 'en' });
-    put('saves/8/a.gz', '2026-12-01T10:00:00.000Z');
-    now = T('2027-02-01T01:00:00Z');
-    await store.delete('draw/entries/9.json');
+    assert.equal(prize.deleteAfter, undefined, 'the date comes with the reminder, from the plan then; no file date is looked at');
+    now = T('2027-01-27T01:00:00Z');                                 // five days before the end
     await draw.tick();
-    const p8 = JSON.parse((await store.getBuffer('prizes/8.json')).toString());
-    assert.equal(p8.deleteAfter, undefined);
+    const after = JSON.parse((await store.getBuffer('prizes/9.json')).toString());
+    assert.ok(after.deleteAfter, 'a winner who does not pay: end + 14 days');
   } finally { fake.close(); }
 });
 

@@ -250,10 +250,10 @@ test('two weeks after the prize, the membership could not be read: nothing delet
   } finally { await s.close(); }
 });
 
-test('two weeks after the prize: its cloud saves are deleted, unless the account has Cloud Saves then or had cloud saves before', async () => {
+test('two weeks after the prize: its cloud saves are deleted, unless the account has Cloud Saves then (saves from before the prize do not matter)', async () => {
   const s = await setUp({ plans: { 2: { level: 'free', paidLevel: null, cloud: false } }, first: '2026-01' });
   try {
-    // 2 had cloud saves before the draw (a member once): the terms' 12 months keep them, not the draw's two weeks.
+    // 2 had cloud saves before the draw (a member once): the same two weeks as everyone (the owner, 13 December 2026).
     await s.s3.put('saves/2/b.sav.gz', Buffer.from('x'), { type: 'application/gzip' });
     for (const sub of ['1', '2', '3']) await s.draw.join(user(sub), ok);
     const draws = ['1', '2', '3'].map((sub, i) => ({ month: `2026-${String(9 + i).padStart(2, '0')}`, sub }));
@@ -268,20 +268,21 @@ test('two weeks after the prize: its cloud saves are deleted, unless the account
     }
     void createHash;
     const p1 = await s.draw.prizeOf('1'), p2 = await s.draw.prizeOf('2');
-    assert.ok(p1.deleteAfter && !p2.deleteAfter, 'the two weeks only for a prize that brought the first cloud saves');
+    assert.ok(!p1.deleteAfter && !p2.deleteAfter, 'no date yet: the reminder sets it, from the plan then');
     s.plans[3] = { level: 'legend', paidLevel: 'legend', cloud: true };   // 3 became a Club Legend in time
     s.at('2026-12-26T01:00:00Z');
     await s.draw.tick();                                 // the reminders, which the deletion needs
+    assert.ok((await s.draw.prizeOf('1')).deleteAfter && (await s.draw.prizeOf('2')).deleteAfter, 'the date, with the reminder, for each who does not pay');
     s.at('2026-12-31T00:07:00Z');
     await s.draw.tick();
     assert.deepEqual(s.dropped, [], 'not yet: the prize just ended');
     s.at('2027-01-14T01:00:00Z');
     await s.draw.tick();
-    assert.deepEqual(s.dropped, ['1'], 'two weeks on: only the winner with no Cloud Saves now and none before');
+    assert.deepEqual([...s.dropped].sort(), ['1', '2'], 'two weeks on: every winner with no Cloud Saves now, whatever they had before');
     assert.ok((await s.draw.prizeOf('1')).deleted);
     assert.equal((await s.draw.prizeOf('3')).kept, 'Cloud Saves');
     await s.draw.tick();
-    assert.deepEqual(s.dropped, ['1'], 'once');
+    assert.deepEqual([...s.dropped].sort(), ['1', '2'], 'once');
   } finally { await s.close(); }
 });
 
@@ -415,8 +416,7 @@ test('a prize whose reminder was never accepted: its cloud saves are not deleted
     for (const d of ['2026-12-26T01:00:00Z', '2026-12-28T01:00:00Z', '2026-12-31T00:07:00Z', '2027-01-20T00:00:00Z']) { s.at(d); await s.draw.tick(); }
     assert.deepEqual(s.dropped, [], 'never told: never deleted');
     const p = await s.draw.prizeOf('1');
-    assert.equal(p.deleteAfter, null, 'handed to cloudend.mjs');
-    assert.ok(p.handedOver);
+    assert.ok(!p.deleteAfter, 'no date was ever given: cloudend.mjs\'s rule for every account, which tells first, applies');
   } finally { await s.close(); }
 });
 
@@ -501,4 +501,85 @@ test("a stop link whose entry cannot be read says so (try again), and changes no
     assert.deepEqual(await s.draw.newsOff('tok-4'), { ok: true }, 'the next try works');
     assert.equal((await s.draw.state(user('4'))).news, false);
   } finally { await s.close(); }
+});
+
+// The prize's cloud saves (the owner, 13 December 2026): a winner who pays (Cloud Saves of their own) keeps them with the
+// membership, no date and no word of deleting. Any other winner: deleted two weeks after the prize ends (never less than 13
+// whole days after the email that tells the date), whenever the saves were made, unless the account has Cloud Saves at
+// that moment. Decided at the reminder, from the plan then; no look at saves from before the prize or at any file's date.
+const winAt = async (s, sub, saveModified) => {
+  await s.draw.join(user(sub), ok);
+  if (saveModified) s.fake.objects.set(`saves/${sub}/old.sav`, { body: Buffer.from('save'), etag: '"s"', type: 'application/octet-stream', meta: {}, modified: saveModified });
+  s.at('2027-01-01T00:10:00Z');                                  // the draw of December, in the Christmas week's two days
+  await s.draw.tick();
+  return s.draw.prizeOf(sub);
+};
+const prizeAt = async (s, sub) => JSON.parse((await s.s3.getBuffer(`prizes/${sub}.json`)).toString());
+const remind = async (s, p) => { s.at(new Date(Date.parse(p.until) - 3 * 86400000).toISOString()); await s.draw.tick(); return prizeAt(s, '1'); };
+const squadOwn = { level: 'squad', paidLevel: 'squad', cloud: true, cloudOwn: true, ownLevel: 'squad' };
+
+test('a non-paying winner gets deleteAfter = the prize end + 14 days, with the reminder, whatever saves they had or when they were made', async () => {
+  for (const modified of ['2026-11-25T10:00:00.000Z', '2026-12-28T15:00:00.000Z', null]) {
+    const s = await setUp({ start: '2026-11-20T10:00:00Z' });
+    try {
+      const p = await winAt(s, '1', modified);
+      assert.equal(p.deleteAfter, undefined, 'no date at the draw');
+      const r = await remind(s, p);
+      assert.equal(r.deleteAfter, new Date(Date.parse(p.until) + 14 * 86400000).toISOString(), `saves modified ${modified}`);
+      const day = new Date(r.deleteAfter).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const mail = s.mails.find((m) => /ends on/.test(m.subject));
+      assert.match(mail.text, new RegExp(`stay in the cloud until ${day}; then they are deleted for good`));
+      assert.match(mail.text, /your cloud saves stay/i, 'and that becoming a Club Legend keeps them');
+      assert.doesNotMatch(mail.text, /12 months|may be deleted/);
+    } finally { await s.close(); }
+  }
+});
+
+test('a paying winner (Cloud Saves of their own, a membership or a gift) gets no deleteAfter and no word of deleting; the saves stay', async () => {
+  const s = await setUp({ start: '2026-11-20T10:00:00Z' });
+  try {
+    const p = await winAt(s, '1', '2026-11-25T10:00:00.000Z');
+    s.plans['1'] = squadOwn;                                      // paying by the time of the reminder
+    const r = await remind(s, p);
+    assert.equal(r.deleteAfter, null, 'no date');
+    assert.ok(r.reminded);
+    const mail = s.mails.find((m) => /ends on/.test(m.subject));
+    assert.match(mail.text, /your cloud saves stay with it/, 'the saves stay with the membership');
+    assert.doesNotMatch(mail.text, /deleted for good/);
+    s.at('2027-03-01T00:00:00Z');
+    await s.draw.tick();
+    assert.deepEqual(s.dropped, [], 'nothing is ever deleted');
+  } finally { await s.close(); }
+});
+
+test('a plan that cannot be read at the reminder waits for the next hour; the date comes with the email', async () => {
+  const s = await setUp({ start: '2026-11-20T10:00:00Z' });
+  try {
+    const p = await winAt(s, '1', null);
+    s.throwPlan = true;
+    s.at(new Date(Date.parse(p.until) - 3 * 86400000).toISOString());
+    await s.draw.tick();
+    assert.equal((await prizeAt(s, '1')).reminded, undefined, 'not told, no date');
+    s.throwPlan = false;
+    s.at(new Date(Date.parse(p.until) - 3 * 86400000 + 3600000).toISOString());
+    await s.draw.tick();
+    assert.ok((await prizeAt(s, '1')).deleteAfter);
+  } finally { await s.close(); }
+});
+
+test('at day 14: a winner who joined (Cloud Saves then) keeps the saves; one with old saves and no membership loses them', async () => {
+  for (const [joined, kept] of [[true, true], [false, false]]) {
+    const s = await setUp({ start: '2026-11-20T10:00:00Z' });
+    try {
+      const p = await winAt(s, '1', '2026-11-25T10:00:00.000Z');
+      const r = await remind(s, p);                              // told the date, not paying
+      if (joined) s.plans['1'] = squadOwn;                       // joined before day 14
+      s.at(new Date(Date.parse(r.deleteAfter) + 3600000).toISOString());
+      await s.draw.tick();
+      const after = await prizeAt(s, '1');
+      assert.deepEqual(s.dropped, kept ? [] : ['1'], joined ? 'joined in time: nothing is deleted' : 'no membership: the cloud files go');
+      assert.equal(Boolean(after.kept), kept);
+      assert.equal(Boolean(after.deleted), !kept);
+    } finally { await s.close(); }
+  }
 });

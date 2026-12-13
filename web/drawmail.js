@@ -91,7 +91,7 @@ export function resultsMail(t, { name, winner, month, next, email, joinUrl, site
 // own: the level the account has apart from the prize when it keeps Cloud Saves. 'squad': it goes back to Squad Player,
 // the cloud saves stay with it, only early access ends (Become a Club Legend keeps it). 'legend': a Club Legend already
 // (a gift, or one who joined after winning): early access and cloud saves stay, and nothing asks it to become one.
-export function reminderMail(t, { until, keepUntil, surely = true, own = null, email, joinUrl, site }) {
+export function reminderMail(t, { until, keepUntil, own = null, email, joinUrl, site }) {
   const title = t('Your month of Club Legend ends on {date}', { date: until });
   const body = t('Your month of Club Legend, won in the draw, ends on {date}.', { date: until });
   const sign = t('The CM 01/02 Web team'), footer = t('You get this email because you joined the monthly draw on {site}.', { site });
@@ -109,8 +109,7 @@ export function reminderMail(t, { until, keepUntil, surely = true, own = null, e
       text: t('You go back to your {level} level, and your cloud saves stay with it.', { level: 'Squad Player' }),
       sub: t('Early access to new seasons, databases and features ends with the prize.') }
     : { title: t('After {date}', { date: until }),
-      text: surely ? t('Your cloud saves stay in the cloud until {date}; then they are deleted for good.', { date: keepUntil })
-        : t('Your cloud saves stay in the cloud until {date}; after that they may be deleted for good.', { date: keepUntil }),
+      text: t('Your cloud saves stay in the cloud until {date}; then they are deleted for good.', { date: keepUntil }),
       sub: t('The saves in your browsers stay, and the Scout shows the first 3 players again.') };
   const keep = own === 'squad'
     ? t('To keep early access, become a Club Legend on Buy Me a Coffee with this account\'s email, {email}: your level turns on by itself.', { email })

@@ -24,7 +24,7 @@ export async function fakeS3({ bucket = 'cm-test', accessKeyId = 'tid_test', sec
   // that signs content-type).
   // corsHost: the rules let pages in only at this host (as Tigris may at one of its addresses and not the other).
   // failGets: the next n GETs of keys that match failGetMatch answer 500 InternalError.
-  const faults = { failPuts: 0, failMatch: /./, failGets: 0, failGetMatch: /./, noCors: false, corsGone: false, rejectLinks: false, corsHost: null };
+  const faults = { failPuts: 0, failMatch: /./, failGets: 0, failGetMatch: /./, noCors: false, corsGone: false, rejectLinks: false, corsHost: null, failDeletes: 0, failDeleteMatch: /./ };
   let cors = null;                            // the bucket's CORS rules: { origins }
   const server = http.createServer(async (req, res) => {
     const data = await body(req);
@@ -111,6 +111,7 @@ export async function fakeS3({ bucket = 'cm-test', accessKeyId = 'tid_test', sec
       return reply(200, '', { ETag: etag });
     }
     if (req.method === 'DELETE') {
+      if (faults.failDeletes > 0 && faults.failDeleteMatch.test(key)) { faults.failDeletes--; return error(500, 'InternalError'); }
       if (req.headers['if-match'] && deleteConflicts > 0) { deleteConflicts--; return error(409, 'ConditionalRequestConflict'); }
       if (deleteIfMatch && req.headers['if-match'] && req.headers['if-match'] !== o?.etag) return error(412, 'PreconditionFailed');
       objects.delete(key);

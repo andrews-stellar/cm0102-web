@@ -1051,7 +1051,6 @@ export default {
   "What Club Legend gives": "Vad Club Legend ger",
   "Open CM 01/02": "Öppna CM 01/02",
   "After {date}": "Efter {date}",
-  "Your cloud saves stay in the cloud until {date}; after that they may be deleted for good.": "Dina sparfiler i molnet sparas till {date}; efter det kan de raderas för gott.",
   "The saves in your browsers stay, and the Scout shows the first 3 players again.": "Sparfilerna i dina webbläsare finns kvar, och Scouten visar åter de första 3 spelarna.",
   "To keep it all, become a Club Legend on Buy Me a Coffee with this account's email, {email}: your level turns on by itself, and your cloud saves stay.": "Behåll allt: bli Club Legend på Buy Me a Coffee med det här kontots e-post, {email}. Din nivå slås på av sig själv, och dina sparfiler i molnet finns kvar.",
   "Your cloud saves stay in the cloud until {date}; then they are deleted for good.": "Dina sparfiler i molnet sparas till {date}; därefter raderas de för gott.",
