@@ -2220,11 +2220,14 @@ const NO_CARD = { timeout: 300 };
         const enginesKept = await tabB.evaluate(async () => (await (await caches.open('cm0102-shell-engines')).keys()).map((k) => new URL(k.url).search).sort().join(' '));
         await tabB.close();
         await helper.close();
+        // The browser's own HTTP cache has the engine too (it is sent as never changing) and would hide a removed one:
+        // emptied, so that the worker's kept engine is the only one there is, as on a phone that cleared it.
+        await (await ctx.newCDPSession(tabA)).send('Network.clearBrowserCache').catch(() => {});
         mode.down = true;
         await tabA.click('#go').catch(() => {});
         const started = await tabA.waitForFunction(() => window.__fake || document.querySelector('.box.error'), null, { timeout: 60000 }).then(() => tabA.evaluate(() => Boolean(window.__fake)), () => false);
         check('a tab of release A stays open while a second tab makes release B the copy: with no connection the game starts in tab A, from A\'s engine',
-          atBox && pointed === 'release-B' && started, `at the box ${atBox}, pointer ${pointed}, engines kept: ${enginesKept}; ${started ? 'started' : (await tabA.textContent('#overlay').catch(() => '')).replace(/\s+/g, ' ').slice(0, 160)}`);
+          atBox && pointed === 'release-B' && started && /v=engine-of-B/.test(enginesKept) && /v=(?!engine-of-B)\w/.test(enginesKept), `at the box ${atBox}, pointer ${pointed}, engines kept: ${enginesKept}; ${started ? 'started' : (await tabA.textContent('#overlay').catch(() => '')).replace(/\s+/g, ' ').slice(0, 160)}`);
         await ctx.close();
       }
       proxy.close();
