@@ -41,13 +41,34 @@ export function membershipOf(m, now = Date.now()) {
 
 // The member record after a membership event, or null when the event changes nothing (older than the last one of the
 // same membership; Buy Me a Coffee retries a delivery up to four times, an hour apart at most).
+//
+// One record per email, but an email can have more than one membership: Buy Me a Coffee (Stripe) leaves an abandoned
+// first attempt (a card that needed confirming, a second try) that ends as incomplete_expired a day later, and a
+// player may join twice. So the record is the membership of the newest event, except that an event of another
+// membership that does not run never replaces one that runs: the other running memberships are kept beside the
+// record (others, by id), and when the record's own membership ends, a running one of them takes its place.
+// The webhook tells such an event by the record's id: not the event's.
+const runs = (r, now) => Boolean(r?.on && (!r.until || Date.parse(r.until) > now));
 export function applyMembership(record, event, now = Date.now()) {
   const m = event.data;
-  if (record && record.id === m.id && Number(record.eventAt) > Number(event.created)) return null;
+  const before = record && record.id === m.id ? record : record?.others?.[m.id];
+  if (before && Number(before.eventAt) > Number(event.created)) return null;
   const p = membershipOf(m, now);
-  return {
+  const next = {
     email: normalEmail(m.supporter_email), on: p.on, until: p.until, cancelAt: p.cancelAt, id: m.id, status: m.status,
     level: m.membership_level_name ?? null, levelId: m.membership_level_id ?? null, eventAt: event.created ?? null,
     event: event.type, at: new Date(now).toISOString(),
   };
+  // The other memberships of the email that still run, this one left out.
+  const others = {};
+  for (const r of [...Object.values(record?.others ?? {}), record]) {
+    if (r && r.id !== m.id && runs(r, now)) { const { email, others: _, ...rest } = r; others[r.id] = rest; }
+  }
+  if (!runs(next, now)) {
+    // This one does not run: a running other, the one that runs longest, is the record.
+    const keep = Object.values(others).sort((a, b) => (Date.parse(b.until) || Infinity) - (Date.parse(a.until) || Infinity))[0];
+    if (keep) { delete others[keep.id]; return withOthers({ email: next.email, ...keep }, others); }
+  }
+  return withOthers(next, others);
 }
+const withOthers = (r, others) => (Object.keys(others).length ? { ...r, others } : r);

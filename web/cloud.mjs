@@ -877,6 +877,14 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     await s3.put(memberKey(email), Buffer.from(JSON.stringify(next)), { type: 'application/json' });
     members.set(memberKey(email), { member: next, at: Date.now() });
     const pl = memberLevel(next), label = LEVEL_NAMES[pl.level];
+    // Another membership of the email that does not run (an abandoned attempt, incomplete_expired): the running one
+    // stays the record (applyMembership). Logged and noted, no email.
+    if (next.id !== event.data.id) {
+      const status = String(event.data.status ?? '?');
+      log(`cloud: membership ${event.data.id}: ${type}, ${status}: not running; Cloud Saves stay with membership ${next.id}`);
+      await noteLast(type, `membership ${event.data.id} is ${status}: Cloud Saves stay with membership ${next.id} (${memberOn(next) ? `Membership on (${label})` : `${label}: no Membership at this level`})`);
+      send(res, 200, { ok: true, kept: next.id }); return;
+    }
     if (!pl.known) log(`cloud: membership ${next.id}: the level ${next.level ?? next.levelId ?? '?'} is not in CM_LEVELS: counted as Supporter`);
     log(`cloud: membership ${next.id} (${next.level ?? 'no level'}: ${label}): ${type}, ${next.status}, Cloud Saves ${memberOn(next) ? `on until ${next.until}` : 'off'}`);
     // A membership that starts (or starts again after it ended), or moves up a level: the welcome email (server.mjs).
