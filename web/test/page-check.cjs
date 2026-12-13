@@ -2047,7 +2047,7 @@ const NO_CARD = { timeout: 300 };
     // carry it; it can hold one file back, and it can be down.
     {
       const http = require('node:http');
-      const mode = { release: null, slow: null, slowMs: 0, down: false };
+      const mode = { release: null, engine: null, slow: null, slowMs: 0, down: false };   // engine: the engines' version in files.json
       const proxy = http.createServer((req, res) => {
         if (mode.down) { req.socket.destroy(); return; }
         const pathOnly = req.url.split('?')[0];
@@ -2061,7 +2061,11 @@ const NO_CARD = { timeout: 300 };
             r.on('data', (c) => chunks.push(c));
             r.on('end', () => {
               let body = Buffer.concat(chunks).toString();
-              if (pathOnly === '/files.json') body = JSON.stringify({ ...JSON.parse(body), release: marked });
+              if (pathOnly === '/files.json') {
+                const j = { ...JSON.parse(body), release: marked };
+                if (mode.engine) { j.engineVersion = mode.engine; j.engines = (j.engines ?? []).map((e) => ({ ...e, version: mode.engine })); }
+                body = JSON.stringify(j);
+              }
               else if (pathOnly === '/') body = body.replace('<head>', `<head><meta name="check-release" content="${marked}">`);
               else body = `window.__loaderOf = ${JSON.stringify(marked)};\n${body}`;
               const h = { ...r.headers };
@@ -2185,6 +2189,42 @@ const NO_CARD = { timeout: 300 };
         const first = engineAsked.find((t) => t >= mark);
         check('an error box while the saves are stored: the copy\'s engine is asked for only when the store has ended, and the copy is then kept',
           pointed === 'release-five' && first !== undefined && first - mark >= 5500, `the engine asked ${first === undefined ? 'never' : `${first - mark} ms`} after the box; pointer ${pointed}`);
+        await ctx.close();
+      }
+      // Review C119 (the owner's): a tab still on release A, whose engine is another version than release B's, while a
+      // second tab makes B the copy. A's engine must stay for as long as A's tab is open: with no connection, the game
+      // then starts in tab A, from A's engine. (Tab A is held at the start box: one game file is taken out of the
+      // browser's cache before it loads, and put back while the box waits.)
+      {
+        const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } });
+        Object.assign(mode, { release: 'release-A', engine: null, slow: null, down: false });
+        await firstStart(ctx);                          // the copy is release A, with its engine
+        const helper = await ctx.newPage();
+        await helper.goto(`${home}privacy.html`);
+        await helper.evaluate(async () => {
+          const c = await caches.open('cm0102-game-files');
+          const key = (await c.keys()).find((k) => /changes\.txt/.test(k.url)) ?? (await c.keys())[0];
+          const r = await c.match(key);
+          window.__taken = { url: key.url, body: await r.arrayBuffer(), headers: [...r.headers] };
+          await c.delete(key);
+        });
+        const tabA = await ctx.newPage();
+        await tabA.goto(home);
+        const atBox = await tabA.waitForSelector('#go', { timeout: 30000 }).then(() => true, () => false);
+        await helper.evaluate(async () => { const t = window.__taken; await (await caches.open('cm0102-game-files')).put(t.url, new Response(t.body, { headers: t.headers })); });
+        Object.assign(mode, { release: 'release-B', engine: 'engine-of-B' });
+        const tabB = await ctx.newPage();
+        await tabB.goto(home);
+        await tabB.waitForFunction(() => window.__fake, null, { timeout: 60000 }).catch(() => {});
+        const pointed = await copyKept(tabB, 'release-B');
+        const enginesKept = await tabB.evaluate(async () => (await (await caches.open('cm0102-shell-engines')).keys()).map((k) => new URL(k.url).search).sort().join(' '));
+        await tabB.close();
+        await helper.close();
+        mode.down = true;
+        await tabA.click('#go').catch(() => {});
+        const started = await tabA.waitForFunction(() => window.__fake || document.querySelector('.box.error'), null, { timeout: 60000 }).then(() => tabA.evaluate(() => Boolean(window.__fake)), () => false);
+        check('a tab of release A stays open while a second tab makes release B the copy: with no connection the game starts in tab A, from A\'s engine',
+          atBox && pointed === 'release-B' && started, `at the box ${atBox}, pointer ${pointed}, engines kept: ${enginesKept}; ${started ? 'started' : (await tabA.textContent('#overlay').catch(() => '')).replace(/\s+/g, ' ').slice(0, 160)}`);
         await ctx.close();
       }
       proxy.close();
