@@ -2132,6 +2132,59 @@ const NO_CARD = { timeout: 300 };
           && /page: this page came from the kept copy \(release release-three\)/.test(log), `${boxed} ${JSON.stringify(ran)} ${filesOf} | ${(log.match(/page: this page came.*/) ?? ['no line'])[0]}`);
         await ctx.close();
       }
+      // Review C117: a first visit (no worker controls the tab when it learns its release) whose copy is waiting for
+      // the engine, and the worker tidies meanwhile (another tab's copy moved, or a new worker started): the release's
+      // files must still be there when the pointer names it, and a start with no connection must work.
+      {
+        const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } });
+        Object.assign(mode, { release: 'release-four', slow: null, down: false });
+        const pg = await ctx.newPage();
+        await pg.goto(home);
+        await pg.waitForSelector('#go');
+        await pg.click('#go');
+        await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
+        Object.assign(mode, { slow: /cm0102_recomp\.wasm/, slowMs: 12000 });      // the copy's engine fetch takes a while
+        const filesKept = () => pg.evaluate(async () => ((await caches.has('cm0102-shell-r-release-four')) ? (await (await caches.open('cm0102-shell-r-release-four')).keys()).length : 0));
+        for (const end = Date.now() + 40000; Date.now() < end && !(await filesKept()); ) await new Promise((r) => setTimeout(r, 300));
+        await pg.waitForTimeout(1500);                  // the copy now waits for the engine
+        const before = await filesKept();
+        await pg.evaluate(() => navigator.serviceWorker.controller?.postMessage({ type: 'copied' }));
+        const pointed = await copyKept(pg, 'release-four');
+        const after = await filesKept();
+        await pg.close();
+        mode.down = true;
+        const off = await ctx.newPage();
+        await off.goto(home).catch(() => {});
+        await off.waitForSelector('#go, .box.error', { timeout: 30000 }).catch(() => {});
+        const ran = await whatRan(off);
+        check('a tidy of the worker while a first visit\'s copy waits for its engine: the release\'s files are there when the pointer names it, and the page starts with no connection',
+          before > 20 && pointed === 'release-four' && after >= before && ran.page === 'release-four' && ran.loader === 'release-four', `${before} files before, ${after} after, pointer ${pointed}, ${JSON.stringify(ran)}`);
+        await ctx.close();
+      }
+      // Review C118: an error box while the saves are being stored (the engine ended, the user folder is on its way to
+      // the browser's storage): the copy's engine is not fetched beside it; it comes when the store has ended.
+      {
+        const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } });
+        Object.assign(mode, { release: 'release-five', slow: null, down: false });
+        const pg = await ctx.newPage();
+        const engineAsked = [];
+        pg.on('request', (r) => { if (/cm0102_recomp\.wasm/.test(r.url())) engineAsked.push(Date.now()); });
+        await pg.goto(home);
+        await pg.waitForSelector('#go');
+        await pg.click('#go');
+        await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
+        // The store takes 6 s; the engine ends with an error meanwhile (the box), 2 s after its start: before the copy's own time.
+        await pg.waitForTimeout(2000);
+        await pg.evaluate(() => { const FS = window.Module.FS, real = FS.syncfs.bind(FS); FS.syncfs = (populate, done) => real(populate, (err) => setTimeout(() => done(err), 6000)); });
+        const mark = Date.now();
+        await pg.evaluate(() => { window.Module.onExit(3); });
+        await pg.waitForSelector('.box.error', { timeout: 10000 }).catch(() => {});
+        const pointed = await copyKept(pg, 'release-five', 40000);
+        const first = engineAsked.find((t) => t >= mark);
+        check('an error box while the saves are stored: the copy\'s engine is asked for only when the store has ended, and the copy is then kept',
+          pointed === 'release-five' && first !== undefined && first - mark >= 5500, `the engine asked ${first === undefined ? 'never' : `${first - mark} ms`} after the box; pointer ${pointed}`);
+        await ctx.close();
+      }
       proxy.close();
     }
 
