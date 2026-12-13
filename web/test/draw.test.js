@@ -502,3 +502,27 @@ test("a stop link whose entry cannot be read says so (try again), and changes no
     assert.equal((await s.draw.state(user('4'))).news, false);
   } finally { await s.close(); }
 });
+
+// A winner's old cloud saves are kept for the terms' 12 months, a new account's only two weeks (draw.mjs, `had`). During the
+// Christmas week every signed-in account has Cloud Saves, so the draw of 1 January decides "had" from the files' modified
+// times: a save from before the week counts, one written in it does not. Overwriting an old save in the week stamps it
+// anew (S3 keeps no creation date), so the winner who played over their old save looks like one with no saves before.
+test('a winner with an old save who overwrote it in the Christmas week is still one who had saves (kept 12 months, not two weeks)', async () => {
+  const xmas = { from: '2026-12-24T00:00:00Z', until: '2027-01-02T00:00:00Z' };
+  const old = '2026-11-25T10:00:00.000Z', overwritten = '2026-12-28T15:00:00.000Z';
+  const run = async (modified) => {
+    const s = await setUp({ start: '2026-11-20T10:00:00Z' });
+    try {
+      const d = s.make(() => 0);
+      const withXmas = createDraw({ s3: s.s3, cloud: { planOfSub: async () => ({ level: 'free', paidLevel: null }), accounts: async () => [], dropCloudFiles: async () => {} }, mail: s.mail,
+        now: () => Date.parse('2027-01-01T00:10:00Z'), first: '2026-11', site: 'https://cm0102.app', joinUrl: '', log: () => {}, pick: () => 0, christmas: xmas, pace: 0,
+        newsToken: (sub) => `tok-${sub}`, newsSub: () => null });
+      await d.join(user('1'), ok);
+      s.fake.objects.set('saves/1/old.sav', { body: Buffer.from('save'), etag: '"s"', type: 'application/octet-stream', meta: {}, modified });
+      await withXmas.tick();
+      return JSON.parse((await s.s3.getBuffer('prizes/1.json')).toString());
+    } finally { await s.close(); }
+  };
+  assert.equal((await run(old)).deleteAfter, undefined, 'an old save, not touched: kept as the terms say');
+  assert.equal((await run(overwritten)).deleteAfter, undefined, 'the same save overwritten on 28 December: still an old save of the account');
+});
