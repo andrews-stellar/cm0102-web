@@ -1807,7 +1807,9 @@ and a count. The admin page (People, an account's details, **Cloud backups**) li
 (`GET`/`POST /api/admin/backups`): each file returns under its own key, one that exists again is not overwritten, and an account
 with no Cloud Saves meets the normal rules again (told first, two weeks). The account's own deletion (`DELETE /api/account`)
 is a real, immediate erasure: no backup, and every backup of an earlier deletion (`backup/<id>/`) goes with it before it
-reports success (`eraseBackups`; a failed removal means the account is not deleted, and the request can be repeated). privacy.html says "Deleted cloud saves may stay in our backups for up to 30 days".
+reports success (`eraseBackups`; a failed removal means the account is not deleted, and the request can be repeated).
+The deletion's forget steps include the backups (`deletionSteps`, so a cleanup left by a restart erases them), the hourly sweep
+erases the backups of an account that is gone (deleted before this), and a restore is refused for an account that is gone. privacy.html says "Deleted cloud saves may stay in our backups for up to 30 days".
 The browser's own saves are never touched by any of it (`test/cloudsync.test.js`).
 
 ## Christmas 2026

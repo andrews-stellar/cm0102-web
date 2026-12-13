@@ -876,6 +876,12 @@ export async function finishPending(sub, steps, { s3 = null, log = (t) => consol
 
 // At the start: each deletion whose cleanup was left (forget/<sub>.json) runs again, its steps left only, under the
 // record's generation. Returns the forgetAccount results.
+// The steps of an account's deletion beyond the account itself: each module's forget(sub), and the account's 30-day backups of
+// earlier deletions (cloud.mjs eraseBackups; review C123), so a cleanup left by a restart erases them too.
+export const deletionSteps = ({ stats = null, shares = null, draw = null, christmas = null, cloud = null } = {}) => Object.fromEntries(
+  [['statistics', stats], ['shares', shares], ['draw', draw], ['christmas', christmas], ['backups', cloud?.eraseBackups ? { forget: (sub) => cloud.eraseBackups(sub) } : null]]
+    .filter(([, m]) => m).map(([n, m]) => [n, (s) => m.forget(s)]));
+
 export async function forgetLeftovers(s3, steps, opts = {}) {
   const out = [];
   for (const { key } of await s3.list(FORGET)) {
@@ -991,7 +997,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   // Whether an account is there (cloud.mjs keeps it as accounts/<id>.json): a deletion's cleanup stops once it is.
   const accountThere = async (sub) => Boolean(await store.getBuffer(`accounts/${sub}.json`));
   let christmas = null;                                    // christmas.mjs, made below
-  const forgetSteps = () => Object.fromEntries([['statistics', stats], ['shares', shares], ['draw', draw], ['christmas', christmas]].filter(([, m]) => m).map(([n, m]) => [n, (s) => m.forget(s)]));
+  const forgetSteps = () => deletionSteps({ stats, shares, draw, christmas, cloud });
   // The move to a new address (move.js): CM_MOVE_DATE (YYYY-MM-DD) starts it; the new address is CM_MOVE_TO, else
   // CM_PUBLIC_URL; the old ones CM_MOVE_OLD (comma separated), else the app's fly.dev address.
   const move = moveFromEnv(process.env, channel);

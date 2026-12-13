@@ -1452,6 +1452,8 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
   // Back to the account, each under its own key; one that exists again is not overwritten. The files restored leave the backup.
   async function restoreBackup(sub, at) {
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/.test(String(at ?? ''))) throw Object.assign(new Error('no such backup'), { status: 404 });
+    // An account that is gone (Delete Account erased it): nothing is written back for it (review C123).
+    if (!(await s3.head(accountKey(sub)).catch(() => null))) throw Object.assign(new Error('no such account'), { status: 404 });
     const prefix = `backup/${sub}/${at}/`, objs = await s3.list(prefix);
     if (!objs.length) throw Object.assign(new Error('no such backup'), { status: 404 });
     let restored = 0, skipped = 0;
@@ -1465,16 +1467,28 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     log(`cloud: account ${sub}: ${restored} files restored from the backup of ${at}${skipped ? ` (${skipped} left: they exist again)` : ''}`);
     return { restored, skipped };
   }
-  // Each hour: a backup 30 days old goes. The log has the account and a count, no names.
+  // Each hour: a backup 30 days old goes, and every backup of an account that is gone (a deletion made before Delete Account
+  // erased them, review C123). The log has the account and a count, no names.
   async function purgeBackups({ now = Date.now() } = {}) {
-    const old = new Map();
+    const old = new Map(), all = new Map();
     for (const o of await s3.list('backup/')) {
       const [sub, stamp] = o.key.slice('backup/'.length).split('/');
+      if (!sub) continue;
+      (all.get(sub) ?? all.set(sub, []).get(sub)).push(o.key);
       const t = bkTime(stamp ?? '');
-      if (!sub || !(now - t >= BACKUP_DAYS * 86400000)) continue;               // not a date: kept (fail-safe)
+      if (!(now - t >= BACKUP_DAYS * 86400000)) continue;                       // not a date: kept (fail-safe)
       (old.get(sub) ?? old.set(sub, []).get(sub)).push(o.key);
     }
     let purged = 0;
+    for (const [sub, list] of all) {
+      // The account record is read now; a read that fails keeps the backups (fail-safe), only an absent record erases them.
+      const there = await s3.getBuffer(accountKey(sub)).then((b) => Boolean(b), () => true);
+      if (there) continue;
+      for (const k of list) await s3.delete(k);
+      purged += list.length;
+      old.delete(sub);
+      log(`cloud: backup of ${sub}: ${list.length} files erased (the account is gone)`);
+    }
     for (const [sub, list] of old) {
       for (const k of list) await s3.delete(k);
       purged += list.length;
@@ -1667,7 +1681,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     accounts: allAccounts,
     sweepMembers,                                  // review C52 (tests)
     deleteHonoursIfMatch,                          // tests
-    dropCloudFiles, backupsOf, restoreBackup, purgeBackups,
+    dropCloudFiles, backupsOf, restoreBackup, purgeBackups, eraseBackups,
     statsOf,
     memberships,
     async handle(req, res, url) {

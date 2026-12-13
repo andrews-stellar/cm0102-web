@@ -17,6 +17,7 @@ async function setUp() {
   const cloud = createCloud({ s3, clientId: google.clientId, clientSecret: google.clientSecret, sessionSecret: 's'.repeat(40), google: google.google,
     log: (t) => logs.push(t), coffee: { secret: 'bmc_signing_secret_test', url: 'https://buymeacoffee.com/someone/membership', levels: levelsFromEnv({}) } });
   const put = (key, body = 'x') => s3.put(key, Buffer.from(body), { type: 'application/octet-stream', metadata: { saved: '5' } });
+  for (const sub of ['7', '8']) await s3.put(`accounts/${sub}.json`, Buffer.from(JSON.stringify({ sub, email: `${sub}@example.com`, name: 'P' })), { type: 'application/json' });
   for (const k of ['saves/7/a.gz', 'saves/7/b.gz', 'sets/7/s.zip', 'backgrounds/users/7/p.jpg', 'tactics/7.json', 'yearledger/7.json', 'incoming/7/x.gz', 'unsent/7/y.gz', 'saves/8/other.gz']) await put(k, k);
   return { fake, s3, cloud, logs, close: async () => { await fake.close(); await google.close?.(); } };
 }
@@ -115,4 +116,44 @@ test('the admin\'s routes: the list and the restore need the admin token; the re
     assert.deepEqual(await keys(s.s3, 'saves/7/'), ['saves/7/a.gz', 'saves/7/b.gz']);
     assert.deepEqual((await (await call('GET', '/api/admin/backups?sub=7')).json()).backups, [], 'a restored backup is empty');
   } finally { await new Promise((r) => server.close(r)); rmSync(tmp, { recursive: true, force: true }); await s.close(); }
+});
+
+// Review C123 (the owner: Delete Account is a real erasure).
+test('C123: a restore is refused for an account that no longer exists', async () => {
+  const s = await setUp();
+  try {
+    await s.cloud.dropCloudFiles('7');
+    const [b] = await s.cloud.backupsOf('7');
+    await s.s3.delete('accounts/7.json');                         // the account was deleted
+    await assert.rejects(() => s.cloud.restoreBackup('7', b.at), (e) => e.status === 404 && /no such account/.test(e.message));
+    assert.deepEqual(await keys(s.s3, 'saves/7/'), [], 'nothing came back');
+  } finally { await s.close(); }
+});
+
+test('C123: the hourly sweep erases the backups of an account that is gone (deleted before this fix), not of one that is there', async () => {
+  const s = await setUp();
+  try {
+    await s.cloud.dropCloudFiles('7');
+    await s.cloud.dropCloudFiles('8');
+    await s.s3.delete('accounts/7.json');
+    const r = await s.cloud.purgeBackups({ now: Date.now() + DAY });            // only one day on: not the 30 days
+    assert.deepEqual(await keys(s.s3, 'backup/7/'), [], 'the deleted account\'s backups go');
+    assert.equal((await keys(s.s3, 'backup/8/')).length, 1, 'another account\'s stay');
+    assert.equal(r.purged, 6);
+    assert.ok(s.logs.some((l) => /backup of 7: 6 files erased \(the account is gone\)/.test(l)));
+  } finally { await s.close(); }
+});
+
+test('C123: the deletion\'s forget steps include the backups, so a cleanup left by a restart (forgetLeftovers) erases them too', async () => {
+  const s = await setUp();
+  const { deletionSteps, forgetLeftovers } = await import('../server.mjs');
+  try {
+    await s.cloud.dropCloudFiles('7');
+    await s.s3.delete('accounts/7.json');
+    await s.s3.put('forget/7.json', Buffer.from(JSON.stringify({ steps: ['backups'], gen: 'g1', at: new Date().toISOString() })), { type: 'application/json' });
+    const steps = deletionSteps({ cloud: s.cloud });
+    assert.ok(steps.backups, 'the step exists');
+    await forgetLeftovers(s.s3, steps, { exists: async (sub) => Boolean(await s.s3.getBuffer(`accounts/${sub}.json`)), log: () => {}, waits: [] });
+    assert.deepEqual(await keys(s.s3, 'backup/7/'), []);
+  } finally { await s.close(); }
 });
