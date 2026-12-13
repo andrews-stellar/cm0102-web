@@ -1433,6 +1433,11 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     for (const o of await s3.list(`unsent/${sub}/`)) await s3.delete(o.key);
     log(`cloud: account ${sub}: its cloud files deleted${backup ? ' (kept 30 days in the backup)' : ''}`);
   }
+  // Every backup of an account goes (Delete Account: a real erasure, so the backups of earlier deletions go with the account).
+  // The prefix ends in a slash: backup/7/ is not backup/70/. A failed delete throws: the account is not reported deleted.
+  async function eraseBackups(sub) {
+    for (const o of await s3.list(`backup/${sub}/`)) await s3.delete(o.key);
+  }
   // The backups of an account, newest first: [{ at, files, bytes }] (at: the stamp of the move).
   async function backupsOf(sub) {
     const by = new Map();
@@ -1540,6 +1545,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       try { cur = await read(); } catch (err) { unread(err); return; }   // written meanwhile: read again, check again
     }
     await dropCloudFiles(user.sub, { backup: false });        // the player's own request: erased at once, no backup
+    await eraseBackups(user.sub);                             // and the backups of earlier deletions (a prize end, cloudend)
     await s3.delete(grantKey(user.sub));
     await s3.delete(linkKey(user.sub));
     memberLinks.delete(user.sub);
