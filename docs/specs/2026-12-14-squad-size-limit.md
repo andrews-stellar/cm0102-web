@@ -123,8 +123,8 @@ tactics keep staff ids (`Tactics::find_selection_slot` 0x8972c0), and the lists 
   0x8e89b2) uses the club's count of slots, so a foreign player in an extra slot counts against the cap.
 - **Training** is kept per player: the 6-byte entry of every player record (`init_player_entries` 0x8b3c50,
   `get_player_schedule` 0x8b39f0, `update_player_training` 0x8b1750). A player in an extra slot trains on his
-  schedule. Only the Training screen's list (`collect_squad_schedules` 0x8b3410, 50 entries) leaves him out, so his
-  schedule cannot be changed there while he is in an extra slot.
+  schedule. The Training screen's list (`collect_squad_schedules` 0x8b3410, 50 entries) shows him on its second
+  page (below).
 - **Injuries.** `Injury::init_squad_fitness` 0x62a920 runs only at a new game (from `game_run_to_start_date`
   0x5cc850), before any extra slot exists. `Injury::add_injury` 0x62d250 looks for a player of a match in the two
   clubs' 50 slots (0x62d583, 0x62d593), and a player of a match is in the 50 after the swap before the pick.
