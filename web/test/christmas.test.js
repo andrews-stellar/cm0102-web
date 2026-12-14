@@ -378,3 +378,18 @@ test('paying players: /api/me says so, from the payment alone (not Christmas, no
     assert.deepEqual([u.paying, u.level, u.christmas], [true, 'legend', { until: '2027-01-02T00:00:00Z' }]);
   } finally { s.close(); }
 });
+
+test('a draw prize under the rules of its draw (terms original): the Christmas rule leaves its cloud saves alone', async () => {
+  const s = await endSetUp();
+  try {
+    s.at('2026-12-23T06:00:00Z');
+    await s.xmas.tick();
+    s.put('saves/5/a.gz', '2026-12-26T10:00:00.000Z');              // its only file, written at Christmas
+    await s.store.put('prizes/5.json', Buffer.from(JSON.stringify({ sub: '5', month: '2026-11', until: '2026-12-31T00:06:00.000Z', reminded: '2026-12-26T01:00:00.000Z',
+      deleteAfter: null, terms: 'original', keepUntil: '2027-12-31T00:06:00.000Z' })), { type: 'application/json' });
+    for (const t of ['2027-01-02T00:30:00Z', '2027-01-03T00:30:00Z', '2027-01-20T00:30:00Z']) { s.at(t); await s.xmas.tick(); }
+    assert.equal(await rec(s, '5'), null, 'no Christmas record');
+    assert.ok(!s.dropped.includes('5'));
+    assert.ok(!s.mails.some((m) => m.to === '5@example.com'));
+  } finally { await s.close(); }
+});
