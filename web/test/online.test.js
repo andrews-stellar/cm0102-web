@@ -44,6 +44,8 @@ test('health, no public list, CORS for the site only', async () => {
     const list = await s.call('GET', '/v1/games', undefined, { Origin: SITE });
     assert.deepEqual(list.body.games, []);
     assert.equal(list.headers.get('access-control-allow-origin'), SITE);
+    // A page on the site reads X-Bosman-Api (online.js) only when the answer exposes it to that origin.
+    assert.match(list.headers.get('access-control-expose-headers') ?? '', /X-Bosman-Api/i);
     assert.equal(list.headers.get('x-bosman-api'), '1');
     assert.equal((await s.call('GET', '/v1/games', undefined, { Origin: 'https://elsewhere.example' })).headers.get('access-control-allow-origin'), null);
     const pre = await fetch(`${s.base}/v1/games`, { method: 'OPTIONS', headers: { Origin: SITE } });
