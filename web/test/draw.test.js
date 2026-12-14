@@ -250,10 +250,10 @@ test('two weeks after the prize, the membership could not be read: nothing delet
   } finally { await s.close(); }
 });
 
-test('two weeks after the prize: its cloud saves are deleted, unless the account has Cloud Saves then (saves from before the prize do not matter)', async () => {
+test('draws before the cut-off: two weeks after the prize its cloud saves are deleted, unless Cloud Saves then; a winner who had saves keeps the original rules', async () => {
   const s = await setUp({ plans: { 2: { level: 'free', paidLevel: null, cloud: false } }, first: '2026-01' });
   try {
-    // 2 had cloud saves before the draw (a member once): the same two weeks as everyone (the owner, 13 December 2026).
+    // 2 had cloud saves before the draw (a member once): these draws come before NEW_RULE_FROM, so the rules of their time.
     await s.s3.put('saves/2/b.sav.gz', Buffer.from('x'), { type: 'application/gzip' });
     for (const sub of ['1', '2', '3']) await s.draw.join(user(sub), ok);
     const draws = ['1', '2', '3'].map((sub, i) => ({ month: `2026-${String(9 + i).padStart(2, '0')}`, sub }));
@@ -268,21 +268,22 @@ test('two weeks after the prize: its cloud saves are deleted, unless the account
     }
     void createHash;
     const p1 = await s.draw.prizeOf('1'), p2 = await s.draw.prizeOf('2');
-    assert.ok(!p1.deleteAfter && !p2.deleteAfter, 'no date yet: the reminder sets it, from the plan then');
+    assert.ok(p1.deleteAfter && !p2.deleteAfter, 'the draw, as at 505b650f: a date only for a winner with no cloud files');
     s.plans[3] = { level: 'legend', paidLevel: 'legend', cloud: true };   // 3 became a Club Legend in time
     s.at('2026-12-26T01:00:00Z');
     await s.draw.tick();                                 // the reminders, which the deletion needs
-    assert.ok((await s.draw.prizeOf('1')).deleteAfter && (await s.draw.prizeOf('2')).deleteAfter, 'the date, with the reminder, for each who does not pay');
+    assert.ok((await s.draw.prizeOf('1')).deleteAfter, 'the date, with the reminder, for one certain to have had no saves before');
+    assert.equal((await s.draw.prizeOf('2')).terms, 'original', 'one who had saves: the original rules, no date');
     s.at('2026-12-31T00:07:00Z');
     await s.draw.tick();
     assert.deepEqual(s.dropped, [], 'not yet: the prize just ended');
     s.at('2027-01-14T01:00:00Z');
     await s.draw.tick();
-    assert.deepEqual([...s.dropped].sort(), ['1', '2'], 'two weeks on: every winner with no Cloud Saves now, whatever they had before');
+    assert.deepEqual([...s.dropped].sort(), ['1'], 'two weeks on: the winner with no saves before and no Cloud Saves now; not the one who had saves');
     assert.ok((await s.draw.prizeOf('1')).deleted);
     assert.equal((await s.draw.prizeOf('3')).kept, 'Cloud Saves');
     await s.draw.tick();
-    assert.deepEqual([...s.dropped].sort(), ['1', '2'], 'once');
+    assert.deepEqual([...s.dropped].sort(), ['1'], 'once');
   } finally { await s.close(); }
 });
 

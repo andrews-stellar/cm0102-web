@@ -1756,6 +1756,13 @@ Each month one signed-in player who joined wins a month of Club Legend (`draw.mj
   reminder, from the plan then (the owner, 13 December 2026), never less than 13 whole days after it; no look at saves from
   before the prize or at any file's date; cloud.mjs `dropCloudFiles`); Become a Club Legend on Buy Me a Coffee's
   membership page with the account's email); HTML with a plain-text copy, in the language the player joined in.
+  That rule is for draws held from 1 January 2027 (draw.mjs `NEW_RULE_FROM`, the record's month `2026-12`). An award
+  drawn before it (the 1 December 2026 draw) keeps the rules published at its draw (505b650f): the draw wrote `deleteAfter`
+  only for a winner with no cloud files then, and at the reminder (`originalTerms`) a winner who had files then, one with
+  a file in the store dated before the prize began, or one where that cannot be told (a list that fails, no date from the
+  draw) gets the original email ("until the prize end + 1 year; after that they may be deleted"), `terms: 'original'`,
+  no `deleteAfter` (the draw never deletes them) and `keepUntil` (that day; none for a winner who pays). cloudend.mjs and
+  christmas.mjs leave those files alone until `keepUntil`; after it, the rule for every account (told first).
 - **The news after a draw.** Right after a draw with a winner, each player in it who ticked "news by email" when
   joining gets one email (`drawmail.js` `resultsMail`, in the language they joined in): who won, that they are in the
   next draw already (its day), what Club Legend gives and Become a Club Legend (Buy Me a Coffee, with the account's

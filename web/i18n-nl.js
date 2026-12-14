@@ -1053,6 +1053,7 @@ export default {
   "After {date}": "Na {date}",
   "The saves in your browsers stay, and the Scout shows the first 3 players again.": "De saves in je browsers blijven, en de Scout toont weer de eerste 3 spelers.",
   "To keep it all, become a Club Legend on Buy Me a Coffee with this account's email, {email}: your level turns on by itself, and your cloud saves stay.": "Om alles te houden, word Club Legend op Buy Me a Coffee met het e-mailadres van dit account, {email}: je niveau gaat vanzelf aan en je cloudsaves blijven.",
+  "Your cloud saves stay in the cloud until {date}; after that they may be deleted for good.": "Je cloudsaves blijven bewaard tot {date}; daarna kunnen ze definitief worden verwijderd.",
   "Your cloud saves stay in the cloud until {date}; then they are deleted for good.": "Je cloudsaves blijven bewaard tot {date}; daarna worden ze definitief verwijderd.",
   "Join again": "Opnieuw lid worden",
   "We're sorry to see you go": "Jammer dat je gaat",

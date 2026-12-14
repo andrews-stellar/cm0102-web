@@ -118,6 +118,7 @@ export function createChristmas({ s3, cloud, mail = null, log = () => {}, now = 
         if (plan.cloud) continue;
         const prize = await getJson(`prizes/${a.sub}.json`).catch(() => null);
         if (prize?.deleteAfter && !prize.kept && !prize.deleted) continue;     // the prize's own two weeks (draw.mjs)
+        if (prize?.terms === 'original' && t < Date.parse(prize.keepUntil)) continue;   // kept as its email said (draw.mjs originalTerms)
         if (!(await filesOf(a.sub)).any) continue;
         rec = { sub: a.sub, until: window.until, at: new Date(t).toISOString() };
         await putJson(recordKey(a.sub), rec);

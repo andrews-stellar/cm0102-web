@@ -60,6 +60,8 @@ export function createCloudEnd({ s3, cloud, mail = null, log = () => {}, now = (
       if (rec?.deleted) continue;
       const prize = await getJson(`prizes/${a.sub}.json`);
       if (prize?.deleteAfter && !prize.kept) continue;    // the prize's own two weeks (draw.mjs)
+      // A prize under the rules of its draw (draw.mjs originalTerms): its email said the cloud saves stay until keepUntil.
+      if (prize?.terms === 'original' && now() < Date.parse(prize.keepUntil)) continue;
       // After Christmas (christmas.mjs): cloud saves that came only through the Christmas week keep its warm rule. Not
       // read: an hour later.
       if (christmas && await christmas.covers(a.sub).catch(() => true)) continue;

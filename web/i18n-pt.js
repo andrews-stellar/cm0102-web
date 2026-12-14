@@ -1053,6 +1053,7 @@ export default {
   "After {date}": "Depois de {date}",
   "The saves in your browsers stay, and the Scout shows the first 3 players again.": "Os saves dos seus navegadores ficam, e o Olheiro volta a mostrar os 3 primeiros jogadores.",
   "To keep it all, become a Club Legend on Buy Me a Coffee with this account's email, {email}: your level turns on by itself, and your cloud saves stay.": "Para manter tudo, torne-se Club Legend no Buy Me a Coffee com o e-mail desta conta, {email}: seu nível é ativado sozinho e seus saves na nuvem ficam.",
+  "Your cloud saves stay in the cloud until {date}; after that they may be deleted for good.": "Seus saves na nuvem ficam guardados até {date}; depois disso podem ser apagados de vez.",
   "Your cloud saves stay in the cloud until {date}; then they are deleted for good.": "Seus saves na nuvem ficam guardados até {date}; depois disso são apagados de vez.",
   "Join again": "Entrar de novo",
   "We're sorry to see you go": "Lamentamos ver você partir",
