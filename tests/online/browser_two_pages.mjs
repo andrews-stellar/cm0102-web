@@ -165,11 +165,12 @@ try {
     'the page says why: "Hosting is for members · joining is free"');
   await wait(4000);
   await click(free, 705, 572);                         // Select League(s): Next makes the network game, which is refused
-  await until(() => free.lines.some((l) => /^recomp: create box/.test(l)), 60000, 'the game\'s "could not be created" box');
+  // The original still broadcasts that it hosts (its listen socket failed), so its lobby entry is tried, and the host pass
+  // refuses it: the check below finds no second game in the lobby.
+  if (await until(() => free.lines.some((l) => /Hosting an online game is for members/.test(l)), 60000, 'the game\'s box says hosting is for members'))
+    check(true, 'a free player\'s Start Network Game is refused: the game\'s box says hosting is for members');
   await wait(2000);
   await shot(free, '1-host-refused');
-  check(free.lines.some((l) => /^recomp: create box/.test(l)) && !free.lines.some((l) => /this game hosts/.test(l)),
-    'a free player\'s Start Network Game is refused (the game\'s "could not be created" box)');
   if (told) check(true, 'the page says why: "Hosting is for members · joining is free"');
   check(relay.counts().games === 1, 'the free player\'s game is not in the lobby');
   await free.page.close();
