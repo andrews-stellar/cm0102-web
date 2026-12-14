@@ -46,7 +46,7 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-// userOf(req): the signed-in account { sub } or null; levelOf(user): its level; early: early.mjs's store (or null).
+// userOf(req): the signed-in account { sub } or null (or a promise of it: cloud.mjs liveUserOf); levelOf(user): its level; early: early.mjs's store (or null).
 export function createOnlinePass({ secret, userOf, levelOf, early = null, now = () => Date.now() }) {
   async function minLevel() {
     let day = null;
@@ -62,7 +62,7 @@ export function createOnlinePass({ secret, userOf, levelOf, early = null, now = 
       req.resume();
       if (req.method !== 'POST') { send(res, 405, { error: 'POST only' }); return true; }
       if (!secret) { send(res, 503, { error: 'online play is not set up on this server' }); return true; }
-      const user = userOf(req);
+      const user = await userOf(req);               // cloud.mjs liveUserOf is async
       if (!user) { send(res, 401, { error: 'sign in to host a network game' }); return true; }
       const need = await minLevel();
       if (!atLeast(await levelOf(user), need)) {
