@@ -459,6 +459,34 @@ In the last two cases the pages go through the server from the start. Saves a pl
 then go through the server too: it writes each to a file on its disk (at most two of 400 MB at once) and streams it
 to the store, so the machine's memory holds none of it.
 
+## Online play's relay (cm0102-online)
+
+The lobby and relay of online play in the browser (`web/online.mjs`; `docs/specs/2026-12-14-browser-online-play-spec.md`)
+run as their own Fly app, `cm0102-online`, so that a deploy of the site never cuts a running game. One machine, always
+on (`web/deploy/online/fly.toml`): the games live in its memory, and a host and its human managers must reach the same
+machine. Never scale it past one. A restart (a deploy of this app, a crash) ends the running games: each host's game
+registers again with its code and token, and its human managers join again with their manager passwords.
+
+Both apps hold the same secret, `CM_ONLINE_SECRET`: the site signs a member's host pass with it
+(`web/onlinepass.mjs`, `POST /api/online/host-pass`), and the relay checks the pass when a game registers. Without it
+the site gives no pass and the relay will not start. The owner approves the first deploy.
+
+```bash
+cd web
+fly apps create cm0102-online
+SECRET=$(openssl rand -base64 48)
+fly secrets set -a cm0102-online CM_ONLINE_SECRET="$SECRET" CM_ONLINE_ORIGINS=https://cm0102.app
+fly secrets set -a cm0102-web CM_ONLINE_SECRET="$SECRET"
+fly deploy . --config deploy/online/fly.toml --dockerfile deploy/online/Dockerfile
+fly certs add online.cm0102.app -a cm0102-online      # then the DNS record fly certs shows
+curl https://online.cm0102.app/v1/health              # {"ok":true,"api":1}
+```
+
+`CM_ONLINE_ORIGINS` lists the pages that may call it (comma-separated; add the preview's address for its tests). A
+WebSocket with another page's `Origin` is refused; the PC game sends no `Origin` and is let in. Cost: about $2.19 a
+month for the machine, and $0.02 a GB of traffic out (about 4.5 MB for each human manager in a game hour). Slice 5 (a
+friend on the standard PC game) adds a dedicated IPv4 address and raw TCP on port 6667.
+
 ## Size of the machine
 
 One shared-CPU machine with 512 MB (`fly.toml`), which stops when nobody is visiting. The server streams the files

@@ -2325,6 +2325,12 @@ shows nothing and takes nothing (no `features.js` key; the story that reads it w
   an unchanged save writes back the same bytes; a data set with an edit and a new player loads through the loader's
   port (`src/cm3/database.c`) and passes `check_squad_lists`. The request signatures of `s3.mjs`
   were also checked against the examples of AWS's Signature Version 4 documentation and the AWS SDK's signer.
+  `test/online.test.js`: online play's lobby and relay (`online.mjs`, its own app, `web/deploy/README.md`, "Online
+  play's relay") and the host pass (`onlinepass.mjs`, `POST /api/online/host-pass`: Club Legends while the feature
+  online-play is early or has no day yet, then Squad Player and higher): a game registers only with a pass, two for an
+  account, heartbeat, expiry, a register again after a restart, join (version, password, the limit of wrong ones), the
+  relay's channels, tickets that work once, Kick, a host that stops hosting, CORS and the WebSocket Origin for the site
+  only, no address kept, and the word lists the same as the PC lobby's (`server/src/filter.ts`).
 - `NODE_PATH=$(npm root -g) node web/test/page-check.cjs`: the page at full size (placeholder files with the sizes of
   the manifest, 460 MB) and an Emscripten stand-in in place of the engine (`test/fake-emscripten.js`): the browser
   check, the engine a browser with and without JSPI gets, the load, a large game file the browser's cache refuses (at

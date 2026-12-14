@@ -1,0 +1,10 @@
+{
+  "name": "cm0102-online",
+  "private": true,
+  "description": "The lobby and relay of online play in the browser (web/online.mjs, its own Fly app).",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "dependencies": {
+    "ws": "8.18.3"
+  }
+}
