@@ -1,5 +1,7 @@
-# Online play in the browser (draft)
-Status: Draft, for the owner's answers
+# Online play in the browser
+Status: Ready
+
+Owner's answers: 14 December 2026 (through the orchestrator).
 
 Research: `docs/research/2026-12-14-browser-online-play.md`. Terms: `GLOSSARY.md`, "Network play".
 
@@ -24,16 +26,23 @@ and joins.
 5. As a host, I want my game saved as my other saves (browser, and the cloud with Cloud Saves).
 6. As a friend, I want to be told when the host leaves, and take my club back with my manager password when the host restores the game.
 7. As a free player, I want to see that hosting needs a membership (the locked line), and still join a friend's game.
+8. As a friend who plays the standard PC game (3.9.68, no Bosman Edition), I want to join my friend's browser game with nothing to install: I open the invite link once in a browser on my PC, then type the address it shows in Join Network Game.
 
-## Decisions (proposed)
+## Decisions
 
-- Online only. No LAN, no public game list: browser games are joined by link or code.
+- Online only. No LAN. No public game list: a game is joined only by its invite link or code (owner, Q1).
 - The lobby and relay: a separate Fly app `cm0102-online`, one machine, same `/v1` API as `server/`, games in memory.
 - Host pass: a short-lived token from cm0102.app, signed with a secret both apps share; the lobby checks it at register.
 - Feature `online-play` in `web/features.js`, 14 days for Club Legends, then Squad Player and higher (the gate stays a
   level gate after early access, unlike other features). Its row in `web/settings.js` GROUPS with that key.
-- Hosting on a computer is the supported way; phones join.
-- No cross-play with the PC game in this version.
+- No hosting from a phone in v1: a phone or tablet can join, and the page does not offer Host there (owner, Q4).
+- No cross-play with the PC Bosman Edition in v1. Ask Max after v1 (owner, Q2).
+- The relay app costs about $2 to $3 a month, plus about $2 for a dedicated public IPv4 (owner, Q3).
+- A friend on the standard PC game joins a browser host with no install (owner, Q5; research note, section 9): the
+  relay takes raw TCP on port 6667 at the dedicated IPv4, pairs a plain connection with a game by the IPv4 address
+  that the friend's browser showed on the invite page, and the host lets that connection in without the join check
+  (no version or password check for it). Its own feature key `online-plain-pc` and slice 5. It is marked "untested
+  with real 3.9.68" on the page and in the docs until a real player has played it.
 
 ## Testing
 
@@ -56,10 +65,12 @@ and joins.
    open", leave warning, texts in ten languages. Checks: web-checks (page, early, settings, i18n, screens).
 4. **Release tests on the preview** (M, about 3 days). Admins only (`cloud-deploy.sh --preview`), a real evening with
    two browsers, traffic measured on a match with commentary. Then Club Legends for 14 days, then the owner says go.
+5. **A friend on the standard PC game** (M, about 3 to 4 days, after slices 1 and 2; feature `online-plain-pc`). Raw TCP
+   on port 6667 at the relay's dedicated IPv4, pairing by the address noted on the invite page, the plain-connection
+   rule in the host (`net_core.c` `check_pending`), the address and steps on the invite page, a test with the real
+   3.9.68 program under wine. Marked "untested with real 3.9.68" until a real player tries it. Checks: same-save-check
+   (the host's network code changes), relay tests, web-checks, early-check for its key.
 
-## Open questions for the owner
+## Open questions
 
-1. Is a game joined only by link or code fine (no public list of browser games)?
-2. Joining a friend's game on the PC Bosman Edition from the browser costs about a day, but needs Max to allow our site on his server and to share his free allowance. Ask Max later, or leave it?
-3. About $2 to $3 a month for a small separate server for online games. OK?
-4. Hosting from a phone: leave it out of the first version?
+None. The owner answered Q1 to Q5 on 14 December 2026.
