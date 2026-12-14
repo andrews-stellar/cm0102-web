@@ -268,3 +268,25 @@ test('a wake lock that arrives after stop() is released', async () => {
   assert.equal(released.length, 1);
   assert.equal(p.state.lock, null);
 });
+
+// C157: hidden and back while the request is pending: the late lock goes, and a new one is asked, so the host keeps one.
+test('hidden and back while the request is pending: the host still ends with a lock', async () => {
+  const doc = fakeDoc(), online = fakeOnline();
+  const grants = [];
+  let held = null;
+  const wakeLock = { requests: 0, request() {
+    this.requests++;
+    return new Promise((r) => grants.push(() => { const l = { addEventListener() {}, release() { if (held === l) held = null; } }; held = l; r(l); }));
+  } };
+  const p = createPhoneHost({ online, kind: 'Android', wakeLock, doc });
+  p.tick();                                                  // hosting: the first request is pending
+  doc.set(true);                                             // hidden
+  doc.set(false);                                            // back, the first request still pending
+  grants.shift()();                                          // the late lock: let go
+  await tick(); await tick();
+  assert.equal(wakeLock.requests, 2, 'asked again');
+  grants.shift()();
+  await tick();
+  assert.ok(p.state.lock, 'a lock is held');
+  assert.ok(!p.lines().some((l) => /Auto-Lock|Screen timeout/.test(l)));
+});
