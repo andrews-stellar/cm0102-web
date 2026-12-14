@@ -801,6 +801,7 @@ static void line_button(int a, int column, int line, uint32_t green, const char 
 static void rule_text(const RuleRow *r, int n, char *out, int room)
 {
     rule_word(r, n, out, room);
+    if (r->id == RULE_SQUAD_LIMIT && n == 0) snprintf(out, (size_t)room, "50");   /* off: the original's 50 */
     if (out[0] >= 'a' && out[0] <= 'z') out[0] = (char)(out[0] - 'a' + 'A');
     if (strchr(out, '.')) {
         char number[16];

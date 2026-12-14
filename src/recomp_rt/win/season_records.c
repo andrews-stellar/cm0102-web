@@ -7,6 +7,7 @@
  * load, the id pass 0x5315a0, the key ids 0x601a40, the squad trim 0x541e60, the extra staff 0x527240 and both trims
  * then treat them as clubs of the files. Record layouts: include/database.h. All work is in host memory. */
 #include "win.h"
+#include "squad_size.h"
 #include "season.h"
 #include "season_closed.h"
 #include "season_clubs.h"
@@ -1406,8 +1407,11 @@ void o_006db500(void);
  * (record +0x14). It only reads. */
 RT_WRAP(006db500, team_pick_log)
 {
-    uint32_t club = rt_arg(2) - 0xd7, fixture = rt_arg(7);
+    uint32_t club = rt_arg(2) - 0xd7, fixture = rt_arg(7), players = rt_arg(3);
+    squad_size_pick_before(club);       /* the extra squad slots: the 50 slots get the selected and best (squad_size.c) */
+    if (rt_unwinding) return;
     o_006db500();
+    if (!rt_unwinding) squad_size_pick_after(club, players);
     if (rt_unwinding || (int8_t)cpu.eax >= 11 || !getenv("RECOMP_CLUB_LOG")) return;
     int n = 0;
     for (uint32_t j = 0; j < SQUAD; j++) n += rd32(g_mem, club + 0xd7 + 4 * j) != 0;

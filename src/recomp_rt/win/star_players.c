@@ -23,6 +23,7 @@
  * drawn before names.c takes the hash of the widget, so covered() (clickable names) counts it as drawn text.
  */
 #include "win.h"
+#include "squad_size.h"
 #include "draw.h"
 #include "options.h"
 #include "views.h"
@@ -94,9 +95,9 @@ static void rank(uint32_t club, uint32_t out[STAR_COUNT])
     for (int i = 0; i < STAR_COUNT; i++) out[i] = 0;
     uint32_t manager = rd32(g_mem, PLAYER_MANAGER + player_slot_offset());
     if (tactics_list(manager, &current, 1) < 1) return;
-    uint32_t ids[50];
-    int rating[50];
-    int n = picker_ratings(club, current.masks, manager, ids, rating, 50);
+    uint32_t ids[SQUAD_SLOTS + SQUAD_EXTRA];         /* the extra slots too (squad_size.c) */
+    int rating[SQUAD_SLOTS + SQUAD_EXTRA];
+    int n = picker_ratings(club, current.masks, manager, ids, rating, SQUAD_SLOTS + SQUAD_EXTRA);
     star_rank(ids, rating, n, out);
 }
 

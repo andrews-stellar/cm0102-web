@@ -145,6 +145,9 @@ int main(void)
     CHECK(strstr(get(), "\nassist_icons = off\n") != NULL && strstr(get(), "\ngoal_difference = off\n") != NULL);
     CHECK(strstr(get(), "\nsquad_columns = two\n") != NULL);
     CHECK(strstr(get(), "squad_numbers_99 = on lets a new game keep database squad numbers") != NULL);
+    /* The squad size limit (rule option, squad_size.c): off is the original's 50. */
+    CHECK(strstr(get(), "\nsquad_size_limit = off\n") != NULL);
+    CHECK(strstr(get(), "squad_size_limit = off|60|75 (Squad size limit of your club)") != NULL);
     CHECK(strstr(get(), "\nattribute_scheme = green\n") != NULL);
     CHECK(strstr(get(), "attribute_scheme = green colours the best attribute numbers (16 to 20) green") != NULL);
     CHECK(strstr(get(), "\nuncapped_attributes = off\n") != NULL);
