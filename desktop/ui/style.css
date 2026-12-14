@@ -59,4 +59,4 @@ a { color: var(--accent); }
 [hidden] { display: none !important; }
 #v-play .quiet { margin-left: 0; }
 .switch { background: var(--raised); border: 1px solid var(--line-hi); border-radius: var(--r); padding: 10px 12px; margin: 0 0 12px; font-size: 14px; }
-#v-play .switch .quiet { margin-left: 6px; }
+.switch .quiet { margin-left: 6px; }

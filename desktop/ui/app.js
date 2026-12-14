@@ -33,7 +33,9 @@ const ENDED = {
 
 let game = null;
 let playing = false;   // the bridge runs (from Join until Leave the game)
-let waitingLink = null; // a link that came during play, until Leave and open or Stay
+let joining = false;    // Join is waiting for the lobby: the game being joined stays chosen (C153)
+let heldLink = null;    // a link that came while Join was waiting, asked about once it settles
+let waitingLink = null; // a link being asked about, until Leave and open (or Open) or Stay
 
 function show(view) {
   for (const v of ['v-code', 'v-game', 'v-play']) $(v).hidden = v !== view;
@@ -73,13 +75,15 @@ async function openCode(input) {
 }
 
 async function join() {
+  const chosen = game;
   error('join-error', '');
-  $('join-go').disabled = true;
+  $('join-go').disabled = $('back').disabled = true;
+  joining = true;
   try {
-    await invoke('join', { password: game.password ? $('pw').value : null });
+    await invoke('join', { password: chosen.password ? $('pw').value : null });
     playing = true;
     $('switch').hidden = true;
-    $('p-name').textContent = game.name;
+    $('p-name').textContent = chosen.name;
     $('p-typed').textContent = '';
     error('play-error', '');
     status('Waiting for your game…', 'wait');
@@ -87,7 +91,13 @@ async function join() {
   } catch (e) {
     error('join-error', say(e));
   } finally {
-    $('join-go').disabled = false;
+    joining = false;
+    $('join-go').disabled = $('back').disabled = false;
+    if (heldLink) {
+      const url = heldLink;
+      heldLink = null;
+      ask(url);
+    }
   }
 }
 
@@ -126,24 +136,32 @@ async function leave() {
 }
 $('stop').addEventListener('click', async () => { await leave(); show('v-game'); });
 
-// A link that comes while the friend plays: the game goes on until they choose to leave it (review C149).
-async function onLink(url) {
-  if (!playing) return openCode(url);
+// A link that comes while the friend plays: the game goes on until they choose to leave it (review C149). One that
+// comes while Join waits is held, and asked about once Join has settled (C153).
+async function ask(url) {
   try {
     const other = await invoke('find_game', { input: url });
     waitingLink = url;
     $('switch-name').textContent = other.name;
     $('switch-host').textContent = other.hostName;
+    $('switch-leave').hidden = !playing;
+    $('switch-go').textContent = playing ? 'Leave and open' : 'Open';
     $('switch').hidden = false;
   } catch (e) {
-    error('play-error', say(e));
+    error(playing ? 'play-error' : 'join-error', say(e));
   }
+}
+function onLink(url) {
+  if (joining) { heldLink = url; return; }
+  if (playing) return ask(url);
+  return openCode(url);
 }
 $('switch-stay').addEventListener('click', () => { $('switch').hidden = true; waitingLink = null; });
 $('switch-go').addEventListener('click', async () => {
   const url = waitingLink;
   waitingLink = null;
-  await leave();
+  $('switch').hidden = true;
+  if (playing) await leave();
   openCode(url);
 });
 for (const a of document.querySelectorAll('.site')) a.addEventListener('click', (ev) => { ev.preventDefault(); invoke('open_page', { url: 'https://cm0102.app/' }); });
