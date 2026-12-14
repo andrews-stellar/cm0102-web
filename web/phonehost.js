@@ -34,15 +34,22 @@ export function phoneKind(ua = '', touch = 0) {
 // onChange(): the Online tab draws again. onSaved(saved): the engine's answer to a save on leaving. toast(text): a note.
 export function createPhoneHost({ online, kind, wakeLock = globalThis.navigator?.wakeLock, doc = globalThis.document,
   onChange = () => {}, toast = () => {}, t = (s) => s, log = () => {}, now = () => Date.now() }) {
-  const state = { lock: null, noLock: false, asking: false, lastSave: 0, asked: false, saved: null };
+  // session: counts the starts and ends of hosting and each hide, so a lock that comes after one of them is let go.
+  const state = { lock: null, noLock: false, asking: false, lastSave: 0, asked: false, saved: null, session: 0 };
   const hosting = () => Boolean(kind) && online.hostInfo().state === 2;
 
   async function keepAwake() {
     if (!hosting() || doc?.hidden || state.lock || state.asking) return;
     if (typeof wakeLock?.request !== 'function') { setNoLock(true); return; }
     state.asking = true;
+    const session = state.session;
     try {
       const lock = await wakeLock.request('screen');
+      // Granted late (review C156): the game ended, another hosting began, or the page went out of view meanwhile.
+      if (session !== state.session || !hosting() || doc?.hidden) {
+        try { lock.release?.(); } catch { /* released */ }
+        return;
+      }
       state.lock = lock;
       lock.addEventListener?.('release', () => { if (state.lock === lock) state.lock = null; });
       setNoLock(false);
@@ -62,6 +69,7 @@ export function createPhoneHost({ online, kind, wakeLock = globalThis.navigator?
   function onVisibility() {
     if (!kind) return;
     if (doc.hidden) {
+      state.session++;
       if (!hosting()) return;
       if (now() - state.lastSave >= SAVE_EVERY_MS) {
         state.lastSave = now(), state.asked = true, state.saved = null;
@@ -83,6 +91,7 @@ export function createPhoneHost({ online, kind, wakeLock = globalThis.navigator?
   let was = false;
   function tick() {
     const h = hosting();
+    if (h !== was) state.session++;
     if (h && !was) keepAwake();
     if (!h && was) { letGo(); state.noLock = false; }
     was = h;
