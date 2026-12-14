@@ -149,6 +149,56 @@ free Cloudflare allowance, and (3) a version rule: the browser engine's version 
 fork's own patches may break. A browser host in Max's lobby would skip our membership gate, so it stays out. About a
 day of work on our side after slice 2, once Max says yes. Not in the first version.
 
+## 9. A friend on the standard PC game (3.9.68, no Bosman Edition)
+
+Asked by the orchestrator for Matt (14 December 2026). Verdict: **the browser hosts and the standard game joins:
+possible, with no install on the friend's PC, but untested and with rough edges. The standard game hosts and the
+browser joins: possible only with a helper program on the friend's PC; not recommended.**
+
+Same protocol: yes. Bosman Edition is the 3.9.68 program translated function by function (`README.md` line 30), and
+the runtime changes no packet layout (spec 0.7.0, Decisions; reading note sections 12 and 15). The framing
+(`Network::send_packet` 0x77ac30), the screen packets (serialiser 0x562370, applier 0x564080) and the click packet
+(`Display::send_widget_click` 0x568560) are the same code in both.
+
+What stands in the way today:
+
+1. Our join check. A Bosman host waits 5 s for `BOSMAN HELLO 1` and closes a connection that sends none
+   (`check_pending`, `net_core.c` lines 786 to 826, "not a join block"; `NC_HELLO_MS`, `net_core.h` line 81). A
+   Bosman joiner refuses a host that does not answer the block (`hello`, `net_core.c` lines 864 to 888,
+   `NC_REFUSED_NOT_BOSMAN`). A plain game neither sends nor answers it. Fix: a connection marked "plain" by the relay
+   skips the check. With no check there is no version or password test, and no control packets (kick notice, ping),
+   which already happens for a connection without a check (`c->control = hello`, line 856).
+2. The standard game speaks only raw TCP to an IPv4 address on port 6667 (join by typed address: `host_or_join_game`
+   0x77ab15, `parse_ipv4_address` 0x8ae0d0, `connect_to_host` 0x8ae640). It cannot open a WebSocket.
+
+Browser hosts, standard game joins (no install): the relay app also listens for raw TCP on port 6667 on a dedicated
+public IPv4 (Fly sells one for about $2 a month; check the price). The friend first opens the invite link in a
+browser on the same PC; the relay notes that PC's IPv4 address for the game. The friend then types the relay's address
+in Join Network Game, and the relay joins a plain connection from that address to that game. Limits: the browser and
+the game must leave by the same IPv4 address (not when the browser uses IPv6, a VPN or a privacy relay); the address is
+the only lock on the game, held in memory while the game is open. The friend still needs the standard game's network
+start to work: the loopback test (0x8af290, needs nothing but Winsock) and the address scan (0x8aee20), which on
+Windows 2000 and later runs `ipconfig` and, in full screen, switches to an 800x600 window or ends the program
+(0x8aeeb7..0x8aef7f). A joiner does not use the adapter list to connect, so a bad `~net.out` may not matter, and no VPN,
+router setting or firewall question is needed for an outgoing connection. All of this is untested.
+
+Rough edges for that friend: the click fixes live in a Bosman joiner's runtime (one press acts on one host screen,
+reading note section 11; the press that ends a text entry through the relay, section 15, `user32.c`). The standard game
+lacks them, so through the relay's delay of about 130 ms a Next after typing a name may need a second click, and a
+held click may act on two screens. Sounds are opened from the joiner's own install by name (0x5680f0): a sound or
+picture that only Bosman Edition has is unknown on 3.9.68. The original's own "Contacting Server" faults stay on the
+friend's side (reading note, section 7).
+
+Standard game hosts, browser joins: the host listens only on its LAN adapter addresses from `~net.out`, never
+127.0.0.1 (`open_listen_sockets` 0x8ae370, reading note section 3), behind the friend's router. A helper on the
+friend's PC would hold the relay connection and open a TCP connection to the game for each joiner. The friend still
+needs the forum's address-file steps for hosting (reading note, section 2a), a Windows program from us that SmartScreen
+warns about, and the host would have no cm0102.app account, which goes against "the host needs a membership".
+
+Size, if the owner wants the first route: about 3 to 4 days after slices 1 and 2 (raw TCP on the relay, pairing by
+address, the plain-connection rule in the host, a test with the real 3.9.68 game under wine), plus the dedicated
+address.
+
 ## 8. Slices
 
 See the spec draft. In short: server (M), engine's virtual network (L), page (M), release tests on the preview (M).
