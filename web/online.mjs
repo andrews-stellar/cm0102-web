@@ -48,6 +48,8 @@ export const WRITE_LIMIT = 20;                        // registers, joins and cl
 export const MAX_FAILED_PER_ADDRESS = 5;              // wrong passwords in one minute, for one game
 export const MAX_FAILED_PER_GAME = 30;
 export const HOST_AWAY_SECONDS = 600;
+export const MANAGER_FRAME_BYTES = 64 * 1024;     // a human manager sends clicks (about 70 bytes); a bigger frame closes it
+export const CHANNEL_QUEUE_BYTES = 1024 * 1024;    // a channel's bytes waiting toward the host; past it, that channel ends (C136)
 export const REPLAY_BYTES = 64 * 1024;           // a channel's bytes to a resume host kept for a resend
 export const HELD_BYTES = 256 * 1024;            // a channel's bytes held while its host is away; past it, the channel ends
 export const CLOSE_HOST_LEFT = 4000, CLOSE_REPLACED = 4001, CLOSE_KICKED = 4003, CLOSE_GAME_CLOSED = 4004;
@@ -442,7 +444,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     if (ws.bufferedAmount > MAX_QUEUED_BYTES) { safeClose(ws, 1008, 'slow'); return; }
     ws.send(data);
   };
-  const sendText = (ws, o) => { if (ws?.readyState === ws?.OPEN) ws.send(JSON.stringify(o)); };
+  const sendText = (ws, o) => { if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(o)); };   // C135: never a null socket
   const openLine = (g, ch) => (g.plain.has(ch) ? { t: 'open', ch, plain: true } : { t: 'open', ch });
   const live = (g) => g.host && g.resumed && !g.awayUntil;
 
@@ -542,11 +544,19 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     sendText(ws, { t: 'resumed', got: answer });
     for (const ch of Object.keys(answer).map(Number)) {
       const rest = from(chanOf(g, ch), got[ch]);
-      if (rest.length) pass(ws, Buffer.concat([Buffer.from([ch]), rest]));
+      if (rest.length) toHost(g, ch, g.managers.get(ch), Buffer.concat([Buffer.from([ch]), rest]));
       sendText(g.managers.get(ch), { t: 'back' });
     }
     // Channels the host knew that ended while it was away.
     if (got && typeof got === 'object') for (const k of Object.keys(got)) if (!g.managers.has(Number(k))) sendText(ws, { t: 'close', ch: Number(k) });
+  }
+  // A channel's bytes toward the host. Each channel has its own share of what waits for a slow host: past
+  // CHANNEL_QUEUE_BYTES that channel ends (1008), never the host (C136; relay.c ends the channel that is behind).
+  function toHost(g, ch, m, out) {
+    if (!g.host || g.host.readyState !== g.host.OPEN || !m) return;
+    if ((m.waiting ?? 0) + out.length > CHANNEL_QUEUE_BYTES) { endChannel(g, ch, 1008, 'slow'); return; }
+    m.waiting = (m.waiting ?? 0) + out.length;
+    g.host.send(out, () => { m.waiting -= out.length; });
   }
   function managerOpened(g, ws, ch, plain) {
     if (games.get(g.code) !== g || !live(g)) { g.managers.delete(ch); safeClose(ws, CLOSE_HOST_LEFT, 'host_left'); return; }
@@ -560,6 +570,8 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
         else safeClose(ws, 1003, 'binary_only');
         return;
       }
+      if (data.length > MANAGER_FRAME_BYTES) { safeClose(ws, 1009, 'too_big'); return; }
+      if (g.managers.get(ch) !== ws) return;
       if (g.resume) {
         const c = chanOf(g, ch);
         keep(c, Buffer.from(data), live(g) ? REPLAY_BYTES : Infinity);
@@ -571,7 +583,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       const out = Buffer.allocUnsafe(data.length + 1);
       out[0] = ch;
       data.copy(out, 1);
-      pass(g.host, out);
+      toHost(g, ch, ws, out);
     });
     ws.on('close', () => {
       if (g.managers.get(ch) !== ws) return;
