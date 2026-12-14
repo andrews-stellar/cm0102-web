@@ -477,10 +477,15 @@ fly apps create cm0102-online
 SECRET=$(openssl rand -base64 48)
 fly secrets set -a cm0102-online CM_ONLINE_SECRET="$SECRET" CM_ONLINE_ORIGINS=https://cm0102.app
 fly secrets set -a cm0102-web CM_ONLINE_SECRET="$SECRET"
-fly deploy . --config deploy/online/fly.toml --dockerfile deploy/online/Dockerfile
+node deploy/online/stage.mjs                         # the app and its node_modules into deploy/online/stage
+(cd deploy/online/stage && fly deploy)
 fly certs add online.cm0102.app -a cm0102-online      # then the DNS record fly certs shows
 curl https://online.cm0102.app/v1/health              # {"ok":true,"api":1}
 ```
+
+The stage (`web/deploy/online/stage.mjs`, gitignored) installs the app's one dependency, `ws`, on this computer against
+`web/deploy/online/package-lock.json`, so the image build runs no `npm` and needs no network, as the site's stage does.
+A later deploy: `node web/deploy/online/stage.mjs && (cd web/deploy/online/stage && fly deploy)`.
 
 `CM_ONLINE_ORIGINS` lists the pages that may call it (comma-separated; add the preview's address for its tests). A
 WebSocket with another page's `Origin` is refused; the PC game sends no `Origin` and is let in. Cost: about $2.19 a

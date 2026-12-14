@@ -405,3 +405,18 @@ test('/api/online/host-pass: Club Legends while early, then Squad Player and hig
   const off = createOnlinePass({ secret: '', userOf: () => ({ sub: 'g1' }), levelOf: async () => 'legend' });
   assert.equal((await askPass(off)).status, 503);
 });
+
+test('the relay app\'s stage: every file online.mjs imports, and a Dockerfile that needs no network', async () => {
+  const { FILES } = await import('../deploy/online/stage.mjs');
+  const seen = new Set(), todo = ['online.mjs'];
+  while (todo.length) {
+    const f = todo.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    for (const [, dep] of readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').matchAll(/^import [^'"]*['"]\.\/([^'"]+)['"]/gm)) todo.push(dep);
+  }
+  assert.deepEqual([...seen].sort(), [...FILES].sort());
+  const docker = readFileSync(new URL('../deploy/online/Dockerfile', import.meta.url), 'utf8');
+  assert.ok(!/^RUN /m.test(docker), 'the image build runs nothing (no npm install behind a proxy)');
+  for (const f of FILES) assert.ok(docker.includes(` ${f}`), `the Dockerfile copies ${f}`);
+});
