@@ -1607,4 +1607,12 @@ export default {
   "The host has paused the game. It goes on when they are back.": "Værten har sat spillet på pause. Det fortsætter, når værten er tilbage.",
   "The host is back.": "Værten er tilbage.",
   "Online": "Online",
+  "Hosting from a phone is an experiment: Club Legends try it first.": "At oprette et spil fra en telefon er et eksperiment: Club Legends prøver det først.",
+  "Experimental": "Eksperimentel",
+  "Hosting from a phone is an experiment. Your friends play while this page stays open on your phone.": "At oprette et spil fra en telefon er et eksperiment. Dine venner spiller, så længe denne side er åben på din telefon.",
+  "Your game could not be saved when you left the page. Save it often while you host.": "Dit spil kunne ikke gemmes, da du forlod siden. Gem ofte, mens du er vært.",
+  "Keep this page open; switching apps pauses the game for your friends": "Hold denne side åben; skifter du app, sættes spillet på pause for dine venner",
+  "Set Screen timeout to its longest while you host (Settings, Display, Screen timeout).": "Sæt timeout for skærm til den længste mens du er vært (Indstillinger, Skærm, Timeout for skærm).",
+  "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Sæt Lås automatisk til Aldrig, mens du er vært (iPhone: Indstillinger, Skærm & lysstyrke, Lås automatisk).",
+  "If the phone closes this page, the game goes back to your last save: save often.": "Hvis telefonen lukker denne side, går spillet tilbage til dit sidst gemte spil: gem ofte.",
 };

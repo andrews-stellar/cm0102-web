@@ -80,6 +80,19 @@ EM_JS(int, js_link_plain, (int link), {
     return o ? o.linkPlain(link) : 0;
 });
 
+/* A host's save when it leaves the page (net_session.c, net_session_screen_idle): the page's ask, taken once, and the
+ * answer (1: saved, 0: the game could not save there). */
+EM_JS(int, js_save_asked, (void), {
+    const o = Module['cmOnline'];
+    return o && o.takeSaveAsk ? (o.takeSaveAsk() ? 1 : 0) : 0;
+});
+EM_JS(void, js_host_saved, (int saved), {
+    const o = Module['cmOnline'];
+    if (o && o.hostSaved) o.hostSaved(!!saved);
+});
+int net_web_save_asked(void) { return js_save_asked(); }
+void net_web_saved(int saved) { js_host_saved(saved); }
+
 /* ---- sockets ---- */
 
 typedef struct {

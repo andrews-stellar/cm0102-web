@@ -23,6 +23,7 @@ import { inviteKind, keptAccess, scoutAccess } from './scout.js';
 import { badgeHtml, earlyState, lockedHtml } from './early.js';
 import { createOnline } from './online.js';
 import { mountOnlineUi } from './onlineui.js';
+import { phoneKind } from './phonehost.js';
 import { mountGameColours } from './gamecolours.js';
 import { mountSettings } from './settings.js';
 import { createOptionStore, optionsOfText, withOptions } from './gameoptions.js';
@@ -2693,7 +2694,11 @@ function mountOnline(info) {
   const joinCode = String(new URLSearchParams(location.search).get('join') ?? '').toUpperCase();
   if (joinCode && online.invite(joinCode)) log(`page: online: the invite ${joinCode}`);
   $('settings-tab-online').hidden = !info.online;
-  if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, toast,
+  // A phone hosts only with online-phone-host (phonehost.js, an experiment): the screen kept on, and the game saved when
+  // the host leaves the page, then stored at once (a phone stops the page soon after).
+  if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, toast, log,
+    phone: phoneKind(navigator.userAgent, navigator.maxTouchPoints ?? 0),
+    onSaved: () => { sync(); if (vault?.active) vaultRound({ force: true }); },
     // Join from Settings: the saves go to the browser's storage, then the page loads the invite.
     restartTo: (url) => { running = false; leaving = true; const go = () => { location.href = url; }; storeEverything().then(() => letEngineGo()).then(go, go); setTimeout(go, 15000); } });
 }

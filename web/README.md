@@ -1004,6 +1004,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `pinch-zoom` | A touch screen: a pinch zooms the game's picture | by hand | `test/sdl-check.mjs` ("a pinch out zooms the picture about the fingers") |
 | `online-play` | Settings, Online: Host a game (how to start, the invite link and code once the game is open online), with the badge while early; after the early days a member hosts and a free player sees "Hosting is for members · joining is free"; the game's Start Network Game is refused to a player who may not host | CI; by hand | `test/online-check.mjs` ("a Club Legend: Host a game, with the Early access badge", "signed out: the locked line has Sign in", "after the early days, a member hosts, with no badge", "after the early days, a free player joins"); `tests/online/browser_two_pages.mjs` |
 | `online-plain-pc` | Settings, Online: "Friends on the PC game may join" (untested with real 3.9.68), the same rules | CI | `test/online-check.mjs` ("a Club Legend: the option for friends on the PC game, marked untested") |
+| `online-phone-host` | Settings, Online on a phone (iPhone, iPad, Android): Host a game marked Experimental, with the badge while early; a phone without the key sees its locked line in place of Host a game; while it hosts, "Keep this page open; switching apps pauses the game for your friends", and with no screen wake lock "Set Auto-Lock to Never while you host" | CI; by hand | `test/phonehost-check.mjs` ("an iPhone, a Club Legend: Host a game, Experimental, with the badge", "an iPhone below Club Legend: the phone's locked line", "Host a game, marked Experimental", "the screen is kept on (a wake lock), so no Auto-Lock line", "the wake lock is asked for again when the page is back", "play goes on: the friend's click while away reaches the host"; the note and the Auto-Lock line while the phone hosts, and the host away and back of an iPhone and an Android phone) |
 | `year-story` | Help, Your 2026 in CM (20 December to 6 January): the year story, slide by slide, and its card (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the story: every slide in order on an iPhone 13", "the story's last slide: the card with Share…, Facebook, X, WhatsApp and Download") |
 | `year-invite` | Before the game, 20 December to 6 January: the year story's invite, once, for a player with a save; then the pill "▶ Your 2026 in CM" with its ✕, above the start box and in a laptop's bar (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the invite before the game: on its day, a player with a save", "the pill after the invite, on the start screen, above the start box", "the pill in the bar, in the game") |
 | `preview` | Settings, Account: Open the preview (a Club Legend), the locked line (the others), while a preview runs | CI | `test/early-check.mjs` ("the preview, a Club Legend: Open the preview with its address, the release and the Early access badge", "the preview, a Squad Player: the locked line with Become a Club Legend, no link to the preview") |
@@ -2206,7 +2207,19 @@ them and sends clicks. In the browser the network under it is new:
   screens to the game (Network Play, Join Network Game, the game's row); the game list holds only that game. A friend
   whose host switched apps sees "The host has paused the game". A host with an open game is asked before the page
   closes.
-- **Checks**: `test/online.test.js` and `test/onlinepage.test.js` (in `npm test`); `test/online-check.mjs` (the tab and its gates); `tests/online/browser_two_pages.mjs`
+- **Hosting from a phone** (an experiment, features.js `online-phone-host`, Club Legends first; `phonehost.js`): a phone
+  is an iPhone, an iPad or an Android device, from the user agent as `account.js` `deviceName` tells them (the same rule
+  as the cloud's large saves in `loader.js`). A phone hosts only where that key is on for the player as well as
+  `online-play`; the server cannot tell a phone, so the host pass does not check it. While a phone hosts, the page holds
+  a Screen Wake Lock and asks for it again each time it is in view; with none (no API, or refused), the tab says to set
+  Auto-Lock to Never (iPhone: Settings, Display & Brightness). The tab says "Keep this page open; switching apps pauses
+  the game for your friends". When the host leaves the page (switches apps), the page asks the game to save, at most
+  once in two minutes: the engine saves at its screen loop, as a host's quit does (`win/net_session.c`), and the page
+  stores it at once; a game in the middle of a day does not get there before the phone stops the page, and the host is
+  reminded to save often when back. Back on the page, the relay connection comes back at once (`online.js` `wake`,
+  `resume=1` with the byte counts; a connection that died while the page was frozen and gives no pong in 5 s is let
+  go). Untested on real phones; `test/phonehost-check.mjs` plays it with an emulated iPhone and Android phone.
+- **Checks**: `test/online.test.js`, `test/onlinepage.test.js` and `test/phonehost.test.js` (in `npm test`); `test/online-check.mjs` (the tab and its gates); `test/phonehost-check.mjs` (a phone hosts, leaves the page for a minute and comes back); `tests/online/browser_two_pages.mjs`
   plays two pages of a real engine build through a local relay (it needs the game files and an engine build).
 
 ## How it works

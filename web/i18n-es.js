@@ -1607,4 +1607,12 @@ export default {
   "The host has paused the game. It goes on when they are back.": "El anfitrión ha pausado la partida. Sigue cuando el anfitrión vuelva.",
   "The host is back.": "El anfitrión ha vuelto.",
   "Online": "Online",
+  "Hosting from a phone is an experiment: Club Legends try it first.": "Crear partidas desde un móvil es un experimento: los Club Legends lo prueban primero.",
+  "Experimental": "Experimental",
+  "Hosting from a phone is an experiment. Your friends play while this page stays open on your phone.": "Crear partidas desde un móvil es un experimento. Tus amigos juegan mientras esta página siga abierta en tu móvil.",
+  "Your game could not be saved when you left the page. Save it often while you host.": "Tu partida no se pudo guardar cuando saliste de la página. Guarda a menudo mientras eres el anfitrión.",
+  "Keep this page open; switching apps pauses the game for your friends": "Mantén esta página abierta; si cambias de app, la partida se pausa para tus amigos",
+  "Set Screen timeout to its longest while you host (Settings, Display, Screen timeout).": "Pon el tiempo de espera de la pantalla al máximo mientras eres el anfitrión (Ajustes, Pantalla, Tiempo de espera de la pantalla).",
+  "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Pon el Bloqueo automático en Nunca mientras eres el anfitrión (iPhone: Ajustes, Pantalla y brillo, Bloqueo automático).",
+  "If the phone closes this page, the game goes back to your last save: save often.": "Si el móvil cierra esta página, la partida vuelve a tu último guardado: guarda a menudo.",
 };

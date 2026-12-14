@@ -1607,4 +1607,12 @@ export default {
   "The host has paused the game. It goes on when they are back.": "De host heeft het spel gepauzeerd. Het gaat verder zodra de host terug is.",
   "The host is back.": "De host is terug.",
   "Online": "Online",
+  "Hosting from a phone is an experiment: Club Legends try it first.": "Een spel starten vanaf een telefoon is een experiment: Club Legends proberen het als eersten.",
+  "Experimental": "Experimenteel",
+  "Hosting from a phone is an experiment. Your friends play while this page stays open on your phone.": "Een spel starten vanaf een telefoon is een experiment. Je vrienden spelen zolang deze pagina op je telefoon open blijft.",
+  "Your game could not be saved when you left the page. Save it often while you host.": "Je spel kon niet worden opgeslagen toen je de pagina verliet. Sla vaak op terwijl je host.",
+  "Keep this page open; switching apps pauses the game for your friends": "Houd deze pagina open; van app wisselen pauzeert het spel voor je vrienden",
+  "Set Screen timeout to its longest while you host (Settings, Display, Screen timeout).": "Zet de time-out voor het scherm op de langste waarde terwijl je host (Instellingen, Scherm, Time-out voor scherm).",
+  "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Zet Automatisch slot op Nooit terwijl je host (iPhone: Instellingen, Beeldscherm en helderheid, Automatisch slot).",
+  "If the phone closes this page, the game goes back to your last save: save often.": "Als de telefoon deze pagina sluit, gaat het spel terug naar je laatste opslag: sla vaak op.",
 };

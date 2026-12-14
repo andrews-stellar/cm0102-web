@@ -99,6 +99,7 @@ export const FEATURES = [
   { key: 'online-play', name: 'Online play: host a game',
     title: 'Online play', where: 'online',
     line: "Host a network game in your browser and invite friends: they join free." },   // Settings, Online: the invite link, and the game's Start Network Game (onlineui.js; hosting stays for members after the early days)
-  { key: 'online-plain-pc', name: 'Online play: friends on the PC game' },   // Settings, Online: "Friends on the PC game may join" (CM01/02.app Link; untested with real 3.9.68)
+  { key: 'online-plain-pc', name: 'Online play: friends on the PC game' },
+  { key: 'online-phone-host', name: 'Online play: host from a phone (experimental)' },   // Settings, Online on an iPhone, iPad or Android: Host a game, marked Experimental; the screen kept on and the save on leaving the page (phonehost.js)   // Settings, Online: "Friends on the PC game may join" (CM01/02.app Link; untested with real 3.9.68)
   { key: 'preview', name: 'Preview of the next update', legends: true },   // Settings, Account: Open the preview (preview.js); the preview site itself (preview.mjs)
 ];

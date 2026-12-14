@@ -17,7 +17,7 @@ export const STATE = { NONE: 0, REGISTERING: 1, OPEN: 2, REFUSED: 3, FULL_TODAY:
 export const RJ = { OK: 0, GONE: 1, VERSION: 2, PASSWORD: 3, ATTEMPTS: 4, FULL: 5, HOST_AWAY: 6, NAME: 7, FULL_TODAY: 8,
   RELAY_DOWN: 9, UNAVAILABLE: 10 };                                                             // win/relay.h
 export const BATCH_MS = 50, QUIET_MS = 2, JOIN_MS = 10;    // relay.h RELAY_BATCH_MS, RELAY_QUIET_MS, RELAY_JOIN_MS
-export const PING_MS = 30000, RETRY_MS = 60000, REPLAY_BYTES = 256 * 1024;
+export const PING_MS = 30000, RETRY_MS = 60000, REPLAY_BYTES = 256 * 1024, WAKE_PONG_MS = 5000;
 export const HOST_FRAME = 1024 * 1024, MANAGER_FRAME = 64 * 1024;                              // online.mjs caps
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
@@ -26,8 +26,10 @@ const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 // their own).
 export function createOnline({ base = '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
   WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
-  log = () => {} } = {}) {
-  const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {} };
+  log = () => {}, wakePongMs = WAKE_PONG_MS } = {}) {
+  const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {},
+    onSaved: () => {} };
+  let saveAsk = false;
   const wsBase = () => cfg.base.replace(/^http/, 'ws').replace(/\/+$/, '');
   const api = (path) => `${cfg.base.replace(/\/+$/, '')}${path}`;
 
@@ -164,7 +166,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   }
 
   // ---- the host's relay connection ----
-  const relay = { code: '', token: '', ws: null, open: false, resumed: false, retry: 1000, timer: null, stopped: true,
+  const relay = { code: '', token: '', ws: null, open: false, resumed: false, retry: 1000, timer: null, stopped: true, waking: null,
     channels: new Map(), incoming: [], lastFrame: 0, pinger: null };
   function hostConnect() {
     if (relay.stopped || !relay.code) return;
@@ -206,8 +208,26 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     relay.timer = setTimeout(hostConnect, relay.retry);
     relay.retry = Math.min(relay.retry * 2, 30000);
   }
+  // Back on the page (phonehost.js): a broken connection comes back now, not at the end of its wait (up to 30 s). A
+  // phone may also keep a WebSocket that died while the page was frozen and says nothing: when no pong comes in
+  // WAKE_PONG_MS, it is let go and the host connects again (resume).
+  function wake() {
+    if (relay.stopped || !relay.code) return;
+    if (!relay.ws) { clearTimeout(relay.timer); relay.retry = 1000; hostConnect(); return; }
+    if (!relay.open || relay.waking) return;
+    const ws = relay.ws;
+    relay.waking = setTimeout(() => {
+      relay.waking = null;
+      if (relay.ws !== ws || relay.stopped) return;
+      relay.ws = null, relay.open = false, relay.resumed = false;
+      try { ws.close(4100, 'no pong'); } catch { /* closed */ }
+      relay.retry = 1000;
+      hostConnect();
+    }, wakePongMs);
+    try { ws.send('ping'); relay.lastFrame = now(); } catch { /* the close comes */ }
+  }
   function hostText(text) {
-    if (text === 'pong') return;
+    if (text === 'pong') { clearTimeout(relay.waking); relay.waking = null; return; }
     let m;
     try { m = JSON.parse(text); } catch { return; }
     if (m.t === 'resumed') {
@@ -375,6 +395,8 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       relay.stopped = true;
       clearTimeout(relay.timer);
       clearInterval?.(relay.pinger);
+      clearTimeout(relay.waking);
+      relay.waking = null;
       if (finish) for (const l of relay.channels.values()) flush(l);
       for (const l of relay.channels.values()) l.ended = true;
       relay.channels.clear();
@@ -382,6 +404,14 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       if (relay.ws) { try { relay.ws.close(1000); } catch { /* closed */ } }
       relay.ws = null, relay.open = false, relay.code = relay.token = '';
     },
+    // Phone hosting (phonehost.js): the page is back in view; whether this page hosts a game with its relay connection.
+    wake,
+    hosting: () => !relay.stopped && Boolean(relay.code),
+    // The host's save when it leaves the page (phonehost.js): the page asks once, the engine takes the ask at its screen
+    // loop (win/net_session.c) and says whether it saved.
+    askSave() { saveAsk = true; },
+    takeSaveAsk() { const a = saveAsk; saveAsk = false; return a; },
+    hostSaved(saved) { try { cfg.onSaved(Boolean(saved)); } catch { /* the page's own */ } },
     relayTake() { const l = relay.incoming.shift(); return l && !l.ended ? { link: l.id, ch: l.ch } : null; },
 
     joinStart(code, version, name, password) {

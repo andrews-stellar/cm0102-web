@@ -12,8 +12,12 @@
 // On ?join=<code>, a card says how a friend on the standard PC game joins instead (CM01/02.app Link, Windows), with what
 // Windows shows for an app that is not signed yet (SmartScreen: More info, then Run anyway).
 // A friend whose host switched apps (a phone) sees "The host has paused the game" until the host is back.
+// Hosting from a phone (features.js online-phone-host, Club Legends first, marked Experimental; phonehost.js): a phone
+// hosts only where that key is on for the player too; everyone else on a phone sees its locked line in place of Host a
+// game. While a phone hosts, the tab says to keep the page open, and, with no screen wake lock, to set Auto-Lock to Never.
 import { onLanguage, t } from './i18n.js';
 import { badgeHtml, earlyState, lockedHtml } from './early.js';
+import { KEY as PHONE_KEY, createPhoneHost } from './phonehost.js';
 
 export const KEY = 'online-play';
 export const PLAIN_KEY = 'online-plain-pc';
@@ -24,9 +28,15 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const PLAIN_STORE = 'cm0102-online-plain-pc';
 
 // Whether this player may host, and why not: 'ok', 'locked' (early, not a Club Legend), or 'members' (after the early
-// days, below Squad Player). The server's host pass makes the same check (onlinepass.mjs).
-export function hostAccess(me, key = KEY) {
+// days, below Squad Player). The server's host pass makes the same check (onlinepass.mjs). phone: phonehost.js
+// phoneKind's, for the page's own hosting: a phone also needs online-phone-host ('phone-locked' while it is early and
+// the player is not a Club Legend). The server cannot tell a phone, so its pass does not check this one.
+export function hostAccess(me, key = KEY, phone = null) {
   const state = earlyState(me, key);
+  if (phone && key === KEY && state !== 'locked' && earlyState(me, PHONE_KEY) === 'locked') {
+    const rest = hostAccess(me, key);
+    return rest === 'ok' ? 'phone-locked' : rest;
+  }
   if (state === 'locked') return 'locked';
   if (state === 'early') return 'ok';                     // a Club Legend (or an admin) while it is early
   return LEVELS.indexOf(me?.user?.level ?? 'free') >= LEVELS.indexOf('squad') ? 'ok' : 'members';
@@ -34,23 +44,27 @@ export function hostAccess(me, key = KEY) {
 
 // online: online.js's (Module.cmOnline). account: account.js's. base(): the site's address for the invite link.
 // restartTo(url): the page stores the saves, then loads url (loader.js).
+// phone: phonehost.js phoneKind's (null on a PC). wakeLock: navigator.wakeLock (tests give their own).
 export function mountOnlineUi({ online, account, joinCode = '', base = () => location.origin, restartTo = (url) => { location.href = url; },
-  toast = () => {}, storage = globalThis.localStorage }) {
+  toast = () => {}, storage = globalThis.localStorage, phone = null, wakeLock = globalThis.navigator?.wakeLock, log = () => {}, onSaved = () => {} }) {
   const $ = (id) => document.getElementById(id);
   const panel = $('settings-online-body');
   const me = () => account.me;
+  const access = () => hostAccess(me(), KEY, phone);
+  const phoneHost = phone ? createPhoneHost({ online, kind: phone, wakeLock, toast, t, log, onChange: () => draw() }) : null;
   let plainPc = false;
   try { plainPc = storage?.getItem(PLAIN_STORE) === '1'; } catch { /* no storage */ }
 
   const plainAllowed = () => hostAccess(me(), PLAIN_KEY) === 'ok';
   const apply = () => online.configure({ plainPc: plainPc && plainAllowed() });
-  online.configure({ host: () => hostAccess(me()) === 'ok', onHostRefused: () => toast(refusedText()) });
+  online.configure({ host: () => access() === 'ok', onHostRefused: () => toast(refusedText()), onSaved: (ok) => { phoneHost?.saved(ok); if (ok) onSaved(); } });
   apply();
 
   function refusedText() {
-    return hostAccess(me()) === 'members'
-      ? t('Hosting is for members · joining is free')
-      : t('Club Legends host online games now; members later.');
+    const a = access();
+    return a === 'members' ? t('Hosting is for members · joining is free')
+      : a === 'phone-locked' ? t('Hosting from a phone is an experiment: Club Legends try it first.')
+        : t('Club Legends host online games now; members later.');
   }
   const lockedLine = (key) => (hostAccess(me(), key) === 'locked'
     ? lockedHtml(me()?.early?.features?.[key], { signedIn: Boolean(me()?.user), offer: me()?.offer ?? null })
@@ -58,10 +72,18 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
 
   function inviteUrl(code) { return `${base().replace(/\/+$/, '')}/?join=${code}`; }
 
+  // A phone where online-phone-host is not on for this player: its locked line, under the heading.
+  const phoneLocked = () => `<h3>${esc(t('Host a game'))}</h3>
+    <p class="small">${esc(t('Hosting from a phone is an experiment: Club Legends try it first.'))}</p>
+    ${lockedHtml(me()?.early?.features?.[PHONE_KEY], { signedIn: Boolean(me()?.user), offer: me()?.offer ?? null })}`;
+
   function hostHtml() {
-    const access = hostAccess(me());
-    if (access !== 'ok') return lockedLine(KEY);
-    const early = earlyState(me(), KEY) === 'early' ? ` ${badgeHtml()}` : '';
+    const a = access();
+    if (a === 'phone-locked') return phoneLocked();
+    if (a !== 'ok') return lockedLine(KEY);
+    const early = earlyState(me(), KEY) === 'early' || (phone && earlyState(me(), PHONE_KEY) === 'early') ? ` ${badgeHtml()}` : '';
+    const experimental = phone ? ` <span class="early-badge online-experimental">${esc(t('Experimental'))}</span>` : '';
+    const phoneLines = (phoneHost?.lines() ?? []).map((l, i) => `<p class="small${i === 0 ? ' online-phone-note' : ''}">${i === 0 ? `<b>${esc(l)}</b>` : esc(l)}</p>`).join('');
     const info = online.hostInfo();
     let status;
     if (info.state === 2 && info.code) {
@@ -69,7 +91,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
         <p class="row"><input id="online-link" readonly value="${esc(inviteUrl(info.code))}" data-raw>
         <button type="button" id="online-copy">${esc(t('Copy link'))}</button></p>
         <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
-        <p class="small"><b>${esc(t('Keep this page open while your friends play: closing it ends the game for them.'))}</b></p>`;
+        <p class="small"><b>${esc(t('Keep this page open while your friends play: closing it ends the game for them.'))}</b></p>${phoneLines}`;
     } else if (info.state === 1) status = `<p class="small">${esc(t('Opening your game online…'))}</p>`;
     else if (info.state === 3) status = `<p class="small bad">${esc(info.refusal === 'no_pass' ? refusedText() : t('The online list did not take your game ({why}).', { why: info.refusal || '?' }))}</p>`;
     else if (info.state === 4 || info.state === 5) status = `<p class="small bad">${esc(t('Online games are not available now, try again later.'))}</p>`;
@@ -79,7 +101,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
           ${earlyState(me(), PLAIN_KEY) === 'early' ? badgeHtml() : ''}</p>
          <p class="small">${esc(t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>`
       : '';
-    return `<h3>${esc(t('Host a game'))}${early}</h3>${status}
+    const phoneIntro = phone ? `<p class="small">${esc(t('Hosting from a phone is an experiment. Your friends play while this page stays open on your phone.'))}</p>` : '';
+    return `<h3>${esc(t('Host a game'))}${early}${experimental}</h3>${phoneIntro}${status}
       <p class="small">${esc(t('A game password is set in the game: Bosman Edition Options, Network tab.'))}</p>${plain}`;
   }
 
@@ -148,10 +171,14 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   });
 
   let lastState = -1;
-  setInterval(() => { const s = online.hostInfo().state; if (s !== lastState) { lastState = s; if (!panel?.closest('[hidden]')) draw(); } }, 1000);
+  setInterval(() => {
+    phoneHost?.tick();
+    const s = online.hostInfo().state;
+    if (s !== lastState) { lastState = s; if (!panel?.closest('[hidden]')) draw(); }
+  }, 1000);
   account.onAccountChange?.(() => { apply(); draw(); });
   onLanguage(() => { draw(); inviteCard(); });
   draw();
   inviteCard();
-  return { draw, hostAccess: () => hostAccess(me()) };
+  return { draw, hostAccess: access, phoneHost };
 }

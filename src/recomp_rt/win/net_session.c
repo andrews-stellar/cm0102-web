@@ -88,14 +88,15 @@ static uint32_t save_path(void)
 
 static int must_save(void) { return net_session_hosting() && turns > 0 && season_game_on() && !rt_unwinding; }
 
-static void save_now(void)
+static int save_now(const char *why)
 {
     uint32_t path = save_path();
-    if (!path) return;
-    fprintf(stderr, "recomp: net: the host quits: saving %s\n", (const char *)g_mem + path);
+    if (!path) return 0;
+    fprintf(stderr, "recomp: net: the host %s: saving %s\n", why, (const char *)g_mem + path);
     uint32_t args[2] = {path, SAVE_FLAGS};
     uint32_t r = rt_callback(SAVE_GAME, 2, args);
     fprintf(stderr, "recomp: net: the host's save ended (result %u)\n", r);
+    return 1;
 }
 
 /* At free_game_data 0x82ff40 (season.c): the game ends, and the next one starts with no human turn. */
@@ -120,10 +121,23 @@ int net_session_defer_quit(void)
     return 1;
 }
 
+#ifdef __EMSCRIPTEN__
+/* host/net_web.c: the page asks for the host's save once (a phone's host left the page: web/phonehost.js), and hears
+ * that it ended (1) or that the game could not save then (0). */
+int net_web_save_asked(void);
+void net_web_saved(int saved);
+#endif
+
 int net_session_screen_idle(void)
 {
+#ifdef __EMSCRIPTEN__
+    /* A host in a browser that left the page (switched apps on a phone, docs/research/2026-12-14-browser-online-play.md,
+     * section 10): the same save as a host's quit, at the same poll, and the game goes on. Single-player never gets
+     * here with an ask: the page asks only while this game hosts, and must_save() checks it again. */
+    if (!quit_asked && net_web_save_asked()) net_web_saved(must_save() && save_now("left the page"));
+#endif
     if (!quit_asked) return 0;
-    if (must_save()) save_now();
+    if (must_save()) save_now("quits");
     return 1;
 }
 
