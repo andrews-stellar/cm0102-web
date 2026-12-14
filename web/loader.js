@@ -314,6 +314,7 @@ async function downloadAllHere() {
 // (?move=1), takes the saves before the game starts, so no tab of it holds the user folder meanwhile.
 const MOVE_LATER_KEY = 'cm0102-move-later';
 let moving = 0;                                        // the move here is writing the saves (refusedAtStart waits)
+let moveShown = false;                                 // this load showed the move's result: no automatic reload (refusedAtStart)
 const HOME_HINT_KEY = 'cm0102-home-hint-seen';
 // An iPhone or iPad Home Screen app (navigator.standalone, which only iOS and iPadOS set): its storage is its own, apart
 // from Safari's (WebKit, Safari 17.2), so Move my saves, which opens the new address in Safari, would not reach a new
@@ -359,6 +360,7 @@ async function moveStep(info) {
     try {
       const busy = async () => Boolean((await navigator.locks?.query?.())?.held?.some((l) => l.name === TURN));
       moving++;                                        // no automatic reload meanwhile (refusedAtStart)
+      moveShown = true;                                // and none after it: the reload would lose the move's card for good
       const summary = await receiveMove({ from: info.move.from, busy,
         onProgress: ({ done, total }) => { const p = $('move-progress'); if (p) p.textContent = t('{done} of {total}', { done, total }); } })
         .finally(() => { moving--; });
@@ -1909,6 +1911,7 @@ if (memoryReload.reloaded) log(`page: this load is the automatic reload after th
 // of the user folder can be; the reload waits for them. Refused after that reload too, the box comes.
 function refusedAtStart(error) {
   reloadOnce({ reloaded: memoryReload.reloaded, storage: tabStorage, log, saving: () => storing > 0 || moving > 0 || running,
+    keep: () => (moveShown ? 'the move\'s result' : null),
     reload: () => {
       status(() => t('Starting again with fresh memory…'));
       overlay(() => `<div class="row"><i class="spin"></i>${t('Starting again with fresh memory…')}</div>`);

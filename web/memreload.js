@@ -19,10 +19,14 @@ export function takeReloadNote(storage, now = Date.now()) {
 
 // The engine's memory was refused (after the tries and the hop). true: the page reloads (reload() was called), false:
 // the box comes. reloaded: this load is the automatic reload (takeReloadNote). saving(): a save is being written now;
-// the reload waits for it to end (SAVE_WAIT_MS at most) and never cuts it: still writing then, no reload.
-export async function reloadOnce({ reloaded, storage, saving = () => false, reload, log = () => {}, now = () => Date.now(),
+// the reload waits for it to end (SAVE_WAIT_MS at most) and never cuts it: still writing then, no reload. keep(): what
+// this load shows that a reload would lose for good (the move's result: the files that did not move), or null: then
+// no reload, and the box comes over it.
+export async function reloadOnce({ reloaded, storage, saving = () => false, keep = () => null, reload, log = () => {}, now = () => Date.now(),
   sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), waitMs = SAVE_WAIT_MS, pollMs = SAVE_POLL_MS } = {}) {
   if (reloaded) { log('page: the engine\'s memory is refused after the automatic reload too: no more reloads'); return false; }
+  const shown = keep();
+  if (shown) { log(`page: the page shows ${shown}: no automatic reload`); return false; }
   // The note first, and read back (as the hop's, review C114): a tab whose storage does not keep it would reload at
   // each refusal, for ever, with no box. No note, no reload.
   const at = String(now());
@@ -31,7 +35,8 @@ export async function reloadOnce({ reloaded, storage, saving = () => false, relo
   if (!kept) { log('page: this browser keeps no note for the tab: no automatic reload'); return false; }
   const until = now() + waitMs;
   if (saving()) log('page: a save is being written: the automatic reload waits for it');
-  while (saving()) {
+  while (saving() || keep()) {
+    if (keep()) { try { storage.removeItem(RELOAD_KEY); } catch { /* the next load takes it off */ } log(`page: the page shows ${keep()}: no automatic reload`); return false; }
     if (now() >= until) {
       try { storage.removeItem(RELOAD_KEY); } catch { /* the next load takes it off */ }
       log(`page: a save is still being written after ${Math.round(waitMs / 1000)} s: no automatic reload`);
