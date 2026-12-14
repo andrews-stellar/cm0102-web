@@ -30,6 +30,13 @@ Each reads its byte at the moment it acts (`rule_on`, rules.c, no value kept acr
 | More real fitness | fitness_keepers.c `rt_fitness_fix` | `Injury::update_player_fitness` 0x62c680 at 0x62c9ab, `Injury::init_squad_fitness` 0x62a920 at 0x62a9a1 |
 | Handling and reflexes less linked | fitness_keepers.c `rt_keepers_fix` | `staff_normalise_player_attributes` 0x538bc0 at 0x538e7b, 0x538ec0 at 0x539417 |
 
+Manage any team changes only from off to on (review C126, `rule_game_can_turn`). With it on, a human may take a club of
+a nation that was not loaded; only the rule's wrap of `club_can_be_managed` 0x544820 then answers yes for that club,
+at `fix_missing_jobs` 0x69d09b (the vacancy when its manager goes), at the board's reactions in
+`update_board_after_match` 0x695f1b and at `is_club_in_financial_trouble` 0x69eb5d. Switched off, such a club would
+get no vacancy for the rest of the game, a state neither setting gives. Once on, its button is gone and the cell is
+grey.
+
 Handling and reflexes less linked acts when the original normalises a player's attributes (new players, converted
 attributes); switched mid-game it applies to those made from that day, and players made before keep theirs.
 

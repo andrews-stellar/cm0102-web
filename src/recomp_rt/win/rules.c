@@ -96,10 +96,13 @@ int rule_game_changeable(const RuleRow *r)
     return 0;
 }
 
+/* Manage any team turns on only (review C126): once on, a human may manage a club of a nation that was not loaded,
+ * which only the rule lets the game manage (manager_options.c: club_can_be_managed 0x544820 for the board 0x695f1b, the
+ * money test 0x69eb5d and fix_missing_jobs 0x69d09b). Off again, that club would get no vacancy when its manager goes. */
 int rule_game_can_turn(const RuleRow *r, int word)
 {
-    (void)word;
-    return rule_game_changeable(r);
+    if (!rule_game_changeable(r)) return 0;
+    return !(r->id == RULE_MANAGE_ANY_TEAM && word == 0);
 }
 
 void rules_this_game_open(int open) { this_game_open = open != 0; }
@@ -154,7 +157,7 @@ int rule_data_value(int id)
 
 int rules_set_game_word(const RuleRow *r, int word)
 {
-    if (!season_game_on() || !rule_game_changeable(r) || word < 0 || word >= rule_words(r)) return 0;
+    if (!season_game_on() || !rule_game_can_turn(r, word) || word < 0 || word >= rule_words(r)) return 0;
     uint8_t value = (uint8_t)value_of(r, word);
     if (rule_game_word(r) == word) return 0;
     now.value[r->id] = value;      /* the next save writes the part (rules_part_needed), or leaves it out when all are 0 */

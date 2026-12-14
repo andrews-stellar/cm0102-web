@@ -82,7 +82,7 @@
  * (rule_game_changeable, rules.c). Where this_game_open says so, their cell of the game's own value is a button; a
  * click asks the original's confirm (as Kick, code RULE_CODE), and Yes sets the game's value (rules_set_game_word), which
  * the next save carries in bosman_rules.dat. Not offered in a network game, hosted or joined (the other managers did not
- * agree to it), and not before the page opens it (early access, web/features.js 'rules-this-game'). The confirm's text
+ * agree to it), and Manage any team only from off to on (rule_game_can_turn); not before the page opens it (early access, web/features.js 'rules-this-game'). The confirm's text
  * blocks are made at the first such click, as Kick's (Q152: no click, no block).
  * A build puts the first row back with Area::set_scroll_row 0x403320, which 0x403600 reads (area +0x1fc); the first
  * row of now is at +0xb96 of the area (the scrollbar, +0xb7a, word 7).
@@ -842,7 +842,7 @@ static void rules_list(int first, uint32_t green, uint32_t light)
         if (game) {
             int gw = rule_game_word(r);
             rule_text(r, gw, s, sizeof s);
-            if (now_open && rule_game_changeable(r)) line_button_id(a, 1, line, green, s, RULE_GAME_ID, i, !gw);
+            if (now_open && rule_game_can_turn(r, !gw)) line_button_id(a, 1, line, green, s, RULE_GAME_ID, i, !gw);
             else line_label(a, 1, line, 1, 0, 0xc, 2, grey, s);
         }
         line_label(a, 0, line, 1, 0, 1, 2, ink, r->label);
@@ -892,7 +892,7 @@ static int rule_game_row = -1, rule_game_word_asked;
 static int ask_rule_game(int row, int word)
 {
     rule_game_row = -1;
-    if (!this_game_open() || row < 0 || row >= rule_row_count || !rule_game_changeable(&rule_rows[row]) ||
+    if (!this_game_open() || row < 0 || row >= rule_row_count || !rule_game_can_turn(&rule_rows[row], word) ||
         word < 0 || word >= rule_words(&rule_rows[row]) || word == rule_game_word(&rule_rows[row]))
         return 0;
     rule_game_row = row;
