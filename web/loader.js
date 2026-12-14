@@ -1965,6 +1965,10 @@ function runEngine(files, info) {
       return r.ok ? (await r.json()).pass ?? null : null;
     } });
   online.configure({ enabled: Boolean(info.online), allowed: () => legendState(account.me) === 'early' });
+  // A host who closes the tab or leaves the page ends the game at once (review C145): the lobby entry goes (a DELETE with
+  // keepalive) and the relay connection closes normally, so the friends get "the host left" and not ten minutes of the
+  // host away. A phone that switches apps fires no pagehide: its game waits for it (the relay's host away).
+  addEventListener('pagehide', () => online.stop());
   const joinCode = new URLSearchParams(location.search).get('join');
   if (joinCode && online.invite(joinCode)) log(`page: online: the invite ${joinCode.toUpperCase()}`);
   window.Module = {
