@@ -1762,7 +1762,10 @@ Each month one signed-in player who joined wins a month of Club Legend (`draw.mj
   a file in the store dated before the prize began, or one where that cannot be told (a list that fails, no date from the
   draw) gets the original email ("until the prize end + 1 year; after that they may be deleted"), `terms: 'original'`,
   no `deleteAfter` (the draw never deletes them) and `keepUntil` (that day; none for a winner who pays). cloudend.mjs and
-  christmas.mjs leave those files alone until `keepUntil`; after it, the rule for every account (told first).
+  christmas.mjs leave those files alone until `keepUntil`; after it, the rule for every account (told first). Such an
+  award that ends with no reminder accepted gets the same `terms` and `keepUntil` from the draw's tick (C124), and until
+  the draw has decided (no date, no terms, not reminded, not handed over) cloudend and christmas leave it alone too
+  (christmas.mjs `drawHolds`, which also holds `NEW_RULE_FROM`).
 - **The news after a draw.** Right after a draw with a winner, each player in it who ticked "news by email" when
   joining gets one email (`drawmail.js` `resultsMail`, in the language they joined in): who won, that they are in the
   next draw already (its day), what Club Legend gives and Become a Club Legend (Buy Me a Coffee, with the account's
