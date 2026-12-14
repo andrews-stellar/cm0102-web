@@ -13,7 +13,10 @@ Usage:
    Squad, Filter: Include Reserves) lists every player of the club, those of the extra slots too (the log of the squad
    list, RECOMP_TEST_SQUAD_SIZE). Its picture is squad.bmp.
 3. The save of 75 is loaded and the game goes on holiday for 14 days and is saved: the days run with 70 players (the
-   wages, the contracts, the training), and the save still holds them.
+   wages, the contracts, the training), and the save still holds them. After the first match of those days the test switch
+   moves the best player of the club's side into an extra slot; the next match must pick him again
+   (squad_size_pick_before puts the selected and best players into the 50 slots before each team pick), which the log
+   of the pick shows.
 The runs take about five minutes in all.
 """
 import os
@@ -91,6 +94,14 @@ def main(argv):
             ("50: the signings stop at 50, so the add finds no slot",
              "add 0 (extra slot 99, club link 0), remove 0" in r50.stderr,
              (re.findall(r"squad size test: add .*", r50.stderr) or ["no line"])[0]),
+            ("75: each player in an extra slot gets a free squad number above 50 (set_squad_number)",
+             bool(re.search(r"squad size test: 20 of the 20 players in extra slots have a squad number \(5[1-9] to \d+, "
+                            r"0 taken twice\)", r75.stderr)),
+             (re.findall(r"squad size test: \d+ of the \d+ players in extra slots.*", r75.stderr) or ["no line"])[0]),
+            ("75: a player of an extra slot loaned out keeps his extra slot after a tidy (review C132)",
+             bool(re.search(r"loan of staff \d+ to club \d+: in the borrower's squad 1, club link to the borrower 1, "
+                            r"after a tidy in his extra slot 1", r75.stderr)),
+             (re.findall(r"squad size test: loan of staff .*", r75.stderr) or ["no line"])[0]),
             ("50: the save has no such part",
              bool(save50) and "bosman_squads.dat" not in smoke_run.save_parts(save50), ""),
         ]
@@ -98,7 +109,10 @@ def main(argv):
             log, out, _ = load_and_play(program, game, work, save75, "screen", SQUAD)
             loaded = re.search(r"squad size: club \d+ loads (\d+) players in extra slots", log)
             listed = re.findall(r"squad size: squad list of club \d+: (\d+) players \((\d+) in extra slots\)", log)
+            ended = re.search(r"squad size test: loan of staff \d+ ends: in his extra slot (\d), club link back (\d)", log)
             checks += [
+                ("after the load the loaned player is still in his extra slot, and end_loan gives him back to the club",
+                 bool(ended) and ended.groups() == ("1", "1"), ended.group(0) if ended else "no line"),
                 ("the load puts 20 players back into the extra slots", bool(loaded) and loaded.group(1) == "20",
                  loaded.group(0) if loaded else "no line"),
                 ("the squad screen lists 70 players", (str(WANT), "20") in listed, ", ".join("/".join(x) for x in listed)),
@@ -115,6 +129,14 @@ def main(argv):
                 ("14 days on holiday with 70 players: the game is saved", bool(after), ""),
                 ("and the save still holds the extra slots",
                  bool(after) and "bosman_squads.dat" in smoke_run.save_parts(after), ""),
+            ]
+            moved = re.search(r"squad size test: player (\d+) of the side \(ability \d+\) moves into extra slot 0", log)
+            sides = re.findall(r"team pick of club \d+: the test's player (\d+) is (in|not in) the side", log)
+            checks += [
+                ("after the first match the test moves the best player of its side into an extra slot", bool(moved),
+                 moved.group(0) if moved else "no line"),
+                ("the next match picks him into the side again (the 50 slots get him back before the pick)",
+                 bool(moved) and (moved.group(1), "in") in sides, ", ".join("/".join(x) for x in sides) or "no pick line"),
             ]
             bad = [l for l in log.splitlines() if "check failed" in l or "recomp: fatal" in l or "message box" in l]
             checks.append(("no failed check or error box in those days", not bad, "; ".join(bad[:3])))

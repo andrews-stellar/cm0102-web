@@ -24,6 +24,7 @@
  * =screen: the squad numbers screen logs its buttons and each number above 50 with its holder. */
 #include "win.h"
 #include "options.h"
+#include "squad_size.h"
 #include "../rt.h"
 
 #include <stdio.h>
@@ -125,7 +126,9 @@ static void mark_contracts(uint32_t club)
 /* 0x85a6f3, when 1 to 50 are all taken: the first free number above 50, 0 for none or with the option off. */
 uint32_t rt_squad_allocate_high(uint32_t club)
 {
-    if (rt_squad_number_top() <= LOW_TOP) return 0;
+    /* A club that may hold more than 50 players (the squad size limit, squad_size.c) needs numbers above 50 too, with
+     * the option off. With the rule at 50 no club may. */
+    if (rt_squad_number_top() <= LOW_TOP && squad_size_limit(club) <= (int)SQUAD_SLOTS) return 0;
     mark_contracts(club);
     for (int i = 0; i < HIGH_COUNT; i++)
         if (!allocate_high[i]) return (uint32_t)(LOW_TOP + 1 + i);

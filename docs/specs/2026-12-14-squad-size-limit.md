@@ -90,28 +90,60 @@ Two kinds:
    - Media 0x736c00 (0x737c82), 0x741020 (0x74156c), 0x758200 (0x758657); `PlayerStats::end_season_for_key_nation`
      0x7c1350 (0x7c1472); `Shortlist_Manager::rebuild_club_shortlist` 0x84abe0 (0x84ae3f, 0x84ae7d).
 
-## Not yet reached (the extra players are not seen there)
+## Round 2: the 50 slots hold the players who matter (14 December 2026)
 
-These readers of the 50 slots are not patched in this version. A player in an extra slot is left out of what each of
-them does. None of them can write past a table, because none of them reaches the extra slots.
+Many readers of the 50 slots fill tables of exactly 50 on their stack. `MATCH_MAN::pick_team` 0x6dbc50 is one: its
+candidates go to [esp + 0x278] (0x6dc871, 0x6dcd22), and [esp + 0x340] follows 50 words later (0x6dd4aa). So do
+the 21 callers of `database_collect_club_squad` 0x541f90. Widening each would mean moving each table. Instead the
+runtime decides which players sit in the 50 slots. Which slot holds a player means nothing else to the original: the
+tactics keep staff ids (`Tactics::find_selection_slot` 0x8972c0), and the lists are sorted after their loops.
 
-- `database_collect_club_squad` 0x541f90: it copies the slots into its callers' tables of 50 or 100 (21 callers,
-  among them `TRAINING_MANAGER::reassign_squad_schedules` 0x8b2440 and `collect_squad_schedules` 0x8b34a7,
-  `SQUAD_MANAGER::allocate_squad_number` 0x85a470, `select_euro_registered_players` 0x85ab0a, and the appearance
-  clauses 0x8c3aa5). Each caller's table must be read before it can take 75. **Training schedules and squad
-  numbers of the extra players are the main gap.**
-- `SQUAD_MANAGER::assign_club_squad_numbers` 0x859fe0: it keeps int[50] tables on its stack.
-- The match: `CM3_MATCH_ENGINE::init_match` 0x6b7f20 hands `MATCH_MAN::init` 0x6db500 the club's 50 slots. The
-  computer's pick (`MATCH_MAN::pick_team` 0x6dbc50, also the assistant's pick for a human) chooses from those 50 only.
-  A human picks the team on the tactics screen. Whether a player from an extra slot can be picked there and then plays
-  is **not yet tested**.
-- Injuries (`Injury::init_squad_fitness` 0x62a920, `add_injury` 0x62d250, 0x62e010), relationships and unrest (0x5d6d10, 0x5d7190), the foreign player counts of
-  `TRANSFER_RULES::can_sign_player` 0x8e8560 and `can_make_offer` 0x8e8800, `RulingBody::process_match` 0x7e7ff0,
-  `CONTRACT_MANAGER::update_after_match` 0x4ca6d0, the tactics screen's opponent line-up 0x8abe30, and media and
-  records (0x758010, 0x6b79a0, 0x868c50..0x86a800).
-- Not needed: a new game, the database load and save (0x528540, 0x52dad0, 0x5315a0, 0x533710; the extra slots have
-  their own part), national sides and their selection (0x76c060..0x7798c0), and the virtual players of a club with
-  fewer than 15 (0x90d2f0..0x90e9a0).
+- **The swap** (`squad_size.c` `rebalance`) moves players between the 50 slots and the extra slots until no extra
+  slot holds a player who weighs more than one of the 50. An empty slot weighs least. A player selected for the first
+  team or the reserves (0x8972c0) weighs most. After that, the higher current ability (player data +0x05) weighs more.
+  The swap runs at each human turn, and before each team pick of a match (the wrap of `MATCH_MAN::init` 0x6db500 in
+  `season_records.c`). So the match pick, the assistant's pick, the European registration
+  (`select_euro_registered_players` 0x85aae0) and every other reader of the 50 see the selected and the best players.
+  The extra slots hold the fringe.
+- **The fork's own pickers** read the extra slots too: the Assistant's pick and Best XI (`picker.c`, tables of 75) and
+  the star players (`star_players.c`).
+- **Squad numbers.** A player in an extra slot with no number gets the first number from 51 to 99 that no contract
+  at the club holds, through `SQUAD_MANAGER::set_squad_number` 0x85a850, at each human turn, when
+  `club_uses_squad_numbers` 0x85add0 allows it. It is positive at a human's club and negative at another (0x85a639).
+  `allocate_squad_number` 0x85a470 also gives 51 to 99 at such a club with `squad_numbers_99` off
+  (`squad_numbers.c` `rt_squad_allocate_high`).
+- **Foreign player caps.** `TRANSFER_RULES::can_sign_player` 0x8e8560 (0x8e8681, 0x8e8782) and `can_make_offer`
+  0x8e8800 (0x8e89cf) count the extra slots too. Their early stop "others above 50 less the cap" (0x8e8669, 0x8e876a,
+  0x8e89b2) uses the club's count of slots, so a foreign player in an extra slot counts against the cap.
+- **Training** is kept per player: the 6-byte entry of every player record (`init_player_entries` 0x8b3c50,
+  `get_player_schedule` 0x8b39f0, `update_player_training` 0x8b1750). A player in an extra slot trains on his
+  schedule. Only the Training screen's list (`collect_squad_schedules` 0x8b3410, 50 entries) leaves him out, so his
+  schedule cannot be changed there while he is in an extra slot.
+- **Injuries.** `Injury::init_squad_fitness` 0x62a920 runs only at a new game (from `game_run_to_start_date`
+  0x5cc850), before any extra slot exists. `Injury::add_injury` 0x62d250 looks for a player of a match in the two
+  clubs' 50 slots (0x62d583, 0x62d593), and a player of a match is in the 50 after the swap before the pick.
+- **Relationships and unrest** (`game_update_squad_relationships` 0x5d6d10, `game_check_club_dressing_room_unrest`
+  0x5d7190) pair players by slot index (0x5d6d41, 0x5d7215) and read the 50: the fringe in the extra slots takes no
+  part in them.
+
+## What still reads the 50 only
+
+Each of these sees the 50 slots, which after the swap hold the selected and the best players. None can write past a
+table: they never reach the extra slots.
+
+- The callers of `database_collect_club_squad` 0x541f90 (tables of 50 or 100): the squad numbers screen 0x475520 and
+  0x47a9e0 (the extra players get their numbers above), `comp_util_get_club_strength_score` 0x4c0720 (and 0x487840),
+  `database_trim_senior_and_b_team_squads` 0x541e60, `FinanceTable::process_club_finance_events` 0x59ed70,
+  `match_events_format_player_name` 0x6db2d0, `Media::apply_squad_reaction_to_player_story` 0x755340, 0x7b0e40,
+  `Shortlist_Manager::assess_club_squad` 0x83cb40, `assign_league_squad_numbers` 0x859e20,
+  `allocate_squad_number` 0x85a470, `select_euro_registered_players` 0x85aae0, 0x85b020, the Training screen's lists
+  0x8b2470 and 0x8b3410, `update_appearance_clauses_after_match` 0x8c39f0, 0x8c4950 and 0x8c8860.
+- `SQUAD_MANAGER::assign_club_squad_numbers` 0x859fe0 (int[50] on its stack).
+- `CONTRACT_MANAGER::update_after_match` 0x4ca6d0, `RulingBody::process_match` 0x7e7ff0, the opponent line-up of the
+  tactics screen 0x8abe30, and media and records (0x758010, 0x6b79a0, 0x868c50..0x86a800): all about players who
+  play, and those are in the 50.
+- Not needed: the database load and save (0x528540, 0x52dad0, 0x5315a0, 0x533710; the extra slots have their own
+  part), national sides (0x76c060..0x7798c0), and the virtual players of a squad below 15 (0x90d2f0..0x90e9a0).
 
 ## Checks
 
@@ -123,6 +155,9 @@ them does. None of them can write past a table, because none of them reaches the
   `database_add_staff_to_club` 0x53bd10 (he takes extra slot 20) and takes him out through
   `database_remove_staff_from_club` 0x53c190 (the slot is empty again); at 50 the add finds no slot. The switch signs players with no club, and the original takes two of them
   out of the 50 slots at the next load, at 50 as at 75 (48 left of 50). The switch then signs two more.
+  The test also checks the numbers: each of the 20 gets a free number from 51 to 99, and none is held twice. In the
+  14 days, after the first match the switch moves the best player of the club's side into extra slot 0. The next
+  match picks him again (the log of `MATCH_MAN::init`: his staff pointer in the side's player table).
 - `tests/smoke/smoke_run.py --same-save` (a new game, and `--save start.sav`), with `--ref-build` the build of main:
   `squad-limit-off` and `locks` equal `normal`, and `normal` equals main's build. `squad-limit-75` differs only by
   `bosman_rules.dat` in a new game (no squad passes 50 in those 14 days), and is equal from a saved game (it keeps its

@@ -12,7 +12,9 @@ int squad_size_limit(uint32_t club);         /* the most players this club may h
 uint32_t squad_size_extra_slots(uint32_t club);  /* the guest address of its extra slots, 0 for none */
 int squad_size_extra_count(uint32_t club);   /* the players in its extra slots */
 void squad_size_tidy(void);                  /* empties extra slots that hold a player of another club */
-void squad_size_turn(void);                  /* the human turn: the tidy, and the test switch */
+void squad_size_turn(void);
+void squad_size_pick_before(uint32_t club);  /* the team pick of a match: the 50 slots get the selected and best */
+void squad_size_pick_after(uint32_t club, uint32_t players);   /* the test switch's log */                  /* the human turn: the tidy, and the test switch */
 
 /* The hooks of tools/recomp/squad_size.py. */
 uint32_t rt_squad_more(uint32_t end);

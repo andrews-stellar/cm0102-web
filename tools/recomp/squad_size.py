@@ -195,3 +195,20 @@ for a, top in ((0x4C8750, 0x4C8731), (0x4C87B7, 0x4C8798), (0x4C8820, 0x4C8801))
 # 50 words on this path (the words at [esp + 0xe4] and [esp + 0x1e4] are the error text of the path at 0x484909,
 # with no club).
 walk(0x48456E, "jne 0x484245", "ecx", "esp + 0x14", "eax", "esp + 0x18")
+
+# ---- The foreign player caps: TRANSFER_RULES::can_sign_player 0x8e8560 and can_make_offer 0x8e8800 ----
+# Each counts the club's foreign and other players over the 50 slots (0x8e8621..0x8e8681, 0x8e8711..0x8e8782, the
+# club at [esp + 0x1c]; 0x8e897c..0x8e89cf, the club in esi) by a byte index, and stops early once the others are
+# more than 50 less the cap (0x8e8669, 0x8e876a, 0x8e89b2): then the cap cannot be reached. The loops run on into the
+# extra slots, and the 50 there is the club's count of slots (75 with extra slots), so a foreign player in an extra
+# slot counts against the cap.
+for a, top in ((0x8E8681, 0x8E8627), (0x8E8782, 0x8E8717)):
+    put(a, f"jl {top:#x}", f"if (cc_l(F)) goto L_{top:x}; {{ uint32_t s_ = rt_squad_more(esi); "
+                           f"if (s_) {{ esi = s_; ebx = (ebx & 0xffffff00u) | 25u; goto L_{top:x}; }} }}")
+put(0x8E89CF, "jl 0x8e8982", "if (cc_l(F)) goto L_8e8982; { uint32_t s_ = rt_squad_more(edi); "
+                             "if (s_) { edi = s_; W8(esp + 0x20u, 25u); eax = (eax & 0xffffff00u) | 25u; goto L_8e8982; } }")
+PATCHES.update({
+    0x8E8669: (0x32, "rt_squad_slots(R32(esp + 0x1cu))"),
+    0x8E876A: (0x32, "rt_squad_slots(R32(esp + 0x1cu))"),
+    0x8E89B2: (0x32, "rt_squad_slots(esi)"),
+})

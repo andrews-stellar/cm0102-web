@@ -47,6 +47,7 @@
  * the pick the runtime wraps 0x62c680 and skips it, so the pick only reads what the records hold. A
  * record that no screen has updated today shows the value of its last update. */
 #include "win.h"
+#include "squad_size.h"
 #include "pick_score.h"
 #include "position_keys.h"
 
@@ -65,7 +66,8 @@
 #define STAFF_COUNT 0xae2364u    /* g_staff_count: a staff id at or above it is a virtual player */
 #define TODAY 0xae2c90u          /* the game date: s16 day of year, s16 year; this of 0x54c5b0 */
 #define AVAILABLE 0x45cbe0u      /* cdecl (staff, fixture, club, date): 0 when the player cannot play */
-#define SQUAD 0xd7u              /* club: 50 staff pointers */
+#define SQUAD 0xd7u              /* club: 50 staff pointers (and the extra slots of squad_size.c) */
+#define PICK_MAX (SQUAD_SLOTS + SQUAD_EXTRA)   /* the most candidates: 75 with the squad size limit */
 #define MANAGER 0xcfu            /* club: the manager staff record */
 #define PLAYER_DATA 0x61u        /* staff: the player data, 0 for no player */
 #define AGE 0x18u                /* staff: s16 age */
@@ -228,7 +230,7 @@ static int rank_of(int v) { return pick_rank(v); }
 #define W_OUT 1000000LL          /* more than 20 slots x 20 x 20 x 60 */
 #define W_LOW (W_OUT * 21)
 #define W_EMPTY (W_LOW * 21)
-#define COLUMNS (50 + SLOTS)     /* the candidates and one "empty" column per slot */
+#define COLUMNS (PICK_MAX + SLOTS)     /* the candidates and one "empty" column per slot */
 
 static long long weight(const Candidate *c, int first, uint16_t mask)
 {
@@ -299,7 +301,7 @@ static void assign(const Candidate *c, int n, const int *first, const uint16_t *
  * players left over, by the same rule. */
 static void solve(const Candidate *c, int n, const int *first, const uint16_t *masks, int slots, int *team)
 {
-    int taken[50] = {0};
+    int taken[PICK_MAX] = {0};
     assign(c, n, first, masks, 0, SLOTS, taken, team);
     assign(c, n, first, masks, SLOTS, slots, taken, team);      /* MAX_SUBS <= SLOTS */
 }
@@ -328,7 +330,7 @@ static int best_slot(const Candidate *c, const uint16_t *masks, int *best_fit, u
  * then by staff address (a fixed order on every system). */
 static void bench(const Candidate *c, int n, const uint16_t *masks, int slots, const int *team, Pick *out)
 {
-    int in_team[50] = {0}, order[50], values[50], k = 0;
+    int in_team[PICK_MAX] = {0}, order[PICK_MAX], values[PICK_MAX], k = 0;
     for (int s = 0; s < slots; s++)
         if (team[s] >= 0) in_team[team[s]] = s < SLOTS ? 1 : 2;
     out->bench = 0;
@@ -439,8 +441,8 @@ static int loaned_out(uint32_t club, uint32_t staff)
 static int load(uint32_t club, uint32_t fixture, uint32_t viewer, Candidate *c, int *out)
 {
     int n = 0;
-    for (uint32_t i = 0; i < 50; i++) {
-        uint32_t staff = rd32(g_mem, club + SQUAD + 4 * i);
+    for (uint32_t i = 0, slots = rt_squad_slots(club); i < slots; i++) {      /* the extra slots too (squad_size.c) */
+        uint32_t at = rt_squad_slot(club, i), staff = at ? rd32(g_mem, at) : 0;
         if (!staff || !rd32(g_mem, staff + PLAYER_DATA)) continue;
         if (rd32(g_mem, staff) >= rd32(g_mem, STAFF_COUNT)) continue;     /* a virtual player */
         uint32_t s1[1] = {staff}, s2[2] = {staff, 1};
@@ -497,11 +499,11 @@ static int compute(uint32_t club, uint32_t team_index, int kind, const uint16_t 
         masks[s] = s >= SLOTS ? sub_masks[s - SLOTS]
                  : formation ? formation[s] : (uint16_t)rd16(g_mem, tactic + 0x12d + 2 * (uint32_t)s);
 
-    Candidate c[50];
+    Candidate c[PICK_MAX];
     int n = load(club, fixture, viewer, c, NULL);
     qsort(c, (size_t)n, sizeof *c, by_condition);
 
-    int first[50], n_first = 0, gk = 0;
+    int first[PICK_MAX], n_first = 0, gk = 0;
     for (int i = 0; i < n; i++) {
         if (kind == 1) first[i] = 1;
         else if (kind == 3) first[i] = c[i].age < 21;
@@ -605,8 +607,8 @@ int picker_compute_view(uint32_t club, uint32_t team_index, int kind, const uint
 int picker_ratings(uint32_t club, const uint16_t *formation, uint32_t viewer, uint32_t *ids, int *rating, int max)
 {
     int n = 0;
-    for (uint32_t i = 0; i < 50 && n < max; i++) {
-        uint32_t staff = rd32(g_mem, club + SQUAD + 4 * i);
+    for (uint32_t i = 0, slots = rt_squad_slots(club); i < slots && n < max; i++) {
+        uint32_t at = rt_squad_slot(club, i), staff = at ? rd32(g_mem, at) : 0;
         if (!staff || !rd32(g_mem, staff + PLAYER_DATA)) continue;
         if (rd32(g_mem, staff) >= rd32(g_mem, STAFF_COUNT)) continue;     /* a virtual player */
         Candidate c;
@@ -637,12 +639,12 @@ int picker_depth(uint32_t club, uint32_t team_index, const uint16_t *formation, 
 {
     memset(out, 0, sizeof *out);
     picking = 1;
-    Candidate c[50];
-    int cannot[50];
+    Candidate c[PICK_MAX];
+    int cannot[PICK_MAX];
     int n = load(club, team_index ? 0 : next_fixture(club), viewer, c, cannot);
     picking = 0;
     for (int r = 0; r < rows && r < SLOTS; r++) {
-        int order[50], values[50], fits[50], keys[50], picks[50], k = 0, top = -1, slots = 0;
+        int order[PICK_MAX], values[PICK_MAX], fits[PICK_MAX], keys[PICK_MAX], picks[PICK_MAX], k = 0, top = -1, slots = 0;
         for (int s = 0; s < SLOTS; s++) slots += row_of[s] == r;
         for (int i = 0; i < n; i++) {
             int v = -1, f = 0, pick = 0;
