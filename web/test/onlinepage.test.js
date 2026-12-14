@@ -161,3 +161,115 @@ test('a join refused by the lobby gives the engine its reason', async () => {
     assert.equal((await state(h.lobbyState().code, 'r100', 'Sam', 'derby')).state, RJ.RELAY_DOWN);   // the host has no relay connection
   } finally { s.stop(); }
 });
+
+// ---- the owner's finding (each lobby call tied to the hosted game that made it) ----
+
+// A fetch whose requests can be held (before they go) or whose replies can be held (after the lobby answered), and a
+// timer whose long waits (the heartbeat) run when the test says. Counts the registrations.
+function gated() {
+  const holds = [];
+  const counts = { register: 0 };
+  const fetchFn = async (url, init = {}) => {
+    const method = init.method ?? 'GET', path = new URL(url).pathname;
+    if (method === 'POST' && path === '/v1/games') counts.register++;
+    const h = holds.find((x) => !x.used && x.method === method && x.match(path));
+    if (h) h.used = true;
+    if (h?.when === 'request') await h.gate;
+    const res = await fetch(url, init);
+    if (h?.when === 'reply') await h.gate;
+    return res;
+  };
+  const hold = (method, match, when = 'reply') => {
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    holds.push({ method, match, when, gate, used: false });
+    return release;
+  };
+  const timers = [];
+  const timer = (f, ms) => (ms >= 1000 ? (timers.push(f), timers.length) : setTimeout(f, ms));
+  return { fetchFn, hold, counts, timer, fire: () => timers.splice(0).forEach((f) => f()) };
+}
+const games = (s) => JSON.parse(s.relay.dump()).map((g) => g.gameId).sort();
+
+test('owner: a registration that lands after its game closed is ignored, and its entry deleted', async () => {
+  const s = await setup();
+  try {
+    const g = gated();
+    const h = s.page({ fetch: g.fetchFn, setTimeout: g.timer, clearTimeout: () => {} });
+    const releaseA = g.hold('POST', (p) => p === '/v1/games');                 // game A's reply waits
+    h.lobbyHost(game({ gameId: 'save-game-aaaa' }));
+    await until(() => games(s).includes('save-game-aaaa'));                      // the lobby made A's entry
+    h.lobbyClose();                                                               // the host left game A
+    h.lobbyHost(game({ gameId: 'save-game-bbbb' }));                             // and hosts game B at once
+    await until(() => h.lobbyState().state === STATE.OPEN);
+    const codeB = h.lobbyState().code;
+    releaseA();                                                                   // A's late reply lands
+    await until(() => games(s).length === 1 && games(s)[0] === 'save-game-bbbb');  // A's entry is deleted
+    assert.equal(h.lobbyState().code, codeB);                                     // B keeps its own code
+    assert.equal(JSON.parse(s.relay.dump())[0].code, codeB);
+    // The same with no next game: the late reply of a closed game deletes its entry.
+    const releaseC = g.hold('POST', (p) => p === '/v1/games');
+    const h2 = s.page({ fetch: g.fetchFn, account: 'g2' });
+    h2.lobbyHost(game({ gameId: 'save-game-cccc' }));
+    await until(() => games(s).includes('save-game-cccc'));
+    h2.lobbyClose();
+    releaseC();
+    await until(() => !games(s).includes('save-game-cccc'));
+    assert.equal(h2.lobbyState().code, '');
+  } finally { s.stop(); }
+});
+
+test('owner: a heartbeat of a closed game starts nothing for the next game', async () => {
+  const s = await setup();
+  try {
+    const g = gated();
+    const h = s.page({ fetch: g.fetchFn, setTimeout: g.timer, clearTimeout: () => {} });
+    h.lobbyHost(game({ gameId: 'save-game-aaaa' }));
+    await until(() => h.lobbyState().state === STATE.OPEN);
+    const releaseBeat = g.hold('POST', (p) => p.endsWith('/heartbeat'), 'request');   // A's heartbeat goes late
+    g.fire();                                                                    // the heartbeat timer of game A
+    h.lobbyClose();
+    h.lobbyHost(game({ gameId: 'save-game-bbbb' }));
+    await until(() => h.lobbyState().state === STATE.OPEN);
+    const codeB = h.lobbyState().code;
+    releaseBeat();                                                               // the lobby: unknown_game (A is gone)
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(g.counts.register, 2);                                          // no registration again for it
+    assert.equal(h.lobbyState().code, codeB);
+    assert.deepEqual(games(s), ['save-game-bbbb']);
+  } finally { s.stop(); }
+});
+
+test('owner: the host\'s relay connection that opens after its stop is closed', async () => {
+  const s = await setup();
+  try {
+    const h = s.page();
+    h.lobbyHost(game());
+    await until(() => h.lobbyState().state === STATE.OPEN);
+    const { code, token } = h.lobbyState();
+    h.relayHost(code, token);
+    h.relayHostStop(false);                                                      // before its socket opened
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(JSON.parse(s.relay.dump())[0]?.host ?? false, false);           // the relay has no host for it
+  } finally { s.stop(); }
+});
+
+test('owner: an older reply for the invited game never takes the place of a newer one', async () => {
+  const s = await setup();
+  try {
+    const h = s.page();
+    h.lobbyHost(game());
+    await until(() => h.lobbyState().state === STATE.OPEN);
+    const g = gated();
+    const j = s.page({ fetch: g.fetchFn });
+    const release = g.hold('GET', (p) => p === '/v1/games/ZZZZZZZZ');
+    j.lobbyGameFetch('ZZZZZZZZ');                                                // an old fetch, still on its way
+    j.lobbyGameFetch(h.lobbyState().code);                                       // the newer one
+    let a;
+    await until(() => (a = j.lobbyGameTake(false)));
+    assert.equal(a.result, LH.OK);
+    release();
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(j.lobbyGameTake(false), null);                                  // the old answer is dropped
+  } finally { s.stop(); }
+});
