@@ -141,7 +141,7 @@ def main(argv):
                             r"after a tidy in his extra slot 1", r75.stderr)),
              (re.findall(r"squad size test: loan of staff .*", r75.stderr) or ["no line"])[0]),
             ("75: a player loaned in from a club where he has a number gets a number at the club (review C140)",
-             bool(re.search(r"loan in of staff \d+: in an extra slot 1, number at the club [1-9]\d*$", r75.stderr, re.M)),
+             bool(re.search(r"loan in of staff \d+: in an extra slot 1, number at the club [1-9]\d* ", r75.stderr)),
              (re.findall(r"squad size test: loan in of .*", r75.stderr) or ["no line"])[0]),
             ("50: the save has no such part",
              bool(save50) and "bosman_squads.dat" not in smoke_run.save_parts(save50), ""),

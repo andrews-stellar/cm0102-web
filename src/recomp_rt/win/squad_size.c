@@ -357,7 +357,8 @@ static int has_twice(uint32_t *v, uint32_t n)
     return 0;
 }
 
-/* The checks of a part: 1 whole, -1 damaged: its lengths, and no club or staff id twice (review C134). */
+/* The checks of a part: 1 whole, -1 damaged: its lengths, no club twice and no staff id twice in one club's list
+ * (reviews C134, C139). */
 static int check(const uint8_t *data, uint32_t size)
 {
     if (size < PART_HEAD || get32(data + 4) != size || get32(data) < 1) return -1;
@@ -370,17 +371,20 @@ static int check(const uint8_t *data, uint32_t size)
         at += 8u + 4u * n;
         players += n;
     }
-    uint32_t *club_ids = malloc(4u * (clubs + 1u)), *staff_ids = malloc(4u * (players + 1u));
-    int bad = !club_ids || !staff_ids;
-    for (uint32_t c = 0, p = 0, pos = PART_HEAD; !bad && c < clubs; c++) {
+    /* A staff id twice within one club's list is damaged. Under two clubs it is not: a player loaned between two
+     * clubs with extra slots holds one at each (review C139), as the original keeps him in both squads. */
+    uint32_t *club_ids = malloc(4u * (clubs + 1u)), staff_ids[SQUAD_EXTRA + 1];
+    int bad = !club_ids;
+    (void)players;
+    for (uint32_t c = 0, pos = PART_HEAD; !bad && c < clubs; c++) {
         uint32_t n = get32(data + pos + 4);
         club_ids[c] = get32(data + pos);
-        for (uint32_t j = 0; j < n; j++) staff_ids[p++] = get32(data + pos + 8u + 4u * j);
+        for (uint32_t j = 0; j < n; j++) staff_ids[j] = get32(data + pos + 8u + 4u * j);
+        bad = has_twice(staff_ids, n);
         pos += 8u + 4u * n;
     }
-    bad = bad || has_twice(club_ids, clubs) || has_twice(staff_ids, players);
+    bad = bad || has_twice(club_ids, clubs);
     free(club_ids);
-    free(staff_ids);
     return bad ? -1 : 1;
 }
 
@@ -609,10 +613,24 @@ static uint32_t thiscall(uint32_t self, uint32_t fn, int n, uint32_t *args)
 
 /* A player who takes an extra slot gets no squad number: the squad numbers screen and assign_club_squad_numbers
  * 0x859fe0 see the 50 slots (0x541f90), and player_regen_sign_for_club gives one only while the club's competitions
- * use them (0x85add0 at 0x7a711f). So each player of an extra slot with no number gets the first number from 51 to 99
- * that no contract at the club holds (main or loan, as squad_numbers.c mark_contracts reads them), through
+ * use them (0x85add0 at 0x7a711f). So each player of an extra slot with no number on the contract he wears at the
+ * club (number_contract: his loan contract when he is on loan to it) gets the first number from 51 to 99 that no
+ * contract at the club holds (main or loan, as squad_numbers.c mark_contracts reads them), through
  * SQUAD_MANAGER::set_squad_number 0x85a850 (-99 to 99 in this fork, squad_numbers.py): positive at a human's club,
  * negative at another (0x85a639). */
+/* The contract whose squad number a player wears at club, as set_squad_number 0x85a850 picks it: his main contract
+ * when it is with the club (0x85a8a3..0x85a8d8), else his loan contract when that is (0x85a8ea..0x85a930); -1 for
+ * none (review C140). */
+static int32_t number_contract(uint32_t club, uint32_t staff, uint32_t rows, uint32_t table)
+{
+    int32_t id = (int32_t)rd32(g_mem, club);
+    for (uint32_t k = 0; k < 2; k++) {
+        int32_t c = (int32_t)rd32(g_mem, rows + rd32(g_mem, staff) * 79u + 4u * k);
+        if (c >= 0 && (int32_t)rd32(g_mem, table + (uint32_t)c * 0x50u + 4u) == id) return c;
+    }
+    return -1;
+}
+
 static void give_numbers(Side *s)
 {
     uint32_t manager = rd32(g_mem, SQUAD_MANAGER), rows = rd32(g_mem, STAFF_ROWS), table = rd32(g_mem, CONTRACTS);
@@ -621,7 +639,7 @@ static void give_numbers(Side *s)
     int missing = 0;
     for (uint32_t k = 0; k < SQUAD_EXTRA; k++) {
         uint32_t staff = rd32(g_mem, s->slots + 4u * k);
-        int32_t c = staff && rd32(g_mem, staff + STAFF_PLAYER) ? (int32_t)rd32(g_mem, rows + rd32(g_mem, staff) * 79u) : -1;
+        int32_t c = staff && rd32(g_mem, staff + STAFF_PLAYER) ? number_contract(s->club, staff, rows, table) : -1;
         missing |= c >= 0 && !g_mem[table + (uint32_t)c * 0x50u + 0x3au];
     }
     if (!missing) return;
@@ -639,7 +657,7 @@ static void give_numbers(Side *s)
     int sign = is_human_club(s->club) ? 1 : -1;
     for (uint32_t k = 0; k < SQUAD_EXTRA && !rt_unwinding; k++) {
         uint32_t staff = rd32(g_mem, s->slots + 4u * k);
-        int32_t c = staff && rd32(g_mem, staff + STAFF_PLAYER) ? (int32_t)rd32(g_mem, rows + rd32(g_mem, staff) * 79u) : -1;
+        int32_t c = staff && rd32(g_mem, staff + STAFF_PLAYER) ? number_contract(s->club, staff, rows, table) : -1;
         if (c < 0 || g_mem[table + (uint32_t)c * 0x50u + 0x3au]) continue;
         int n = 51;
         while (n < 100 && taken[n]) n++;

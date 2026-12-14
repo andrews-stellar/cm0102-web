@@ -39,8 +39,9 @@ Read in `cm0102.exe` (3.9.68). The names are from `docs/research/function-map`, 
   (off = 50; the Rules tab shows "50"). It is fixed for each game and kept in `bosman_rules.dat`, like every rule
   option. In a network game it is the host's.
 - **The save part** `bosman_squads.dat` (version 1): for each club with players in extra slots, the club id and their
-  staff ids. It is written only when such a player exists. A part that names a club or a staff id twice is damaged
-  (review C134). The load skips a player who is already in the club's 50 slots. A save without the part loads with no extra slots. A
+  staff ids. It is written only when such a player exists. A part that names a club twice, or a staff id twice in one
+  club's list, is damaged (reviews C134, C139). A player loaned between two clubs with extra slots is listed under
+  both, as the original keeps him in both squads. The load skips a player who is already in the club's 50 slots. A save without the part loads with no extra slots. A
   damaged part refuses the load, like the other parts (`season.c`).
 - **A slot holds only a player of its club.** `squad_size_tidy` empties an extra slot when both the staff's club link
   (+0x39) and his main contract's club name another club, and a slot that repeats another. A player out on loan keeps
@@ -111,7 +112,8 @@ tactics keep staff ids (`Tactics::find_selection_slot` 0x8972c0), and the lists 
   The extra slots hold the fringe.
 - **The fork's own pickers** read the extra slots too: the Assistant's pick and Best XI (`picker.c`, tables of 75) and
   the star players (`star_players.c`).
-- **Squad numbers.** A player in an extra slot with no number gets the first number from 51 to 99 that no contract
+- **Squad numbers.** A player in an extra slot with no number on the contract he wears at the club (his loan contract
+  when he is on loan to it, as `set_squad_number` picks it, review C140) gets the first number from 51 to 99 that no contract
   at the club holds, through `SQUAD_MANAGER::set_squad_number` 0x85a850, at each human turn, when
   `club_uses_squad_numbers` 0x85add0 allows it. It is positive at a human's club and negative at another (0x85a639).
   `allocate_squad_number` 0x85a470 also gives 51 to 99 at such a club with `squad_numbers_99` off
