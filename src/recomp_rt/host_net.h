@@ -91,5 +91,9 @@ int hn_trust_roots(void (*add)(void *ctx, const unsigned char *data, size_t n, i
  * own check, which also fetches a root that the store does not hold yet. 0 when the system trusts it. -1
  * elsewhere. */
 int hn_verify_server(const unsigned char *const *der, const size_t *len, int n, const char *host);
+/* 1 when s is a human manager's connection that the relay marked plain: the standard PC game through CM01/02.app Link,
+ * which sends no BOSMAN HELLO (docs/specs/2026-12-14-browser-online-play-spec.md). Only the browser's virtual network
+ * (host/net_web.c) has such connections; the system's sockets never are. */
+int hn_plain(hn_sock s);
 
 #endif

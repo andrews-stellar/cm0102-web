@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The browser has its own (relay_web.c): no threads and no sockets there. */
+#ifndef __EMSCRIPTEN__
+
 #define WAIT_MS 5                  /* the thread's step while it waits for bytes */
 #define SEND_MS 5000               /* what one frame may take to leave */
 #define RETRY_FIRST_MS 2000
@@ -611,3 +614,4 @@ RelayJoin relay_join(const char *lobby, const char *code, const char *version, c
     *s = game;
     return RJ_OK;
 }
+#endif  /* __EMSCRIPTEN__ */

@@ -13,6 +13,9 @@
 // the game's Options box has them on its Squads tab); Options the game's others. A patch still in early access for
 // this player is locked in the engine too (applyLocks, web_options.c): it runs at its default and the game's own Options
 // box leaves its row out, so the box is no way round the lock.
+// The rules of the game in play (features.js 'rules-this-game'): six rule options can change for a loaded game in the
+// game's own Options box, Rules tab. The engine offers it only when the page opens it (rt_web_rules_this_game, sent at
+// each applyLocks: a restarted engine starts locked); Options shows its row with the badge, or the locked line.
 import { openModal } from './modal.js';
 import { onLanguage, t } from './i18n.js';
 
@@ -24,6 +27,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 // how many of them stay open while the feature is locked (the rest show the locked line under them); info: lines an
 // info tag (ⓘ after the choice) opens under the row, in plain words. The labels and
 // notes as the game's box has them.
+const RULES_THIS_GAME = 'rules-this-game';
 const GROUPS = () => [
   [t('Screen'), [
     ['display', t('Display mode'), t('When the page loads again'), [['widescreen', t('Widescreen')], ['classic', t('Classic')]]],
@@ -139,6 +143,10 @@ export function mountSettings({ module, running, log, onAccount = () => {}, acce
   const lockedNow = new Map();
   function applyLocks() {
     const M = engine();
+    if (M && typeof M._rt_web_rules_this_game === 'function') {
+      const open = accessOf(RULES_THIS_GAME).state === 'locked' ? 0 : 1;
+      try { M.ccall('rt_web_rules_this_game', 'number', ['number'], [open]); } catch (e) { log(`page: settings: ${e.message}`); }
+    }
     if (!M || typeof M._rt_web_option_lock !== 'function') return;
     for (const [, rows] of GROUPS()) {
       for (const [id, , , , feature] of rows) {
@@ -184,7 +192,15 @@ export function mountSettings({ module, running, log, onAccount = () => {}, acce
       return `<p class="row lang-row"><label for="opt-${id}">${esc(label)}</label> <select id="opt-${id}" data-option="${id}">${opts.map(([w, text]) =>
         `<option value="${w}"${w === now ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select>${info ? infoTag(id) : ''}${own.badge}</p>${hint ? `<p class="small">${esc(hint)}</p>` : ''}${info ? infoText(id, info) : ''}${part ? own.locked : ''}`;
     }).join('')}`).join('');
+    if (!patches) box.insertAdjacentHTML('beforeend', rulesRow());
     if (had) box.querySelector(`select[data-option="${had}"]`)?.focus();
+  }
+  // The rules of the game in play: where to change them, with the badge; the locked line in place of the words.
+  function rulesRow() {
+    const own = accessOf(RULES_THIS_GAME);
+    const head = `<h4>${esc(t('Rules'))}</h4><p class="row lang-row" id="rules-this-game"><span>${esc(t('Rules of the game in play'))}</span>${own.state === 'locked' ? '' : own.badge}</p>`;
+    if (own.state === 'locked') return `<div data-feature="${RULES_THIS_GAME}">${head}${own.locked}</div>`;
+    return `<div data-feature="${RULES_THIS_GAME}">${head}<p class="small">${esc(t("Six rules can change for the game you play, in the game's Options box, Rules tab."))}</p></div>`;
   }
   for (const box of boxes) box.addEventListener('click', (e) => {                // the locked line (early.js)
     const tag = e.target.closest('button.info-tag');

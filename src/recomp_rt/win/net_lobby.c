@@ -108,8 +108,16 @@ static uint64_t cached_at, asked;
 
 static char reason[400];            /* the reason of the last refused join, for the box */
 
+#ifdef __EMSCRIPTEN__
+const char *hn_web_version(void);   /* host/net_web.c: the site's release, so both tabs of a game run one engine */
+#endif
+
 static const char *version(void)
 {
+#ifdef __EMSCRIPTEN__
+    const char *w = hn_web_version();
+    if (w && *w) return w;
+#endif
     const char *v = getenv("RECOMP_TEST_VERSION");
     return v && *v ? v : CM0102_VERSION;
 }

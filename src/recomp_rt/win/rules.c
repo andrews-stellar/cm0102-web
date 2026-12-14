@@ -76,6 +76,38 @@ static int value_of(const RuleRow *r, int word) { return word > 0 ? r->first + w
 int rule_next_word(const RuleRow *r) { return season_code_on() ? options_enum(r->option) : 0; }
 int rule_game_word(const RuleRow *r) { return word_of(r, now.value[r->id]); }
 
+/* The six rules that can change for the game in play (rules.h). Each reads its byte at the moment it acts, and keeps
+ * nothing across days: regen_rules.c rt_no_position_complaints (the branch 0x8b20b7 of update_player_training
+ * 0x8b1750), manager_options.c (score_staff_for_job 0x69d1b0, club_can_be_managed 0x544820), creativity_marking.c
+ * (calc_match_attributes 0x6ec010, calc_ratings 0x6eecb0), fitness_keepers.c (update_player_fitness 0x62c680,
+ * init_squad_fitness 0x62a920, staff_normalise_player_attributes 0x538bc0 and 0x538ec0). */
+static const int game_changeable[] = {RULE_NO_POSITION_COMPLAINTS, RULE_JOBS_ABROAD, RULE_MANAGE_ANY_TEAM,
+                                      RULE_CREATIVITY_MARKING, RULE_FITNESS, RULE_KEEPERS};
+#ifdef __EMSCRIPTEN__
+static int this_game_open;         /* the page opens it for a player who has it (early access) */
+#else
+static int this_game_open = 1;
+#endif
+
+int rule_game_changeable(const RuleRow *r)
+{
+    for (size_t i = 0; r && i < sizeof game_changeable / sizeof game_changeable[0]; i++)
+        if (r->id == game_changeable[i]) return 1;
+    return 0;
+}
+
+/* Manage any team turns on only (review C126): once on, a human may manage a club of a nation that was not loaded,
+ * which only the rule lets the game manage (manager_options.c: club_can_be_managed 0x544820 for the board 0x695f1b, the
+ * money test 0x69eb5d and fix_missing_jobs 0x69d09b). Off again, that club would get no vacancy when its manager goes. */
+int rule_game_can_turn(const RuleRow *r, int word)
+{
+    if (!rule_game_changeable(r)) return 0;
+    return !(r->id == RULE_MANAGE_ANY_TEAM && word == 0);
+}
+
+void rules_this_game_open(int open) { this_game_open = open != 0; }
+int rules_this_game_is_open(void) { return this_game_open; }
+
 /* RECOMP_RULE_LOG=1 (a test aid): at exit, one line for each rule option with the number of times that the code of its
  * sites got an answer that is not 0. A plain count: only the game's thread asks. */
 static unsigned long long reached[RULE_IDS];
@@ -121,6 +153,31 @@ int rule_data_value(int id)
 {
     const RuleRow *r = row_of(id);
     return active ? rule_value(id) : r ? value_of(r, rule_next_word(r)) : 0;
+}
+
+int rules_set_game_word(const RuleRow *r, int word)
+{
+    if (!season_game_on() || !rule_game_can_turn(r, word) || word < 0 || word >= rule_words(r)) return 0;
+    uint8_t value = (uint8_t)value_of(r, word);
+    if (rule_game_word(r) == word) return 0;
+    now.value[r->id] = value;      /* the next save writes the part (rules_part_needed), or leaves it out when all are 0 */
+    char text[16];
+    rule_word(r, word, text, sizeof text);
+    fprintf(stderr, "recomp: rule option %s = %s for this game\n", r->key, text);
+    return 1;
+}
+
+int rules_set_game_key(const char *key, const char *word)
+{
+    for (int i = 0; key && word && i < rule_row_count; i++) {
+        if (strcmp(rule_rows[i].key, key)) continue;
+        for (int n = 0; n < rule_words(&rule_rows[i]); n++) {
+            char w[16];
+            rule_word(&rule_rows[i], n, w, sizeof w);
+            if (!strcmp(w, word)) return rules_set_game_word(&rule_rows[i], n);
+        }
+    }
+    return 0;
 }
 
 void rules_free(RuleSet *set)

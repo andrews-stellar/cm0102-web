@@ -263,11 +263,11 @@ The rules and league structures of one season: club counts, promotion and play-o
 _Avoid_: restructure, year patch
 
 **Rule option**:
-An option that changes how the game plays, for example no foreign player limits. It is off by default, is set for each new game and stays fixed for the whole game. It is never a season rule.
+An option that changes how the game plays, for example no foreign player limits. It is off by default and is set for each new game. Most stay fixed for the whole game; six that act only from the day they are read (No complaints about a new position, Easier jobs abroad, Manage any team, Creativity and marking fixes, More real fitness, Handling and reflexes less linked) can change for the game in play on the Rules tab (the owner's decision of 14 December 2026). It is never a season rule.
 _Avoid_: rule (alone), cheat, patch
 
 **Rules tab**:
-The third tab of the Options box, beside Graphics and Game, with one row per rule option. It sets the default for a new game. The Rules button of Setup Game opens it for that game.
+The third tab of the Options box, beside Graphics and Game, with one row per rule option. It sets the default for a new game. The Rules button of Setup Game opens it for that game. In a game in play, its column of this game's values has a button for each rule that can change for that game.
 _Avoid_: rules screen, settings
 
 **Rules table**:
@@ -519,6 +519,10 @@ _Avoid_: join code, deep link
 **Game code**:
 The 8 characters that name one online network game in the lobby, for example K7M2Q9RT. The invite link holds it, and the relay uses it.
 _Avoid_: join code, room code
+
+**CM01/02.app Link**:
+The small desktop app of cm0102.app for a friend who plays the standard PC game (3.9.68, not Bosman Edition). It opens an invite link, checks the game password, and makes the friend's game see the online network game as a LAN game. Windows first, then Linux and Mac (docs/specs/2026-12-14-browser-online-play-spec.md).
+_Avoid_: bridge, helper, client, launcher
 
 **Always-on game**:
 A network game that a host leaves open for a long time, so that human managers can join and leave when they want. It moves forward only when a human manager clicks Continue.

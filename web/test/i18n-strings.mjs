@@ -56,7 +56,7 @@ export function htmlStrings(html) {
 }
 
 // The modules the server imports too: their thrown errors' key: '…' only.
-const SHARED = new Set(['zip.js', 'savedit.js', 'dataset.js', 'saves.js', 'upload.js']);
+const SHARED = new Set(['zip.js', 'savedit.js', 'dataset.js', 'saves.js', 'upload.js', 'pcsave.js']);
 const NOT_PAGE = new Set(['sw.js']);
 // The data files of What's new (whatsnew.js): their texts are the values of these fields, which the page translates
 // with t(); a feature's key and name (the admin page's) are not texts of the page.

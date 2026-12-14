@@ -1,0 +1,32 @@
+# The lobby and relay of online play in the browser (web/online.mjs; web/deploy/README.md, "Online play's relay").
+# One machine only: the games live in its memory, and a host and its human managers must reach the same machine.
+app = "cm0102-online"
+primary_region = "ams"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Always on: a stopped machine would end every game, and a game's sockets stay open all evening.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  # WebSockets: count connections, not requests. A game is at most 17 (a host and 16 human managers).
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 2000
+    hard_limit = 4000
+
+  [[http_service.checks]]
+    grace_period = "5s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

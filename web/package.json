@@ -13,6 +13,7 @@
   },
   "license": "GPL-3.0-only",
   "dependencies": {
-    "@napi-rs/canvas": "1.1.1"
+    "@napi-rs/canvas": "1.1.1",
+    "ws": "8.18.3"
   }
 }

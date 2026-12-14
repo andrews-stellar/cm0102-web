@@ -13,7 +13,7 @@
 // and time of the local file at that moment, with its fingerprint (sha, the SHA-256 of its bytes) when known; and the
 // fingerprints worked out for the local files (prints: name -> { size, mtime, sha }), so each version is read once.
 import { openModal } from './modal.js';
-import { SAVE_DIR, heldInCloud, listSaves, readBlobNow, saveName, storeSaveStream, storedFirst } from './saves.js';
+import { SAVE_DIR, heldInCloud, listSaves, ownerOfCopy, readBlobNow, removeOrphanCopies, saveName, storeSaveStream, storedFirst } from './saves.js';
 import { downDirect, upDirect } from './direct.js';
 import { fingerprint } from './sha256.js';
 import { setPretend } from './christmas.js';
@@ -58,6 +58,32 @@ export function syncedNames(FS) {
     return new Set([...Object.entries(s.saves ?? {}).filter(([, e]) => heldInCloud(e)).map(([n]) => n), ...Object.keys(s.lost ?? {})].map((n) => n.toLowerCase()));
   } catch { return new Set(); }
 }
+// The start's tidy-up of older copies (loader.js), after the cloud sync. A copy goes when its save is not here and the cloud
+// does not keep it: neither held nor lost (syncedNames, cloud.keeps). A lost save's copies stay (a store wipe, a drop, an
+// error never counts as a deletion), except those made before a marker of the player's own Delete of that save on another
+// device (state.deleted, from the list's deleted; cloud.mjs markDeleted). A save the cloud holds keeps every copy. Never
+// throws: an exception here would leave the game loading for ever; it is logged, and nothing more is removed. { n, bytes }.
+export function tidyCopies(FS, { cloud = null, all = false, log = () => {} } = {}) {
+  let gone = { n: 0, bytes: 0 };
+  try {
+    let s = {};
+    try { s = JSON.parse(FS.readFile(STATE, { encoding: 'utf8' })) ?? {}; } catch { /* no sync file */ }
+    const lower = (o, keep = () => true) => new Map(Object.entries(o ?? {}).filter(([, e]) => keep(e)).map(([n, e]) => [n.toLowerCase(), e]));
+    const held = lower(s.saves, heldInCloud), lost = lower(s.lost), marks = lower(s.deleted);
+    const keep = (name, f) => {
+      const low = name.toLowerCase();
+      if (held.has(low) || cloud?.holds?.(name)) return true;
+      if (!lost.has(low) && !cloud?.keeps(name)) return false;
+      const at = marks.get(low) ?? cloud?.deletedAt?.(name);
+      return !(at > +f.mtime);                         // no marker, or the copy is newer than the removal: it stays
+    };
+    gone = removeOrphanCopies(FS, { inCloud: keep, log, all });
+  } catch (e) { log(`page: older copies not tidied: ${e?.message ?? e}`); }
+  try { cloud?.forgetLost(listSaves(FS).backups.map((f) => ownerOfCopy(f.name)).filter(Boolean)); }
+  catch (e) { log(`page: cloud saves: the names of lost saves not tidied: ${e?.message ?? e}`); }
+  return gone;
+}
+
 export function keptInCloud() { try { return JSON.parse(localStorage.getItem(KEPT_KEY) ?? '{}') ?? {}; } catch { return {}; } }
 export function keepInCloud(name, on = true) {
   const k = keptInCloud();
@@ -234,7 +260,8 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
       // an account (review C121). The names its cloud held or had lost stay known as lost; each is cleared when the save is here
       // again, when the player removes it, or when no copy of it is left.
       const names = { ...(kept.lost ?? {}), ...Object.fromEntries(Object.entries(kept.saves).filter(([, e]) => heldInCloud(e)).map(([n]) => [n, Date.now()])) };
-      if (Object.keys(names).length) state.lost = names;
+      // They are the other account's: a marker of this account never matches them (review C143), and its markers stay behind.
+      if (Object.keys(names).length) { state.lost = names; state.inherited = Object.fromEntries(Object.keys(names).map((n) => [n, 1])); }
     }
   } catch { /* the first sync on this browser */ }
   let chain = Promise.resolve(), busy = new Set(), held = new Set(), stopped = false, full = false, last = null, count = null, max = null;
@@ -275,6 +302,15 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
     return r;
   };
   const keep = () => { FS.writeFile(STATE, JSON.stringify(state)); sync(); };
+  // The markers of removals (state.deleted), and the lost names inherited from another account (state.inherited), are kept
+  // only while their name is lost.
+  const pruneMarks = () => {
+    for (const k of ['deleted', 'inherited']) {
+      if (!state[k]) continue;
+      for (const n of Object.keys(state[k])) if (!state.lost?.[n]) delete state[k][n];
+      if (!Object.keys(state[k]).length) delete state[k];
+    }
+  };
   const inVault = (name) => { try { return Boolean(FS.lookupPath(`${SAVE_DIR}/${name}`).node?.vault); } catch { return false; } };
   const stat = (name) => {
     const st = FS.stat(`${SAVE_DIR}/${name}`);
@@ -479,14 +515,17 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
     const r = await call('/api/saves', { cache: 'no-store', signal });
     if (r.status === 401 || r.status === 403) { stopped = true; changed(); return; }
     if (!r.ok) throw fail('the cloud list', r);
-    const { saves, maxSaves, store, maxPacked = 0, maxRaw = 0, unsent = [] } = await r.json();
+    const { saves, maxSaves, store, maxPacked = 0, maxRaw = 0, unsent = [], deleted = [] } = await r.json();
     notes = Array.isArray(unsent) ? unsent : [];
     newerSaves = saves.filter((s) => s.newer).map((s) => ({ name: s.name, game: s.game, ...(s.withdrawn ? { withdrawn: true } : {}) }));
     limits = { packed: maxPacked, raw: maxRaw };
     // Another store than the last sync's (its bucket changed): what went up before is not there, and it goes up again
     // rather than count as removed from the cloud ("Only here").
+    // The names the old store held stay known as lost (an unknown or reset store never counts as a deletion on purpose),
+    // so their older copies here stay.
     if (store && state.store !== store) {
       if (state.store) log('page: cloud saves: the cloud store is another one: the saves here go up to it again');
+      for (const [n, e] of Object.entries(state.saves)) if (heldInCloud(e)) (state.lost ??= {})[n] = Date.now();
       state.saves = {};                         // each save as on a first sign-in: the same in both places, or up
       state.store = store;
     }
@@ -517,7 +556,17 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
     // deletion never removes the browser's files). A name is cleared when the save is here again, when the player removes it in
     // Saved games, or when no copy of it is left (forgetLost); at most the names of the cloud's saves (30) at any time.
     for (const n of plan.forget) { if (heldInCloud(state.saves[n])) (state.lost ??= {})[n] = Date.now(); delete state.saves[n]; }
-    if (state.lost) for (const n of Object.keys(state.lost)) if (local.has(n)) delete state.lost[n];
+    const here = new Set([...local.keys()].map((n) => n.toLowerCase()));
+    if (state.lost) for (const n of Object.keys(state.lost)) if (here.has(n.toLowerCase())) delete state.lost[n];
+    // The player's own removals on another device (the list's markers): kept for the lost names only, the newest of each.
+    const lostBy = new Map(Object.keys(state.lost ?? {}).filter((n) => !state.inherited?.[n]).map((n) => [n.toLowerCase(), n]));
+    const marked = JSON.stringify(state.deleted ?? {});
+    for (const d of Array.isArray(deleted) ? deleted : []) {
+      const n = typeof d?.name === 'string' && lostBy.get(d.name.toLowerCase());
+      if (n && Number.isFinite(d.at) && !(state.deleted?.[n] >= d.at)) (state.deleted ??= {})[n] = d.at;
+    }
+    pruneMarks();
+    if (JSON.stringify(state.deleted ?? {}) !== marked) keep();
     let i = 0;
     const failed = [], kept = [], keptHere = keptInCloud();
     for (const job of plan.jobs) {
@@ -636,21 +685,32 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
     newer() { return stopped ? [] : newerSaves; },
     // Whether the cloud keeps a save of this name (from this device or another): its older copies here stay.
     keeps(name) { return heldInCloud(state.saves[name]) || Boolean(state.lost?.[name]); },
+    // Whether the cloud holds it (its record has a version there): every older copy stays.
+    holds(name) { return heldInCloud(state.saves[name]); },
+    // The time of the player's own removal of a lost save on another device (the list's marker), or undefined.
+    deletedAt(name) {
+      const low = name.toLowerCase();
+      return Object.entries(state.deleted ?? {}).find(([n]) => n.toLowerCase() === low)?.[1];
+    },
     // The names in state.lost that have no older copy left here (names compared without case) go: the set stays small.
     forgetLost(copyOwners) {
       if (!state.lost) return;
       const have = new Set([...copyOwners].map((n) => n.toLowerCase()));
       let n = 0;
       for (const name of Object.keys(state.lost)) if (!have.has(name.toLowerCase())) { delete state.lost[name]; n++; }
+      pruneMarks();
       if (n) keep();
     },
-    async remove(name) {
-      const r = await call(at(name), { method: 'DELETE', headers: CHANGE });
+    // deleted: the player deletes the save (Saved games' Delete), not only takes it out of the cloud: the server keeps a
+    // marker, and the account's other browsers remove its older copies made before it (review C142).
+    async remove(name, { deleted = false } = {}) {
+      const r = await call(`${at(name)}${deleted ? '?deleted=1' : ''}`, { method: 'DELETE', headers: CHANGE });
       if (!r.ok && r.status !== 404) throw fail(`${name} remove`, r);
       const f = listSaves(FS).saves.find((s) => s.name === name);
       state.saves[name] = f ? { etag: null, size: f.size, mtime: +f.mtime, removed: true } : undefined;
       if (!f) delete state.saves[name];
-      if (state.lost) delete state.lost[name];                    // the player's own removal: its older copies may go
+      if (state.lost) for (const n of Object.keys(state.lost)) if (n.toLowerCase() === name.toLowerCase()) delete state.lost[n];   // the player's own removal: its older copies may go
+      pruneMarks();
       full = false;
       count = count === null ? null : Math.max(0, count - 1);
       keep();

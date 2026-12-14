@@ -1,0 +1,431 @@
+// Online play in the browser (docs/specs/2026-12-14-browser-online-play-spec.md, slice 2): the page's half of the
+// engine's network. The engine (src/recomp_rt/host/net_web.c, win/lobby.c, win/relay_web.c) runs on the page's thread
+// with no threads of its own, so the calls that wait (the lobby's fetch, the relay's WebSockets, a host's heartbeat and
+// its resume) live here, and the engine only pulls from Module.cmOnline with calls that return at once. This module
+// never calls the engine: it may be asleep (JSPI or Asyncify).
+//
+// The lobby and relay are web/online.mjs (its own app, cm0102-online), which speaks the PC lobby's API
+// (server/README.md) with the host pass, private games and the host's away time.
+//
+// Links. Each human manager's connection is a link: on a host, one for each channel of the relay; on a joiner, one for
+// its connection to the host. The engine reads and writes bytes on a link as on a socket. A host's links outlive its
+// WebSocket: when the connection breaks (a phone that switched apps), the links wait, and when it comes back the host
+// says how many bytes it has from each channel ({"t":"resume"}) and sends again what the relay lacks ({"t":"resumed"}).
+
+export const LH = { OK: 0, API_ERROR: 1, FULL_TODAY: 2, UNAVAILABLE: 3 };                      // win/lobby_http.h
+export const STATE = { NONE: 0, REGISTERING: 1, OPEN: 2, REFUSED: 3, FULL_TODAY: 4, UNAVAILABLE: 5, CLOSED: 6 };   // lobby.h
+export const RJ = { OK: 0, GONE: 1, VERSION: 2, PASSWORD: 3, ATTEMPTS: 4, FULL: 5, HOST_AWAY: 6, NAME: 7, FULL_TODAY: 8,
+  RELAY_DOWN: 9, UNAVAILABLE: 10 };                                                             // win/relay.h
+export const BATCH_MS = 50, QUIET_MS = 2, JOIN_MS = 10;    // relay.h RELAY_BATCH_MS, RELAY_QUIET_MS, RELAY_JOIN_MS
+export const PING_MS = 30000, RETRY_MS = 60000, REPLAY_BYTES = 256 * 1024;
+export const HOST_FRAME = 1024 * 1024, MANAGER_FRAME = 64 * 1024;                              // online.mjs caps
+const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
+
+// base: the lobby's address (https://online.cm0102.app). hostPass(): a promise of a pass from /api/online/host-pass,
+// or null. version: the site's release. fetch, WebSocket, now, setTimeout, clearTimeout: the browser's (tests give
+// their own).
+export function createOnline({ base = '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
+  WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
+  log = () => {} } = {}) {
+  const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '' };
+  const wsBase = () => cfg.base.replace(/^http/, 'ws').replace(/\/+$/, '');
+  const api = (path) => `${cfg.base.replace(/\/+$/, '')}${path}`;
+
+  async function call(method, path, { token, body } = {}) {
+    try {
+      const res = await fetch(api(path), { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined, keepalive: method === 'DELETE' });
+      const text = await res.text();
+      if (res.headers.get('x-bosman-api') !== '1') return { result: /error code: 1027/.test(text) ? LH.FULL_TODAY : LH.UNAVAILABLE, text };
+      let json = null;
+      try { json = JSON.parse(text); } catch { /* not JSON */ }
+      if (res.ok) return { result: LH.OK, text, json };
+      return { result: json?.error === 'full_today' ? LH.FULL_TODAY : json?.error === 'unavailable' ? LH.UNAVAILABLE : LH.API_ERROR,
+        code: json?.error ?? '', json, text };
+    } catch { return { result: LH.UNAVAILABLE }; }
+  }
+
+  // ---- the host's entry in the lobby ----
+  // Each hosted game is a session (the owner's finding, review C146): every reply of the lobby is checked against the
+  // session that asked. A reply for a session that closed, or that a next game took the place of, changes nothing, and
+  // an entry that such a reply made is deleted, so it neither stays in the lobby nor gives its code to the next game.
+  const host = { state: STATE.NONE, code: '', token: '', refusal: '', game: null, sentPassword: null, sentPlain: null,
+    busy: false, retryAt: 0, beatMs: 30000, timer: null, closed: false, session: 0 };
+  let sessions = 0;
+  const stale = (sess) => sess !== host.session || host.closed;
+  function newSession() {
+    clearTimeout(host.timer);
+    Object.assign(host, { session: ++sessions, state: STATE.NONE, code: '', token: '', refusal: '', busy: false, retryAt: 0,
+      closed: false, sentPassword: null, sentPlain: null, timer: null });
+  }
+  function stateFields(g) {
+    return { season: g.season, day: g.day, humanClubs: g.humanClubs, awayClubs: g.awayClubs ?? [], freeSeats: g.freeSeats,
+      managersOnline: g.managersOnline, pingMs: g.pingMs ?? 0 };
+  }
+  async function register() {
+    if (host.busy || !host.game || host.closed || now() < host.retryAt) return;
+    const sess = host.session;
+    host.busy = true;
+    host.state = STATE.REGISTERING;
+    const pass = await hostPass().catch(() => null);
+    if (stale(sess)) return;
+    if (!pass) {
+      host.busy = false;
+      host.state = STATE.REFUSED, host.refusal = 'no_pass';
+      return;
+    }
+    const g = host.game;
+    const body = { ...g, hostPass: pass, plainPc: cfg.plainPc, ...(host.code ? { code: host.code, hostToken: host.token } : {}) };
+    let r = await call('POST', '/v1/games', { body });
+    if (!stale(sess) && r.result === LH.API_ERROR && r.code === 'not_host' && host.code) {   // the game expired: a new code
+      host.code = host.token = '';
+      r = await call('POST', '/v1/games', { body: { ...g, hostPass: pass, plainPc: cfg.plainPc } });
+    }
+    if (stale(sess)) {                                 // its game closed meanwhile: the entry it made goes
+      if (r.result === LH.OK && r.json?.code && r.json?.hostToken) call('DELETE', `/v1/games/${r.json.code}`, { token: r.json.hostToken });
+      return;
+    }
+    host.busy = false;
+    if (r.result === LH.OK && r.json?.code && r.json?.hostToken) {
+      host.code = r.json.code, host.token = r.json.hostToken, host.state = STATE.OPEN, host.refusal = '';
+      host.sentPassword = g.password ?? '', host.sentPlain = cfg.plainPc;
+      host.beatMs = Math.min(60, Math.max(5, r.json.heartbeatSeconds | 0 || 30)) * 1000;
+      log(`online: the game is open as ${host.code}`);
+      beatLater();
+    } else if (r.result === LH.FULL_TODAY || r.result === LH.UNAVAILABLE) {
+      host.retryAt = now() + RETRY_MS, host.state = r.result === LH.FULL_TODAY ? STATE.FULL_TODAY : STATE.UNAVAILABLE;
+    } else {
+      host.state = STATE.REFUSED, host.refusal = r.code ?? '';
+    }
+  }
+  function beatLater() {
+    clearTimeout(host.timer);
+    host.timer = setTimeout(beat, host.beatMs);
+  }
+  async function beat() {
+    if (host.state !== STATE.OPEN || host.closed) return;
+    const sess = host.session;
+    const g = host.game, body = stateFields(g);
+    if ((g.password ?? '') !== host.sentPassword) body.password = g.password ?? '';
+    if (cfg.plainPc !== host.sentPlain) body.plainPc = cfg.plainPc;
+    const r = await call('POST', `/v1/games/${host.code}/heartbeat`, { token: host.token, body });
+    if (stale(sess)) return;                           // the heartbeat of a game that closed: nothing follows from it
+    if (r.result === LH.OK) {
+      if ('password' in body) host.sentPassword = body.password;
+      if ('plainPc' in body) host.sentPlain = body.plainPc;
+    } else if (r.result === LH.API_ERROR && r.code === 'unknown_game') {
+      host.state = STATE.REGISTERING; register(); return;                               // again, with code and token
+    } else if (r.result === LH.API_ERROR && r.code === 'not_host') {
+      host.code = host.token = '', host.state = STATE.REGISTERING; register(); return;
+    }
+    beatLater();
+  }
+
+  // ---- the invited game, for the joiner's list and the invite walk ----
+  const fetched = { list: null, game: null }, asked = { list: 0, game: 0 };
+  function gameFetch(code, slot) {
+    const c = String(code || (slot === 'list' ? cfg.invite : '')).toUpperCase();
+    const n = ++asked[slot];                           // an older answer never takes the place of a newer one
+    if (!CODE_RE.test(c)) { fetched[slot] = { result: LH.OK, body: '' }; return; }   // no invite: no row (review C130)
+    fetched[slot] = null;
+    call('GET', `/v1/games/${c}`).then((r) => {
+      if (n === asked[slot]) fetched[slot] = { result: r.result, body: r.result === LH.OK ? r.text : '' };
+    });
+  }
+
+  // ---- links ----
+  const links = new Map();
+  let nextLink = 1;
+  function newLink(props) {
+    const l = { id: nextLink++, rx: [], rxBytes: 0, ended: false, plain: false, ...props };
+    links.set(l.id, l);
+    return l;
+  }
+  function received(l, bytes) {
+    if (l.ended) return;
+    l.rx.push(bytes);
+    l.rxBytes += bytes.length;
+    l.got = (l.got ?? 0) + bytes.length;
+  }
+  function read(l, n, peek) {
+    if (!l.rxBytes) return l.ended ? false : null;
+    const out = new Uint8Array(Math.min(n, l.rxBytes));
+    let at = 0, i = 0;
+    while (at < out.length) {
+      const c = l.rx[i], k = Math.min(c.length, out.length - at);
+      out.set(c.subarray(0, k), at);
+      at += k;
+      if (!peek) {
+        if (k === c.length) l.rx.shift(); else { l.rx[0] = c.subarray(k); }
+      } else i++;
+    }
+    if (!peek) l.rxBytes -= out.length;
+    return out;
+  }
+
+  // ---- the host's relay connection ----
+  const relay = { code: '', token: '', ws: null, open: false, resumed: false, retry: 1000, timer: null, stopped: true,
+    channels: new Map(), incoming: [], lastFrame: 0, pinger: null };
+  function hostConnect() {
+    if (relay.stopped || !relay.code) return;
+    let ws;
+    try { ws = new WebSocket(`${wsBase()}/v1/games/${relay.code}/relay?role=host&token=${encodeURIComponent(relay.token)}&resume=1`); }
+    catch { hostRetry(); return; }
+    ws.binaryType = 'arraybuffer';
+    relay.ws = ws, relay.open = false, relay.resumed = false;
+    ws.onopen = () => {
+      if (relay.ws !== ws) { try { ws.close(1000); } catch { /* closed */ } return; }   // stopped or replaced meanwhile
+      relay.open = true, relay.retry = 1000;
+      const got = {};
+      for (const [ch, l] of relay.channels) if (!l.ended) got[ch] = l.got ?? 0;
+      ws.send(JSON.stringify({ t: 'resume', got }));
+    };
+    ws.onmessage = (e) => {
+      if (relay.ws !== ws) return;
+      if (typeof e.data === 'string') return hostText(e.data);
+      const b = new Uint8Array(e.data);
+      const l = relay.channels.get(b[0]);
+      if (l) received(l, b.slice(1));
+    };
+    const closed = (e) => {
+      if (relay.ws !== ws) return;
+      relay.ws = null, relay.open = false, relay.resumed = false;
+      if (e.code === 4001 || e.code === 4004 || relay.stopped) {                       // replaced, or the game closed
+        for (const l of relay.channels.values()) l.ended = true;
+        relay.channels.clear();
+        return;
+      }
+      hostRetry();                                                                     // the links wait (host away)
+    };
+    ws.onclose = closed;
+    // A refused upgrade: a browser fires error, then close; some (Node's) fire only error.
+    ws.onerror = () => { if (!relay.open) closed({ code: 1006 }); };
+  }
+  function hostRetry() {
+    clearTimeout(relay.timer);
+    relay.timer = setTimeout(hostConnect, relay.retry);
+    relay.retry = Math.min(relay.retry * 2, 30000);
+  }
+  function hostText(text) {
+    if (text === 'pong') return;
+    let m;
+    try { m = JSON.parse(text); } catch { return; }
+    if (m.t === 'resumed') {
+      const got = m.got ?? {};
+      for (const [ch, l] of [...relay.channels]) {
+        if (!(ch in got)) { l.ended = true; relay.channels.delete(ch); continue; }   // the relay let it go
+        if (!resend(l, got[ch])) { l.ended = true; relay.channels.delete(ch); relay.ws?.send(JSON.stringify({ t: 'kick', ch })); }
+      }
+      relay.resumed = true;
+      for (const l of relay.channels.values()) flushSoon(l);
+    } else if (m.t === 'open' && Number.isInteger(m.ch)) {
+      const old = relay.channels.get(m.ch);
+      if (old) old.ended = true;
+      const l = newLink({ kind: 'host', ch: m.ch, plain: m.plain === true, got: 0, sent: 0, ring: [], ringBase: 0, ringBytes: 0,
+        pending: [], pendingBytes: 0, timer: null, lastFrame: 0 });
+      relay.channels.set(m.ch, l);
+      relay.incoming.push(l);
+    } else if (m.t === 'close' && Number.isInteger(m.ch)) {
+      const l = relay.channels.get(m.ch);
+      if (l) { l.ended = true; relay.channels.delete(m.ch); }
+    }
+  }
+  // Sends again from the relay's count n: the bytes kept since then, and they count as sent.
+  function resend(l, n) {
+    if (n === l.sent) return true;
+    if (n < l.ringBase || n > l.sent) return false;
+    const all = concat(l.ring, l.ringBytes);
+    frames(l, all.subarray(n - l.ringBase));
+    return true;
+  }
+  function keep(l, bytes) {
+    l.ring.push(bytes);
+    l.ringBytes += bytes.length;
+    while (l.ring.length > 1 && l.ringBytes - l.ring[0].length >= REPLAY_BYTES) {
+      l.ringBytes -= l.ring[0].length;
+      l.ringBase += l.ring.shift().length;
+    }
+  }
+
+  // ---- sending: batches (relay.h) ----
+  function concat(parts, n) {
+    const out = new Uint8Array(n);
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  }
+  function frames(l, bytes) {                         // one or more frames of the link's own size, on the open socket
+    const ws = l.kind === 'host' ? relay.ws : l.ws, max = l.kind === 'host' ? HOST_FRAME : MANAGER_FRAME;
+    for (let at = 0; at < bytes.length; at += max) {
+      const part = bytes.subarray(at, at + max);
+      if (l.kind === 'host') {
+        const f = new Uint8Array(part.length + 1);
+        f[0] = l.ch;
+        f.set(part, 1);
+        ws.send(f);
+      } else ws.send(part);
+    }
+  }
+  function canSend(l) { return l.kind === 'host' ? relay.open && relay.resumed : l.open; }
+  function flush(l) {
+    clearTimeout(l.timer);
+    l.timer = null;
+    if (!l.pendingBytes || !canSend(l)) return;
+    const bytes = concat(l.pending, l.pendingBytes);
+    l.pending = [], l.pendingBytes = 0;
+    frames(l, bytes);
+    if (l.kind === 'host') { keep(l, bytes); l.sent += bytes.length; }
+    l.lastFrame = now();
+  }
+  function flushSoon(l) {
+    if (l.timer || !l.pendingBytes) return;
+    const wait = l.kind === 'host' ? (now() - l.lastFrame >= BATCH_MS ? QUIET_MS : BATCH_MS - (now() - l.lastFrame)) : JOIN_MS;
+    l.timer = setTimeout(() => flush(l), Math.max(0, wait));
+  }
+
+  // ---- the joiner ----
+  const joins = new Map();
+  let nextJoin = 1;
+  const joinCode = { unknown_game: RJ.GONE, version_mismatch: RJ.VERSION, wrong_password: RJ.PASSWORD,
+    too_many_attempts: RJ.ATTEMPTS, name_not_allowed: RJ.NAME, bad_request: RJ.NAME, plain_not_allowed: RJ.GONE };
+  async function join(j) {
+    const r = await call('POST', `/v1/games/${j.code}/join`, { body: { version: j.version, name: j.name, password: j.password || undefined } });
+    if (j.cancelled) return;
+    if (r.result === LH.FULL_TODAY) { j.state = RJ.FULL_TODAY; return; }
+    if (r.result !== LH.OK) {
+      j.state = r.result === LH.API_ERROR ? joinCode[r.code] ?? RJ.UNAVAILABLE : RJ.UNAVAILABLE;
+      if (r.code === 'version_mismatch') j.hostVersion = r.json?.hostVersion ?? '';
+      return;
+    }
+    let ws;
+    try { ws = new WebSocket(`${wsBase()}/v1/games/${j.code}/relay?role=manager&ticket=${encodeURIComponent(r.json.ticket)}`); }
+    catch { j.state = RJ.RELAY_DOWN; return; }
+    ws.binaryType = 'arraybuffer';
+    const l = newLink({ kind: 'join', ws, open: false, pending: [], pendingBytes: 0, timer: null, lastFrame: 0, hostAway: false });
+    ws.onopen = () => {
+      l.open = true;
+      if (j.cancelled) { ws.close(1000); return; }
+      j.link = l.id, j.state = RJ.OK;
+      l.pinger = setInterval?.(() => { if (l.open && now() - l.lastFrame >= PING_MS) { ws.send('ping'); l.lastFrame = now(); } }, PING_MS);
+    };
+    ws.onmessage = (e) => {
+      if (typeof e.data !== 'string') { received(l, new Uint8Array(e.data)); return; }
+      if (e.data === '{"t":"away"}') l.hostAway = true;
+      else if (e.data === '{"t":"back"}') l.hostAway = false;
+    };
+    ws.onclose = (e) => {
+      l.open = false, l.ended = true, l.closeCode = e.code;
+      clearInterval?.(l.pinger);
+      if (j.state < 0) j.state = RJ.RELAY_DOWN;        // refused before the upgrade: host away, full or a used ticket
+    };
+    ws.onerror = () => { if (!l.open) ws.onclose({ code: 1006 }); };
+  }
+  const setInterval = globalThis.setInterval?.bind(globalThis), clearInterval = globalThis.clearInterval?.bind(globalThis);
+
+  const self = {
+    // ---- the page ----
+    configure(c = {}) { Object.assign(cfg, c); },
+    // A friend's invite: the engine's next idle walks the original's screens to the game (win/invite.c).
+    invite(code) {
+      const c = String(code ?? '').toUpperCase();
+      if (!CODE_RE.test(c)) return false;
+      cfg.invite = c, cfg.pendingLink = `cm0102://join/${c}/`;
+      return true;
+    },
+    hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal }),
+    hostAway: () => [...links.values()].some((l) => l.kind === 'join' && !l.ended && l.hostAway),
+
+    // ---- the engine (Module.cmOnline) ----
+    enabled: () => cfg.enabled && Boolean(cfg.base) && (cfg.allowed ? Boolean(cfg.allowed()) : true),
+    version: () => cfg.version,
+    takeLink() { if (!self.enabled()) return ''; const l = cfg.pendingLink; cfg.pendingLink = ''; return l; },   // waits for the account
+
+    lobbyHost(json) {
+      let g;
+      try { g = JSON.parse(json); } catch { return; }
+      if (host.closed || host.state === STATE.CLOSED || !host.session) newSession();      // a new hosted game
+      host.game = g;
+      if (host.state === STATE.NONE || ((host.state === STATE.FULL_TODAY || host.state === STATE.UNAVAILABLE) && now() >= host.retryAt)) register();
+    },
+    lobbyClose() {
+      if (host.closed) return;
+      host.closed = true;
+      clearTimeout(host.timer);
+      if (host.state === STATE.OPEN && host.code) call('DELETE', `/v1/games/${host.code}`, { token: host.token });
+      host.state = host.state === STATE.NONE ? STATE.NONE : STATE.CLOSED;
+      host.code = host.token = '';
+    },
+    lobbyState: () => ({ state: host.state, code: host.code, token: host.token, refusal: host.refusal }),
+    lobbyGameFetch(code) { gameFetch(code, code ? 'game' : 'list'); },
+    lobbyGameTake(list) { const k = list ? 'list' : 'game', a = fetched[k]; fetched[k] = null; return a; },
+
+    relayHost(code, token) {
+      if (relay.code === code && relay.token === token && !relay.stopped) return;
+      self.relayHostStop(false);
+      Object.assign(relay, { code, token, stopped: false, retry: 1000 });
+      hostConnect();
+      relay.pinger = setInterval?.(() => { if (relay.open && now() - relay.lastFrame >= PING_MS) { relay.ws.send('ping'); relay.lastFrame = now(); } }, PING_MS);
+    },
+    relayHostStop(finish) {
+      if (relay.stopped) return;
+      relay.stopped = true;
+      clearTimeout(relay.timer);
+      clearInterval?.(relay.pinger);
+      if (finish) for (const l of relay.channels.values()) flush(l);
+      for (const l of relay.channels.values()) l.ended = true;
+      relay.channels.clear();
+      relay.incoming = [];
+      if (relay.ws) { try { relay.ws.close(1000); } catch { /* closed */ } }
+      relay.ws = null, relay.open = false, relay.code = relay.token = '';
+    },
+    relayTake() { const l = relay.incoming.shift(); return l && !l.ended ? { link: l.id, ch: l.ch } : null; },
+
+    joinStart(code, version, name, password) {
+      const j = { id: nextJoin++, code: String(code).toUpperCase(), version, name, password, state: -1, link: 0, hostVersion: '' };
+      joins.set(j.id, j);
+      join(j);
+      return j.id;
+    },
+    joinState(id) {
+      const j = joins.get(id);
+      if (!j) return { state: RJ.UNAVAILABLE };
+      if (j.state >= 0) joins.delete(id);
+      return { state: j.state, link: j.link, hostVersion: j.hostVersion };
+    },
+    joinCancel(id) { const j = joins.get(id); if (j) { j.cancelled = true; joins.delete(id); } },
+
+    linkRecv(id, n, peek) { const l = links.get(id); return l ? read(l, n, peek) : false; },
+    linkAvail(id) { const l = links.get(id); return !l ? -1 : l.rxBytes ? l.rxBytes : l.ended ? -1 : 0; },
+    linkSend(id, bytes) {
+      const l = links.get(id);
+      if (!l || l.ended) return -1;
+      l.pending.push(bytes);
+      l.pendingBytes += bytes.length;
+      flushSoon(l);
+      return bytes.length;
+    },
+    linkClose(id) {
+      const l = links.get(id);
+      if (!l) return;
+      links.delete(id);
+      flush(l);
+      if (l.kind === 'host') {
+        if (!l.ended && relay.ws && relay.open) relay.ws.send(JSON.stringify({ t: 'kick', ch: l.ch }));
+        if (relay.channels.get(l.ch) === l) relay.channels.delete(l.ch);
+      } else if (l.ws) { try { l.ws.close(1000); } catch { /* closed */ } }
+      l.ended = true;
+    },
+    linkPlain: (id) => (links.get(id)?.plain ? 1 : 0),
+    // The page ends: the entry closes, and every connection and timer stops.
+    stop() {
+      self.lobbyClose();
+      self.relayHostStop(false);
+      for (const l of links.values()) if (l.kind === 'join') { clearInterval?.(l.pinger); try { l.ws?.close(1000); } catch { /* closed */ } }
+      links.clear();
+    },
+    // Tests: the host's connection breaks with no normal close, as when a phone freezes the tab (the relay sees any
+    // code but 1000 as the host away).
+    _breakHost() { try { relay.ws?.close(4100, 'test'); } catch { /* closed */ } },
+  };
+  return self;
+}

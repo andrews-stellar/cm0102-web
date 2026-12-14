@@ -157,3 +157,17 @@ test('C123: the deletion\'s forget steps include the backups, so a cleanup left 
     assert.deepEqual(await keys(s.s3, 'backup/7/'), []);
   } finally { await s.close(); }
 });
+
+// Follow-up 3 of the deep review: the markers of saves removed on purpose (deleted/) expire after 40 days in the hourly
+// purge too, for an account whose page never lists them again.
+test('the hourly purge removes the markers of saves removed on purpose after 40 days, not before', async () => {
+  const s = await setUp();
+  try {
+    await s.s3.put('deleted/7/YS5zYXY.json', Buffer.from(JSON.stringify({ name: 'a.sav', at: Date.now() })), { type: 'application/json' });
+    const at = Date.now();
+    assert.equal((await s.cloud.purgeBackups({ now: at + 39 * DAY })).markers, 0);
+    assert.equal((await keys(s.s3, 'deleted/7/')).length, 1, 'at day 39 it is there');
+    assert.equal((await s.cloud.purgeBackups({ now: at + 41 * DAY })).markers, 1);
+    assert.deepEqual(await keys(s.s3, 'deleted/'), []);
+  } finally { await s.close(); }
+});

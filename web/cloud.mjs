@@ -1100,6 +1100,32 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     }
     return out;
   }
+  // The markers of saves the player deleted on purpose (DELETE /api/saves/<name>?deleted=1, Saved games' Delete of a save in
+  // the cloud; not "Remove from the cloud", which keeps it in that browser): { name, at } at deleted/<sub>/<name>.json. The list gives them to the page (deleted), and a browser of the account
+  // removes the older copies of that save made before at (account.js tidyCopies). A save gone without one (a store wipe,
+  // dropCloudFiles, an upload that was lost) leaves its copies alone. A marker goes when a save of that name goes up again,
+  // after DELETED_DAYS (as an ended membership's, billing.mjs), and with the account (eraseDeleted, Delete Account).
+  const DELETED_DAYS = 40;
+  const deletedKey = (sub, name) => `deleted/${sub}/${b64u(name)}.json`;
+  async function markDeleted(sub, name) {
+    await s3.put(deletedKey(sub, name), Buffer.from(JSON.stringify({ name, at: Date.now() })), { type: 'application/json' })
+      .catch((err) => log(`cloud: the deletion of a save not marked (${err.message}): the other browsers keep its older copies`));
+  }
+  const unmarkDeleted = (sub, name) => s3.delete(deletedKey(sub, name)).catch(() => {});
+  async function listDeleted(sub) {
+    const out = [];
+    for (const o of (await s3.list(`deleted/${sub}/`).catch(() => [])).slice(0, 200)) {
+      let m = null;
+      try { m = JSON.parse((await s3.getBuffer(o.key)).toString()); } catch { continue; }     // unreadable: not listed, kept
+      if (!validSaveName(m?.name) || !Number.isFinite(m?.at)) continue;
+      if (!(m.at > Date.now() - DELETED_DAYS * 86400e3)) { await s3.delete(o.key).catch(() => {}); continue; }
+      out.push({ name: m.name, at: m.at });
+    }
+    return out;
+  }
+  async function eraseDeleted(sub) {
+    for (const o of await s3.list(`deleted/${sub}/`)) await s3.delete(o.key);
+  }
   // A version of a save reached the cloud: the notes of that version, or of an older one, go.
   async function clearNotes(sub, name, saved) {
     for (const n of await notesOf(sub, `unsent/${sub}/${b64u(name)}.`)) if (!(n.saved > saved)) await s3.delete(n.key).catch(() => {});
@@ -1147,6 +1173,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     const sha = shaOf(req.headers['x-save-sha256']);
     const etag = await s3.putFile(key, file, { type: 'application/gzip', metadata: { 'raw-size': total, saved, ...(sha ? { sha256: sha } : {}), ...stampOf(req) } });
     await clearNotes(user.sub, name, saved).catch((err) => log(`cloud: the notes of ${name} not cleared: ${err.message}`));
+    await unmarkDeleted(user.sub, name);
     send(res, 200, { name, etag, size: file.size, rawSize: total, saved, sha });
   }
 
@@ -1209,6 +1236,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       await s3.delete(upload);
       const now = await s3.head(key);
       await clearNotes(user.sub, name, saved).catch((err) => log(`cloud: the notes of ${name} not cleared: ${err.message}`));
+      await unmarkDeleted(user.sub, name);
       send(res, 200, { name, etag: now.etag, size: now.size, rawSize: total, saved, sha: shaOf(h.metadata.sha256) });
       return;
     }
@@ -1506,7 +1534,15 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       purged += list.length;
       log(`cloud: backup of ${sub}: ${list.length} files purged (30 days)`);
     }
-    return { purged };
+    // The markers of saves removed on purpose, DELETED_DAYS after they were written (the list's time: one write each).
+    let markers = 0;
+    for (const o of await s3.list('deleted/')) {
+      if (!(now - Date.parse(o.modified) >= DELETED_DAYS * 86400000)) continue;     // not a date: kept
+      await s3.delete(o.key).catch(() => {});
+      markers++;
+    }
+    if (markers) log(`cloud: ${markers} markers of deleted saves purged (${DELETED_DAYS} days)`);
+    return { purged, markers };
   }
 
   async function deleteAccount(req, res, user) {
@@ -1573,6 +1609,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     }
     await dropCloudFiles(user.sub, { backup: false });        // the player's own request: erased at once, no backup
     await eraseBackups(user.sub);                             // and the backups of earlier deletions (a prize end, cloudend)
+    await eraseDeleted(user.sub);                             // and the markers of saves removed on purpose
     await s3.delete(grantKey(user.sub));
     await s3.delete(linkKey(user.sub));
     memberLinks.delete(user.sub);
@@ -1653,7 +1690,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       if (path === '/api/saves') {
         if (method !== 'GET') { send(res, 405, { error: 'GET only' }); return; }
         const saves = await listSaves(user);
-        send(res, 200, { saves, unsent: await listNotes(user, saves), maxSaves, maxPacked, maxRaw, store: await theStore() });
+        send(res, 200, { saves, unsent: await listNotes(user, saves), deleted: await listDeleted(user.sub), maxSaves, maxPacked, maxRaw, store: await theStore() });
         return;
       }
       let name;
@@ -1663,7 +1700,14 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       if (url.searchParams.has('direct')) return directSave(req, res, user, name, url.searchParams.get('direct'), method);
       if (method === 'GET') return getSave(res, user, name, url.searchParams.get('file') === '1');
       if (method === 'PUT') return putSave(req, res, user, name);
-      if (method === 'DELETE') { await s3.delete(saveKey(user.sub, name)); send(res, 204); return; }
+      // ?deleted=1: Saved games' Delete (the save goes everywhere), not "Remove from the cloud" (it stays in that browser):
+      // only then a marker (review C142).
+      if (method === 'DELETE') {
+        await s3.delete(saveKey(user.sub, name));
+        if (url.searchParams.get('deleted') === '1') await markDeleted(user.sub, name);
+        send(res, 204);
+        return;
+      }
       send(res, 405, { error: 'GET, PUT or DELETE' });
       return;
     }
@@ -1694,7 +1738,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     accounts: allAccounts,
     sweepMembers,                                  // review C52 (tests)
     deleteHonoursIfMatch,                          // tests
-    dropCloudFiles, backupsOf, restoreBackup, purgeBackups, eraseBackups,
+    dropCloudFiles, backupsOf, restoreBackup, purgeBackups, eraseBackups, eraseDeleted,
     statsOf,
     memberships,
     async handle(req, res, url) {

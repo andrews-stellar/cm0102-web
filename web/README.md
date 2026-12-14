@@ -153,6 +153,19 @@ file), a data set or one of its files (Data sets below), a picture, a text, an e
 save container of CM 01/02), and a name that is taken gets a number. The saves use the format of the desktop game, so a
 save should move between this page and the Bosman Edition both ways.
 
+**Download for the PC game (without the Bosman Edition)** (a save's ⋯ menu; `pcsave.js`; features.js
+`plain-pc-download`, Club Legends first). Since 0.6.2 a save keeps the temporary files of one type in one merged part
+(`fixtures_#.tmp.parts`, `src/recomp_rt/win/save_parts.c`), which CM 01/02 3.9.68 without the Bosman Edition leaves
+alone: its fixtures, results and Last Match are empty there ("No recent matches have been played"). This item
+downloads a copy, `<save> PC.sav`, with each merged part split back into the parts the original writes (one a file,
+as `RECOMP_SAVE_PARTS=keep`), in the merged part's place; every other part, the Bosman Edition's own among them
+(`bosman_season.dat`, ...), stays byte for byte, since the original never reads them. Made in the page at download
+time from the save's bytes (the parts that do not change go as slices of the stored file); the save here and Download
+stay as they are. A damaged merged part, or a copy of more than 999 parts (the original's limit), is refused with
+its reason. The reads behind it: docs/research/2026-12-14-plain-pc-download.md. Tests: `test/pcsave.test.js` (with
+`CM_SAVE_MERGED` and `CM_SAVE_KEEP`, two real saves of the same game, the per-year fixtures files byte for byte),
+review-check.mjs ("open: the copy has a fixtures part a year and no merged part").
+
 The game's own **Open folder** button (Load Game, and the Save folder row of the options box) cannot open a folder in a
 browser: the engine logs `recomp: open folder …: failed`, and the page opens Saved games on its Saves tab in its place
 (`loader.js` OPEN_FOLDER; `test/openfolder.test.js` keeps the line and the pattern in step;
@@ -350,7 +363,13 @@ copies of saves that are gone (deleted in the game, on another device, or before
 1.3 GB, of saves he had deleted; `removeOrphanCopies`, `saves.js`). A copy belongs to a save by its name (the engine's
 `<save>.1.sav` to `.3.sav`, the editor's `<save> (before edit).sav`); a copy of a save the cloud keeps stays, a copy with
 another name stays, and none goes while a save is in progress (`temp_save_file.sav`: the old save is then a copy and the
-new one not named yet).
+new one not named yet). A save the cloud had and lost (its files dropped, a store wipe or a new store, an error) keeps
+its copies: its name stays in the sync file's `lost` (`account.js` `tidyCopies`). Only the player's Delete of a save in
+the cloud (Saved games, `DELETE /api/saves/<name>?deleted=1`; not "Remove from the cloud", which keeps the save in that
+browser) leaves a marker on the server (`deleted/<account>/<name>.json`,
+its name and time; the saves list's `deleted`), and the account's other browsers then remove the copies of that save
+made before it. A marker goes when a save of that name goes up again, after 40 days (the list and the hourly purge,
+`cloud.mjs` `DELETED_DAYS`), and with Delete Account.
 
 Delete removes a save or an older copy (with Cloud Saves, a save in the cloud goes there too). Download all gives one
 zip of every save, older copy and data set, as the save folder holds them, or, when that is more than a zip holds (4 GB:
@@ -391,6 +410,12 @@ runs in the opener's process. So the page can take **the hop**: it goes to the s
 (`CM_PUBLIC_URL`), and WebKit gives the page that comes back a process of its own. The page hops once by itself when
 the engine's memory is refused at the start ("Starting again with fresh memory…"; not again within ten minutes in a
 tab), and Start again and Open in a new tab of the out-of-memory box go through it. Not in the app on the home screen.
+Refused after the hop too (or with no hop), the page **reloads the tab once by itself** before the box (`memreload.js`;
+the owner's iPhone, 14 December 2026: a plain reload then started the game). A note in the tab's storage says it did, and
+the load that comes back takes it off as it starts: refused there too, the box comes, so there is no loop. It waits while
+the move of the saves or a store of the user folder runs (30 s at most, then no reload). The engine's 896 MB is its
+module's own minimum and the heap's base (768 MB) plus 128 MB, so a smaller memory is no way out
+(`docs/web-port/ios-reload-memory.md`, section 10).
 
 ## Statistics and the admin panel
 
@@ -975,6 +1000,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `game-colours` | Settings, Options: Colours, and the game's attribute numbers | CI; by hand | `test/scout-check.mjs` ("colours: Settings shows the choice"); the game's red: `test/colours-check.mjs` ("the first start: the game paints red") |
 | `game-options` | Settings, Options: the game's options | CI | `test/settings-check.mjs` ("the game's options, in the game box's groups and words") |
 | `season-review` | Saved games: Season review on a save's row, a season's review | CI | `test/review-check.mjs` ("a save's row is Play, Season review, Download and ⋯", "the review: club, trophy, table") |
+| `plain-pc-download` | Saved games: a save's ⋯ menu, Download for the PC game (without the Bosman Edition) | CI | `test/review-check.mjs` ("open: a save's ⋯ has Download for the PC game, no badge", "open: the copy has a fixtures part a year and no merged part") |
 | `uncapped-attributes` | Settings, Patches row; the game: a player's profile shows values above 20 | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/uncap_run.py` ("on: values above 20, each in blue"; prematch.sav) |
 | `school-wonderkids` | Settings, Patches row; the game: Find, Player, "School" lists the wonderkids only | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/patch_options_run.py --cases school` (start.sav) |
 | `any-club-finances` | Settings, Patches row; the game: a club's View menu has Finances, Income and Expenditure | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/patch_options_run.py --cases finances` (prematch.sav) |
@@ -986,6 +1012,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `board-allows-any-fee` | Settings, Patches row; the game: a deal above what the board allows goes through | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/board_veto_run.py` ("on: the same check lets the deal go through"; start.sav) |
 | `squad-size-limit` | Settings, Patches row; the game: the Rules tab's row, and a squad of more than 50 at a human's club | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/squad_size_run.py` ("the squad screen lists 70 players"; a new game at 75, filled to 70 by its test switch) |
 | `pause-injury-levels` | Settings, Patches row (Off and On open to everyone, the two new levels locked); the game: the options box's Pause on injury row (Off, Game, Bigger, Every), the match pauses for a knock | CI; by hand | `test/settings-check.mjs` ("four levels and the Early access badge", "Off and On stay, as On, with the locked line under them"); `tests/smoke/smoke_run.py` ("pause-injury-knocks20", "pause-injury-every") |
+| `rules-this-game` | Settings, Options: the Rules row (where to change them, or the locked line); the game: the Rules tab's this-game column has a button for each of the six rules that can change, a confirm, and the next save carries the value in bosman_rules.dat | CI; by hand | `test/settings-check.mjs` ("rules of this game, a Club Legend", "no Club Legend", "signed out", "open"); `tests/smoke/rules_this_game_run.py` ("open: the tab offers the six rules of this game", "open: the save carries it in bosman_rules.dat", "locked: nothing is set, the save has no rules part") |
 | `backgrounds` | Settings, Options: Backgrounds; the game's background pictures | CI | `test/backgrounds-check.mjs` ("the chosen set shows its pictures", "and the pool of pics.cfg names them") |
 | `pinch-zoom` | A touch screen: a pinch zooms the game's picture | by hand | `test/sdl-check.mjs` ("a pinch out zooms the picture about the fingers") |
 | `year-story` | Help, Your 2026 in CM (20 December to 6 January): the year story, slide by slide, and its card (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the story: every slide in order on an iPhone 13", "the story's last slide: the card with Share…, Facebook, X, WhatsApp and Download") |
@@ -1399,6 +1426,12 @@ Options has two groups:
   through `options_screen_apply`, the box's own apply: settings.txt is written by `options_set` exactly as a click in
   the box writes it. The row says "Applies when the game next waits for you" until Settings opens again.
   `RECOMP_TEST_WEB_OPTION=name=value` holds one change at the start, for a native run.
+
+**Rules of the game in play** (features.js `rules-this-game`, Club Legends first; the owner's decision of 14 December
+2026): Options ends with a Rules row that says where six rule options can change for the game in play (the game's own
+Options box, Rules tab, rules.c `rule_game_changeable`). The page tells the engine at each `applyLocks`
+(`rt_web_rules_this_game`, web_options.c): locked, the tab shows the game's values fixed as before; open, each of the six
+has a button in its this-game column, with the original's confirm. Not offered in a network game, hosted or joined.
 
 **Patches** has the options this site added to the game (Attributes above 20, School: wonderkids only, Any club's
 finances, Your manager's attributes, Hidden attributes column, All jobs together (`all-jobs-together`), Chairmen's
@@ -2159,6 +2192,29 @@ Design, measurements and the checks: `docs/web-port/memory-reserve.md` (section 
 - `-DCM0102_COMPACT_LAYOUT=OFF` builds the engine of 0.8.1 again; `memcheck.js` `ENGINE_NEED_PAGES` must then be
   0x78000000 / 65536 (`test/memcheck.test.js` holds the three numbers together).
 
+## Online play (network games between browsers)
+
+Spec: `docs/specs/2026-12-14-browser-online-play-spec.md`; research: `docs/research/2026-12-14-browser-online-play.md`.
+The original's network game runs as on the PC: the host runs the game and sends its screens, a human manager draws
+them and sends clicks. In the browser the network under it is new:
+
+- **The engine** (`src/recomp_rt/host/net_web.c`): a network inside the tab. TCP between sockets of the engine itself
+  (the original's loopback test passes), relay links that the page holds, and no UDP that leaves the tab. The lobby
+  (`win/lobby.c`, its browser half) and the relay (`win/relay_web.c`) have no threads: they hand their work to the page.
+  The PC's code above them (`net_core.c`: the join check, the framing, the click rule; `net_lobby.c`; `invite.c`) is the
+  same. The version of the join check is the site's release (`files.json` `release`), so both pages run one engine.
+- **The page** (`online.js`, `Module.cmOnline`): the lobby's calls with the host pass (`/api/online/host-pass`), the
+  heartbeat, the relay's WebSockets and their batches, and a host's resume after its connection broke (a phone that
+  switched apps: the relay keeps the human managers up to 10 minutes). The engine only pulls from it; it never calls the
+  engine, which may be asleep.
+- **The lobby and relay**: `online.mjs`, its own Fly app (`deploy/README.md`, "Online play's relay"). The site names it
+  with `CM_ONLINE_URL` (`files.json` `online`); without it online play is off.
+- **Who**: until its page comes (slice 3), a Club Legend or an admin (`early.js` `legendState`), as the host pass says.
+  A friend's invite is `?join=<code>`: the game walks its own screens to the game (Network Play, Join Network Game, the
+  game's row), and the game list holds only that game.
+- **Checks**: `test/online.test.js` and `test/onlinepage.test.js` (in `npm test`); `tests/online/browser_two_pages.mjs`
+  plays two pages of a real engine build through a local relay (it needs the game files and an engine build).
+
 ## How it works
 
 - Memory (`src/recomp_rt/host/web.c`, `src/recomp_rt/rt_layout.h`): WebAssembly has one memory of at most 4 GB, so a
@@ -2307,6 +2363,15 @@ shows nothing and takes nothing (no `features.js` key; the story that reads it w
   an unchanged save writes back the same bytes; a data set with an edit and a new player loads through the loader's
   port (`src/cm3/database.c`) and passes `check_squad_lists`. The request signatures of `s3.mjs`
   were also checked against the examples of AWS's Signature Version 4 documentation and the AWS SDK's signer.
+  `test/online.test.js`: online play's lobby and relay (`online.mjs`, its own app, `web/deploy/README.md`, "Online
+  play's relay") and the host pass (`onlinepass.mjs`, `POST /api/online/host-pass`: Club Legends while the feature
+  online-play is early or has no day yet, then Squad Player and higher): a game registers only with a pass, two for an
+  account, heartbeat, expiry, a register again after a restart, join (version, password, the limit of wrong ones), the
+  relay's channels, tickets that work once, Kick, a host that stops hosting, CORS and the WebSocket Origin for the site
+  only, no address kept, no list even with open games, plain tickets for the desktop app (only for a game that allows
+  them, never past the password), host away and resume (a phone host that switched apps: the friends stay, nothing is
+  lost or doubled, and they go after 10 minutes), and the word lists the same as the PC lobby's
+  (`server/src/filter.ts`).
 - `NODE_PATH=$(npm root -g) node web/test/page-check.cjs`: the page at full size (placeholder files with the sizes of
   the manifest, 460 MB) and an Emscripten stand-in in place of the engine (`test/fake-emscripten.js`): the browser
   check, the engine a browser with and without JSPI gets, the load, a large game file the browser's cache refuses (at

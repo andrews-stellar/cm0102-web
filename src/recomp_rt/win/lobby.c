@@ -378,6 +378,7 @@ static int register_key(J *j, const char *k, void *ctx)
 
 /* ---- the lobby thread ---- */
 
+#ifndef __EMSCRIPTEN__
 static LhAnswer answer;            /* the lobby thread's only */
 
 static void say(const char *what, LhResult r)
@@ -625,3 +626,107 @@ void lobby_finish(int ms)
         hn_sleep(20);
     }
 }
+#else  /* __EMSCRIPTEN__ */
+
+/* The browser (docs/specs/2026-12-14-browser-online-play-spec.md, slice 2). The browser build has no threads, so the
+ * page does the lobby's calls (web/online.js, Module.cmOnline: fetch, its own heartbeat timer, the host pass) and this
+ * side only hands it the game's fields and reads what came back. No call waits. A friend's game list holds one row at
+ * most: the game of the invite code the page was opened with (review C130); the page never asks for the list. */
+#include <emscripten.h>
+
+EM_JS(int, js_lobby_enabled, (void), {
+    const o = Module['cmOnline'];
+    return o && o.enabled() ? 1 : 0;
+});
+EM_JS(void, js_lobby_host, (const char *json), {
+    const o = Module['cmOnline'];
+    if (o) o.lobbyHost(UTF8ToString(json));
+});
+EM_JS(void, js_lobby_close, (void), {
+    const o = Module['cmOnline'];
+    if (o) o.lobbyClose();
+});
+EM_JS(int, js_lobby_state, (char *code, char *token, char *refusal), {
+    const o = Module['cmOnline'];
+    if (!o) return 0;
+    const s = o.lobbyState();
+    stringToUTF8(s.code || '', code, 9);
+    stringToUTF8(s.token || '', token, 96);
+    stringToUTF8(s.refusal || '', refusal, 32);
+    return s.state | 0;
+});
+EM_JS(void, js_lobby_game_fetch, (const char *code), {
+    const o = Module['cmOnline'];
+    if (o) o.lobbyGameFetch(code ? UTF8ToString(code) : '');
+});
+/* The answer of the last fetch, once: its JSON body into buf, -1 while none waits. *result: an LhResult. */
+EM_JS(int, js_lobby_game_take, (int list, char *buf, int room, int *result), {
+    const o = Module['cmOnline'];
+    const a = o ? o.lobbyGameTake(!!list) : null;
+    if (!a) return -1;
+    HEAP32[result >> 2] = a.result | 0;
+    stringToUTF8(a.body || '', buf, room);
+    return lengthBytesUTF8(a.body || '');
+});
+
+static char web_json[JSON_MAX];
+
+void lobby_set_address(const char *b) { snprintf(base, sizeof base, "%s", b ? b : ""); }
+int lobby_usable(void) { return js_lobby_enabled(); }
+const char *lobby_address(void) { return base; }
+
+void lobby_host_set(const LobbyGame *g, const char *password)
+{
+    (void)heartbeat_json, (void)register_key;      /* the page builds the heartbeat from this JSON */
+    if (lobby_game_json(web_json, sizeof web_json, g, password, NULL, NULL) > 0) js_lobby_host(web_json);
+}
+
+void lobby_host_close(void) { js_lobby_close(); }
+
+LobbyHostState lobby_host_state(char *code_out)
+{
+    char code[9], token[96], refusal[32];
+    int s = js_lobby_state(code, token, refusal);
+    if (code_out) memcpy(code_out, code, sizeof code);
+    return s >= LOBBY_NONE && s <= LOBBY_CLOSED ? (LobbyHostState)s : LOBBY_NONE;
+}
+
+int lobby_host_relay(char code[9], char token[96])
+{
+    char refusal[32];
+    return js_lobby_state(code, token, refusal) == LOBBY_OPEN && code[0] && token[0];
+}
+
+void lobby_host_refusal(char *out, unsigned room)
+{
+    char code[9], token[96], refusal[32];
+    js_lobby_state(code, token, refusal);
+    snprintf(out, room, "%s", refusal);
+}
+
+/* The list: the invited game, or no row. */
+void lobby_list_fetch(void) { js_lobby_game_fetch(NULL); }
+
+int lobby_list_take(LobbyRow *rows, int max, int *result)
+{
+    int r = LH_UNAVAILABLE;
+    if (js_lobby_game_take(1, web_json, sizeof web_json, &r) < 0) return -1;
+    *result = r;
+    if (r != LH_OK || max < 1 || !web_json[0]) return 0;
+    if (!lobby_parse_game(web_json, &rows[0])) return *result = LH_UNAVAILABLE, 0;
+    return 1;
+}
+
+void lobby_game_fetch(const char *code) { js_lobby_game_fetch(code ? code : ""); }
+
+int lobby_game_take(LobbyRow *row, int *result)
+{
+    int r = LH_UNAVAILABLE;
+    if (js_lobby_game_take(0, web_json, sizeof web_json, &r) < 0) return 0;
+    if (r == LH_OK && !lobby_parse_game(web_json, row)) r = LH_UNAVAILABLE;
+    *result = r;
+    return 1;
+}
+
+void lobby_finish(int ms) { (void)ms; js_lobby_close(); }
+#endif
