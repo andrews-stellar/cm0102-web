@@ -153,6 +153,19 @@ file), a data set or one of its files (Data sets below), a picture, a text, an e
 save container of CM 01/02), and a name that is taken gets a number. The saves use the format of the desktop game, so a
 save should move between this page and the Bosman Edition both ways.
 
+**Download for the PC game (without the Bosman Edition)** (a save's ⋯ menu; `pcsave.js`; features.js
+`plain-pc-download`, Club Legends first). Since 0.6.2 a save keeps the temporary files of one type in one merged part
+(`fixtures_#.tmp.parts`, `src/recomp_rt/win/save_parts.c`), which CM 01/02 3.9.68 without the Bosman Edition leaves
+alone: its fixtures, results and Last Match are empty there ("No recent matches have been played"). This item
+downloads a copy, `<save> PC.sav`, with each merged part split back into the parts the original writes (one a file,
+as `RECOMP_SAVE_PARTS=keep`), in the merged part's place; every other part, the Bosman Edition's own among them
+(`bosman_season.dat`, ...), stays byte for byte, since the original never reads them. Made in the page at download
+time from the save's bytes (the parts that do not change go as slices of the stored file); the save here and Download
+stay as they are. A damaged merged part, or a copy of more than 999 parts (the original's limit), is refused with
+its reason. The reads behind it: docs/research/2026-12-14-plain-pc-download.md. Tests: `test/pcsave.test.js` (with
+`CM_SAVE_MERGED` and `CM_SAVE_KEEP`, two real saves of the same game, the per-year fixtures files byte for byte),
+review-check.mjs ("open: the copy has a fixtures part a year and no merged part").
+
 The game's own **Open folder** button (Load Game, and the Save folder row of the options box) cannot open a folder in a
 browser: the engine logs `recomp: open folder …: failed`, and the page opens Saved games on its Saves tab in its place
 (`loader.js` OPEN_FOLDER; `test/openfolder.test.js` keeps the line and the pattern in step;
@@ -975,6 +988,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `game-colours` | Settings, Options: Colours, and the game's attribute numbers | CI; by hand | `test/scout-check.mjs` ("colours: Settings shows the choice"); the game's red: `test/colours-check.mjs` ("the first start: the game paints red") |
 | `game-options` | Settings, Options: the game's options | CI | `test/settings-check.mjs` ("the game's options, in the game box's groups and words") |
 | `season-review` | Saved games: Season review on a save's row, a season's review | CI | `test/review-check.mjs` ("a save's row is Play, Season review, Download and ⋯", "the review: club, trophy, table") |
+| `plain-pc-download` | Saved games: a save's ⋯ menu, Download for the PC game (without the Bosman Edition) | CI | `test/review-check.mjs` ("open: a save's ⋯ has Download for the PC game, no badge", "open: the copy has a fixtures part a year and no merged part") |
 | `uncapped-attributes` | Settings, Patches row; the game: a player's profile shows values above 20 | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/uncap_run.py` ("on: values above 20, each in blue"; prematch.sav) |
 | `school-wonderkids` | Settings, Patches row; the game: Find, Player, "School" lists the wonderkids only | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/patch_options_run.py --cases school` (start.sav) |
 | `any-club-finances` | Settings, Patches row; the game: a club's View menu has Finances, Income and Expenditure | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/patch_options_run.py --cases finances` (prematch.sav) |

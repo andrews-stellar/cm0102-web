@@ -1566,4 +1566,12 @@ export default {
   "Watch your year": "Bekijk je jaar",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Dit apparaat kan een browserpagina niet zoveel geheugen geven: een tv-box of een oudere telefoon kan dat vaak niet, welke versie de browser ook heeft. Het spel werkt op een computer, een iPad of een recente telefoon.",
   "The game files are in this browser already, apart from a few small ones ({size}).": "De spelbestanden staan al in deze browser, op een paar kleine na ({size}).",
+  "Download for the PC game": "Downloaden voor het pc-spel",
+  "A copy of a save that the PC game without the Bosman Edition loads with its fixtures and results.": "Een kopie van een opgeslagen spel die het pc-spel zonder de Bosman Edition laadt met zijn wedstrijden en uitslagen.",
+  "the part {part} of the save is damaged": "het deel {part} van het opgeslagen spel is beschadigd",
+  "it has {n} parts in the PC game, more than the {max} it takes": "het heeft {n} delen in het pc-spel, meer dan de {max} die het aankan",
+  "it is too large for the PC game": "het is te groot voor het pc-spel",
+  "Download for the PC game (without the Bosman Edition)": "Downloaden voor het pc-spel (zonder de Bosman Edition)",
+  "Downloaded {name} for the PC game without the Bosman Edition (CM 01/02 3.9.68). Put it in the game's saves folder.": "{name} gedownload voor het pc-spel zonder de Bosman Edition (CM 01/02 3.9.68). Zet het in de map met opgeslagen spellen van het spel.",
+  "{name} could not be made for the PC game: {why}": "{name} kon niet worden gemaakt voor het pc-spel: {why}",
 };
