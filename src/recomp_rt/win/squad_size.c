@@ -731,6 +731,7 @@ static uint32_t own_contract_club(uint32_t staff)
 
 static uint32_t human_club(void);
 static int last_day = -1;           /* the game day of the human turn's last tidy and swap */
+static int c148_watch;              /* the test: the day's processing looks at the 50 (0x59b9c0) */
 static int page_two;                /* the human chose "Players 51-75" */
 static uint32_t second_page[SQUAD_EXTRA];   /* the players of the extra slots when the second page was made */
 
@@ -867,6 +868,7 @@ RT_WRAP(008b0a00, training_session_make)
 {
     pending_count = 0;
     o_008b0a00();
+    if (!rt_unwinding && page_two && log_on()) c148_watch = 1;     /* the test: the day after this screen */
 }
 
 /* apply_changes 0x8b0b40, thiscall: Ok (0x8b968c) and leaving the screen another way (0x8b97b5) store the session's
@@ -1042,11 +1044,19 @@ static int own_schedule(uint32_t staff)
  * the 50 again. FinanceTable::daily_update 0x59b9c0 runs early in each day's processing (game_main_day_loop); the
  * test says at its first call after the page test whether an extra slot holds a player who weighs more than one of
  * the 50 (the swap's own rule). */
-static int c148_watch;
 
 void o_0059b9c0(void);
 RT_WRAP(0059b9c0, finance_daily_update)
 {
+    /* The day's processing starts (the daily finance pass, once a day from the day loop): the first page in the 50,
+     * even when Continue was pressed with a paged screen on top (the reviewer's note on C148). Before the test's look. */
+    if (arranged_two && sides) {
+        Cpu saved = cpu;
+        if (log_on()) fprintf(stderr, "recomp: squad size: the day's processing starts: the first page back\n");
+        first_page_back();
+        if (rt_unwinding) return;
+        cpu = saved;
+    }
     if (c148_watch && log_on()) {
         c148_watch = 0;
         Cpu saved = cpu;

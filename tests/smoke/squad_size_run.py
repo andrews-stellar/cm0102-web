@@ -36,6 +36,10 @@ TRAINING = ["1000 click 45 165", "wait popup", "1000 click 148 156",   # manager
             "5000 click 307 527", "7500 dump {d}/training.bmp",          # Training
             "8000 click 445 135", "10500 dump {d}/training2.bmp",        # the page button, between View and Coaches
             "11000 quit"]
+CONTINUE = ["1000 click 45 165", "wait popup", "1000 click 148 156",   # manager's menu, Squad
+            "5000 click 307 527",                                        # Training, on the second page
+            "8000 click 45 120",                                         # Continue Game with Training on top
+            "20000 quit"]
 SQUAD = ["1000 click 45 165", "wait popup", "1000 click 148 156",   # manager's menu, Squad
          "5000 click 717 135", "6500 click 715 493",                   # Filter, Include Reserves (first team only before)
          "8500 dump {d}/squad.bmp", "9000 quit"]
@@ -205,6 +209,11 @@ def main(argv):
                 for f in os.listdir(out):
                     if f.endswith(".bmp"):
                         shutil.copyfile(os.path.join(out, f), os.path.join(keep, f))
+            log, _, _ = load_and_play(program, game, work, save75, "continue", CONTINUE)
+            day = re.search(r"the day's processing starts with the 50 holding the selected and best (\d)", log)
+            checks.append(("Continue with Training on its second page: the day's processing finds the selected and best "
+                           "in the 50 (the reviewer's note on C148)", bool(day) and day.group(1) == "1",
+                           day.group(0) if day else "no line"))
             refused = "the extra squad slots of the save"
             log = damaged_load(program, game, work, save75, "two-clubs", other_club_too)
             checks.append(("a part with one player under two clubs (a loan between two clubs with extra slots) loads "
