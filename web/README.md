@@ -999,6 +999,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `history-appearances` | Settings, Patches row; the game: Player History's career list shows appearances as one number, or league only | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/patch_options_run.py --cases history` (start.sav after a holiday) |
 | `board-allows-any-fee` | Settings, Patches row; the game: a deal above what the board allows goes through | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/board_veto_run.py` ("on: the same check lets the deal go through"; start.sav) |
 | `pause-injury-levels` | Settings, Patches row (Off and On open to everyone, the two new levels locked); the game: the options box's Pause on injury row (Off, Game, Bigger, Every), the match pauses for a knock | CI; by hand | `test/settings-check.mjs` ("four levels and the Early access badge", "Off and On stay, as On, with the locked line under them"); `tests/smoke/smoke_run.py` ("pause-injury-knocks20", "pause-injury-every") |
+| `rules-this-game` | Settings, Options: the Rules row (where to change them, or the locked line); the game: the Rules tab's this-game column has a button for each of the six rules that can change, a confirm, and the next save carries the value in bosman_rules.dat | CI; by hand | `test/settings-check.mjs` ("rules of this game, a Club Legend", "no Club Legend", "signed out", "open"); `tests/smoke/rules_this_game_run.py` ("open: the tab offers the six rules of this game", "open: the save carries it in bosman_rules.dat", "locked: nothing is set, the save has no rules part") |
 | `backgrounds` | Settings, Options: Backgrounds; the game's background pictures | CI | `test/backgrounds-check.mjs` ("the chosen set shows its pictures", "and the pool of pics.cfg names them") |
 | `pinch-zoom` | A touch screen: a pinch zooms the game's picture | by hand | `test/sdl-check.mjs` ("a pinch out zooms the picture about the fingers") |
 | `year-story` | Help, Your 2026 in CM (20 December to 6 January): the year story, slide by slide, and its card (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the story: every slide in order on an iPhone 13", "the story's last slide: the card with Share…, Facebook, X, WhatsApp and Download") |
@@ -1412,6 +1413,12 @@ Options has two groups:
   through `options_screen_apply`, the box's own apply: settings.txt is written by `options_set` exactly as a click in
   the box writes it. The row says "Applies when the game next waits for you" until Settings opens again.
   `RECOMP_TEST_WEB_OPTION=name=value` holds one change at the start, for a native run.
+
+**Rules of the game in play** (features.js `rules-this-game`, Club Legends first; the owner's decision of 14 December
+2026): Options ends with a Rules row that says where six rule options can change for the game in play (the game's own
+Options box, Rules tab, rules.c `rule_game_changeable`). The page tells the engine at each `applyLocks`
+(`rt_web_rules_this_game`, web_options.c): locked, the tab shows the game's values fixed as before; open, each of the six
+has a button in its this-game column, with the original's confirm. Not offered in a network game, hosted or joined.
 
 **Patches** has the options this site added to the game (Attributes above 20, School: wonderkids only, Any club's
 finances, Your manager's attributes, Hidden attributes column, All jobs together (`all-jobs-together`), Chairmen's

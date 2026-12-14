@@ -1575,4 +1575,7 @@ export default {
   "Download for the PC game (without the Bosman Edition)": "Ladda ner för PC-spelet (utan Bosman Edition)",
   "Downloaded {name} for the PC game without the Bosman Edition (CM 01/02 3.9.68). Put it in the game's saves folder.": "{name} har laddats ner för PC-spelet utan Bosman Edition (CM 01/02 3.9.68). Lägg det i spelets mapp för sparade spel.",
   "{name} could not be made for the PC game: {why}": "{name} kunde inte göras för PC-spelet: {why}",
+  "Rules of the game in play": "Regler för det pågående spelet",
+  "Six rules can change for the game you play, in the game's Options box, Rules tab.": "Sex regler kan ändras för spelet du spelar, i spelets Options-ruta, fliken Rules.",
+  "Rules": "Regler",
 };

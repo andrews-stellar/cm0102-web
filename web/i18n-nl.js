@@ -1575,4 +1575,7 @@ export default {
   "Download for the PC game (without the Bosman Edition)": "Downloaden voor het pc-spel (zonder de Bosman Edition)",
   "Downloaded {name} for the PC game without the Bosman Edition (CM 01/02 3.9.68). Put it in the game's saves folder.": "{name} gedownload voor het pc-spel zonder de Bosman Edition (CM 01/02 3.9.68). Zet het in de map met opgeslagen spellen van het spel.",
   "{name} could not be made for the PC game: {why}": "{name} kon niet worden gemaakt voor het pc-spel: {why}",
+  "Rules of the game in play": "Regels van het lopende spel",
+  "Six rules can change for the game you play, in the game's Options box, Rules tab.": "Zes regels kunnen veranderen voor het spel dat je speelt, in het Options-venster van het spel, tabblad Rules.",
+  "Rules": "Regels",
 };
