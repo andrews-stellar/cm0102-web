@@ -44,7 +44,7 @@ None of them can reach a real socket. So the browser gets a **virtual network**:
 | `connect` (0x8ae74e join, 0x8af4e6 loopback test) | 127.x: an in-memory pair, so the loopback test passes. A lobby row (0.66.x, as on PC, `net_lobby.c`): ask the lobby for a ticket and open the relay WebSocket (JS). The wait yields with `emscripten_sleep` so the page stays alive. |
 | `accept` (0x8ae869, polled) | The host: each relay channel `{"t":"open","ch":n}` becomes a pending virtual connection, after the join check, as `relay.c` does with `hn_pair` today. |
 | `send`, `recv` (0x8ae9fd, polled) | Bytes into and out of a JS queue per channel; the JS side batches them into WebSocket frames (50 ms, as `relay.c`). |
-| `sendto` (0x8aed1a, 0x8aed5a), `recvfrom` (0x8aedcd, polled) | Never leave the tab. A sent ACK/BYE tells the runtime that the game hosts (as `net_lobby.c` does); a REQ is answered with the lobby's rows in the 119-byte ACK layout, as on PC. No LAN rows. |
+| `sendto` (0x8aed1a, 0x8aed5a), `recvfrom` (0x8aedcd, polled) | Never leave the tab. A sent ACK/BYE tells the runtime that the game hosts (as `net_lobby.c` does); a REQ is answered with one row only: the game of the invite code the page was opened with (`GET /v1/games/<code>`, `lobby.c` line 11), in the 119-byte ACK layout. With no code, no rows. Never the list (`GET /v1/games`, which the relay answers with no games): browser games are private (C130). |
 
 What changes in the web build:
 
@@ -128,8 +128,7 @@ reminds the host to save.
 ## 6. Risks
 
 - **Phones**: a joiner's engine only draws screens, so it uses less memory than single-player (no database), but the
-  tab still reserves the engine's 896 MB (`memcheck.js`). Hosting on a phone is a risk: iOS freezes or closes a hidden
-  tab (`web/README.md` line 1316), which drops the game. First version: host on a computer; phones join.
+  tab still reserves the engine's 896 MB (`memcheck.js`). Hosting from a phone is in, as an experiment (section 10).
 - **Hidden host tab**: Chrome's timer throttling is already solved by `workerTimer` (`web/ui.js` line 131). WebSocket
   messages still arrive in a hidden tab. Safari and iOS may still suspend it: the page tells the host to keep the tab
   open, and the runtime's reconnect covers short gaps.
@@ -140,7 +139,7 @@ reminds the host to save.
   data and no addresses in logs (spec 0.7.0, Q26); a channel that is not read for 4 MiB ends (`relay.c`). The relay
   only carries bytes between members' games, so it is no open proxy.
 
-## 7. Cross-play with the PC Bosman Edition
+## 7. Cross-play with the PC Bosman Edition (not in v1: ask Max after v1)
 
 Only "a browser joins a PC host" is cheap: the browser points at Max's lobby, and the relay protocol is the same. It
 needs Max to (1) add CORS headers for `https://cm0102.app` to the lobby's HTTP answers (the server has none today: no
@@ -149,57 +148,123 @@ free Cloudflare allowance, and (3) a version rule: the browser engine's version 
 fork's own patches may break. A browser host in Max's lobby would skip our membership gate, so it stays out. About a
 day of work on our side after slice 2, once Max says yes. Not in the first version.
 
-## 9. A friend on the standard PC game (3.9.68, no Bosman Edition)
+## 9. A friend on the standard PC game (3.9.68, no Bosman Edition): the desktop app
 
-Asked by the orchestrator for Matt (14 December 2026). Verdict: **the browser hosts and the standard game joins:
-possible, with no install on the friend's PC, but untested and with rough edges. The standard game hosts and the
-browser joins: possible only with a helper program on the friend's PC; not recommended.**
+The owner's decision (14 December 2026): such a friend uses a small desktop app of ours from the start. It replaces the
+no-install route of the first version of this section (a raw TCP port on the relay, paired by the friend's IPv4
+address), and with it the review findings C128 (strangers behind a shared IPv4, the game password skipped) and C129
+(IPv6 browsers), because the relay no longer opens a raw port and nothing is paired by address.
 
-Same protocol: yes. Bosman Edition is the 3.9.68 program translated function by function (`README.md` line 30), and
-the runtime changes no packet layout (spec 0.7.0, Decisions; reading note sections 12 and 15). The framing
+Why it can work. Bosman Edition is the 3.9.68 program translated function by function (`README.md` line 30), and the
+runtime changes no packet layout (spec 0.7.0, Decisions; reading note sections 12 and 15). The framing
 (`Network::send_packet` 0x77ac30), the screen packets (serialiser 0x562370, applier 0x564080) and the click packet
-(`Display::send_widget_click` 0x568560) are the same code in both.
+(`Display::send_widget_click` 0x568560) are the same code in both. The standard game finds games by the UDP broadcast
+`CM3 LIST SERVER REQ` on port 6667 and joins by TCP to the address of the row it picked, or to an IPv4 address typed
+in the Join field (`host_or_join_game` 0x77ab15, `parse_ipv4_address` 0x8ae0d0, `connect_to_host` 0x8ae640). It
+cannot open a WebSocket.
 
-What stands in the way today:
+What the app does (join only in its first version):
 
-1. Our join check. A Bosman host waits 5 s for `BOSMAN HELLO 1` and closes a connection that sends none
-   (`check_pending`, `net_core.c` lines 786 to 826, "not a join block"; `NC_HELLO_MS`, `net_core.h` line 81). A
-   Bosman joiner refuses a host that does not answer the block (`hello`, `net_core.c` lines 864 to 888,
-   `NC_REFUSED_NOT_BOSMAN`). A plain game neither sends nor answers it. Fix: a connection marked "plain" by the relay
-   skips the check. With no check there is no version or password test, and no control packets (kick notice, ping),
-   which already happens for a connection without a check (`c->control = hello`, line 856).
-2. The standard game speaks only raw TCP to an IPv4 address on port 6667 (join by typed address: `host_or_join_game`
-   0x77ab15, `parse_ipv4_address` 0x8ae0d0, `connect_to_host` 0x8ae640). It cannot open a WebSocket.
+1. It opens from an invite link (`cm0102link://join/<code>`; not `cm0102://`, which the PC Bosman Edition registers,
+   `invite.c` line 14) or a pasted code. It reads the game (`GET /v1/games/<code>`), asks for the game password when
+   the game has one, and gets a join ticket (`POST /v1/games/<code>/join` with `"client": "plain"`). The relay checks
+   the password and limits wrong ones (as for any joiner); the ticket works once, within 60 s.
+2. It answers the standard game's `CM3 LIST SERVER REQ` with one `CM3 LIST SERVER ACK` (119 bytes: tag, a host name,
+   the game name; reading note section 2), so the game shows one row: the invited game. It sends nothing for any other
+   game.
+3. It listens for TCP on port 6667 on the computer's own non-loopback address (never 127.0.0.1: the game's loopback
+   test binds 127.0.0.1:6667, 0x8af290 at 0x8af3e5). When the game connects, it opens the relay WebSocket as a human
+   manager with the ticket and passes the bytes both ways. The game sees an ordinary LAN game. Traffic between a
+   program and its own computer's address does not pass the firewall, so a firewall question, if Windows asks it, can
+   be answered either way.
+4. If the game's list stays empty (the standard game's address file `~net.out` is broken on modern Windows, reading
+   note section 5, the forum's most common problem), the app shows the address to type in Join Network Game, which
+   works without the list.
+5. It shows what happens: waiting for the game, joined, the host is away (section 10), the host left.
 
-Browser hosts, standard game joins (no install): the relay app also listens for raw TCP on port 6667 on a dedicated
-public IPv4 (Fly sells one for about $2 a month; check the price). The friend first opens the invite link in a
-browser on the same PC; the relay notes that PC's IPv4 address for the game. The friend then types the relay's address
-in Join Network Game, and the relay joins a plain connection from that address to that game. Limits: the browser and
-the game must leave by the same IPv4 address (not when the browser uses IPv6, a VPN or a privacy relay); the address is
-the only lock on the game, held in memory while the game is open. The friend still needs the standard game's network
-start to work: the loopback test (0x8af290, needs nothing but Winsock) and the address scan (0x8aee20), which on
-Windows 2000 and later runs `ipconfig` and, in full screen, switches to an 800x600 window or ends the program
-(0x8aeeb7..0x8aef7f). A joiner does not use the adapter list to connect, so a bad `~net.out` may not matter, and no VPN,
-router setting or firewall question is needed for an outgoing connection. All of this is untested.
+The host lets such a connection in without the `BOSMAN HELLO` join check (`check_pending`, `net_core.c` lines 788 to
+826): the relay marks its channel `"plain": true` in the `open` message, and only a ticket that the lobby gave for a
+plain join, for a game whose host turned on plain joins, makes such a channel. The password was checked by the lobby
+before the ticket. So nothing is let in by address.
 
-Rough edges for that friend: the click fixes live in a Bosman joiner's runtime (one press acts on one host screen,
-reading note section 11; the press that ends a text entry through the relay, section 15, `user32.c`). The standard game
-lacks them, so through the relay's delay of about 130 ms a Next after typing a name may need a second click, and a
-held click may act on two screens. Sounds are opened from the joiner's own install by name (0x5680f0): a sound or
-picture that only Bosman Edition has is unknown on 3.9.68. The original's own "Contacting Server" faults stay on the
-friend's side (reading note, section 7).
+Rough edges that stay (untested with real 3.9.68 until a real player tries it):
 
-Standard game hosts, browser joins: the host listens only on its LAN adapter addresses from `~net.out`, never
-127.0.0.1 (`open_listen_sockets` 0x8ae370, reading note section 3), behind the friend's router. A helper on the
-friend's PC would hold the relay connection and open a TCP connection to the game for each joiner. The friend still
-needs the forum's address-file steps for hosting (reading note, section 2a), a Windows program from us that SmartScreen
-warns about, and the host would have no cm0102.app account, which goes against "the host needs a membership".
+- The click fixes live in a Bosman joiner's runtime (reading note sections 11 and 15). The standard game lacks them, so
+  through the relay's delay a Next after typing a name may need a second click.
+- Sounds are opened from the joiner's own install by name (0x5680f0): one that only Bosman Edition has is unknown on
+  3.9.68.
+- The standard game's own network start must work: the loopback test (0x8af290) and the address scan (0x8aee20),
+  which in full screen switches to an 800x600 window or ends the program (0x8aeeb7..0x8aef7f). The app's help says to
+  play in a window. The forum's other steps (VPN, router, a typed address file) are not needed for a joiner.
 
-Size, if the owner wants the first route: about 3 to 4 days after slices 1 and 2 (raw TCP on the relay, pairing by
-address, the plain-connection rule in the host, a test with the real 3.9.68 game under wine), plus the dedicated
-address.
+Tech choice: **Tauri 2** (a Rust core and the system's own web view: WebView2 on Windows 10 and 11, WebKit on Mac and
+Linux).
+
+- Our style comes free: the window is HTML and CSS, so it uses the site's colours, fonts and words.
+- Small: an installer of about 5 to 10 MB. Electron would be about 100 MB, because it carries a whole browser.
+- What the app needs is built in or an official plugin: a per-user Windows installer (NSIS, `currentUser`: no admin
+  rights) with a clean uninstaller that also removes the link scheme; the link scheme (deep-link plugin); one copy at a
+  time, so a second link goes to the open app (single-instance plugin); signed updates (updater plugin).
+- The bridge is a few hundred lines of Rust (tokio, a WebSocket client), one binary for each system.
+- Go with a web view was the other candidate: smaller, but installers, links and updates would be ours to build.
+
+Build and release: a GitHub Actions workflow builds Windows, Linux (AppImage) and Mac (a universal `.dmg`) with the
+official `tauri-action`, and puts them on a GitHub Release of this repository (public), with the updater's
+`latest.json`. The app checks it at start and asks before it updates. The update key (free) is a CI secret. The site's
+invite page links to the latest release for the friend's system.
+
+Signing and its costs (read on the vendors' pages before buying):
+
+- Windows: an unsigned app gets SmartScreen's "Windows protected your PC" box; the friend clicks More info, then Run
+  anyway. Microsoft's Artifact Signing (formerly Trusted Signing) costs $9.99 a month and gives a signature that
+  SmartScreen trusts; it was opened to individual developers in 2024, but its regions and checks must be read again.
+  A classic OV certificate costs about $200 to $400 a year, its key on a hardware token or a cloud key store, and
+  SmartScreen still warns until the app has a reputation.
+- Mac: without Apple's notarisation, macOS 15 blocks the app; the friend must allow it in System Settings, Privacy &
+  Security, Open Anyway. Notarisation needs the Apple Developer Program, $99 a year. The standard game runs on a Mac
+  only under Wine or CrossOver, so Mac comes last.
+- Linux: an AppImage needs no signing.
+
+Hosting from the standard game through the app (a later step, not the app's first version): the app would sign in to
+cm0102.app (the host needs a membership), get a host pass, learn that the game hosts from its ACK broadcast, register
+the game and hold the relay's host connection, opening one TCP connection to the game for each human manager. Its
+human managers must then skip the join check too.
+
+## 10. Hosting from a phone (experimental)
+
+The owner's decision (14 December 2026): in, as an experiment, its own feature key. Matt plays only on his phone.
+
+- **Screen awake**: the page holds a Screen Wake Lock while it hosts (`navigator.wakeLock.request('screen')`). Chrome
+  on Android has it (since Chrome 84); Safari on iPhone has it since iOS 16.4 in a Safari tab, but for years it did not
+  work in a page added to the Home Screen (WebKit bug 254545); test both. The browser drops the lock when the page is
+  hidden; the page asks again when it is in view. Where there is no lock, the page says: "Set Auto-Lock to Never while
+  you host" (iPhone: Settings, Display & Brightness).
+- **The note**: while hosting, the page shows "Keep this page open; switching apps pauses the game for your friends".
+- **What happens when the host switches apps**: iOS pauses the page and its game, and soon closes its WebSocket. Today
+  the relay then closes every human manager (4000, `relay.ts`, `relay.c` reconnect, reading note section 15), and the
+  host's game sees each one leave. So the relay (slice 1) gets a **host away** time: when a host that asked for it
+  (`resume=1`) loses its connection, the relay keeps the human managers connected for up to 10 minutes, tells them
+  `{"t":"away"}` (a text frame: PC joiners ignore text frames, `relay.c` line 493), holds their bytes, and keeps the
+  game open past its 90 s heartbeat limit. When the host comes back with its token and the byte counts it has, the
+  relay sends what the host missed and says how much of the host's bytes it has, the host's page sends the rest, and
+  the managers get `{"t":"back"}`. Past 10 minutes, the managers get 4000 as before.
+- **Do joiners survive minutes of silence?** Yes, by the code: the joiner's client loop (`run_network_client`
+  0x7fdc00) waits for the host's answer to a click with no limit (reading note section 15), the runtime's PING only
+  repeats when no PONG comes (`NC_PING_LOST_MS`, `net_core.h` line 127) and never closes, and the joiner's own
+  keepalive (0x7fe212) is a send, which succeeds into the relay. A friend sees the last screen; a click waits. The
+  browser joiner's page shows "The host has paused the game" on `away`; the desktop app shows it too.
+- **Memory on the phone**: hosting adds the original's `Network` object, 0xc3e54 bytes (`push 0xc3e54` at 0x7ff562:
+  16 receive buffers of 50,000 bytes, reading note section 1), the 50,000-byte send buffer (0x55eef0) and the 3,072-byte
+  display buffer: about 0.9 MB in the engine. The page's resume buffer is at most 256 KB for each human manager (4 MB
+  for 16; one friend: 256 KB). The rest is the same as single-player on that phone: the engine's 896 MB memory and the
+  game files. So hosting costs about 1 to 5 MB more than playing alone, and a phone that plays single-player can host.
+- **What can still go wrong**: iOS may close a hidden tab to free memory (`web/README.md` line 1316): the game is then
+  back at the host's last save, and the friends see "The host left the game" after 10 minutes. The page saves the game
+  when the host leaves the page while hosting, if the engine is at a point where the game can save (to be checked in
+  slice 3), and otherwise reminds the host to save often.
 
 ## 8. Slices
 
-See the spec draft. In short: server (M), engine's virtual network (L), page (M), release tests on the preview (M).
-About 3 to 4 weeks of agent work, then 14 days of Club Legends.
+See the spec. In short: relay with host away (M), engine's virtual network (L), page (M), phone hosting (S), preview
+tests (M), then the desktop app for Windows (M), Linux (S), Mac (S), and hosting through the app later. About 5 to 6
+weeks of agent work in all; the app can be built beside slices 2 to 4.
