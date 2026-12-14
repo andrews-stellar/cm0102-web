@@ -88,6 +88,15 @@ def club_twice(part):
     return struct.pack("<III", 1, 12 + len(body), 2) + body
 
 
+def other_club_too(part):
+    """The same size, a player under two clubs, as a loan between two clubs with extra slots writes him (review
+    C139): the club's first 10 players, then another club (id 47) with the club's first player and 7 more."""
+    club, n = struct.unpack_from("<II", part, 12)
+    ids = part[20:20 + 4 * n]
+    body = struct.pack("<II", club, 10) + ids[:40] + struct.pack("<II", 47, 8) + ids[:4] + ids[40:68]
+    return struct.pack("<III", 1, 12 + len(body), 2) + body
+
+
 def staff_twice(part):
     """The same size, the club's first player in its second player's place too."""
     return part[:24] + part[20:24] + part[28:]
@@ -131,6 +140,9 @@ def main(argv):
              bool(re.search(r"loan of staff \d+ to club \d+: in the borrower's squad 1, club link to the borrower 1, "
                             r"after a tidy in his extra slot 1", r75.stderr)),
              (re.findall(r"squad size test: loan of staff .*", r75.stderr) or ["no line"])[0]),
+            ("75: a player loaned in from a club where he has a number gets a number at the club (review C140)",
+             bool(re.search(r"loan in of staff \d+: in an extra slot 1, number at the club [1-9]\d*$", r75.stderr, re.M)),
+             (re.findall(r"squad size test: loan in of .*", r75.stderr) or ["no line"])[0]),
             ("50: the save has no such part",
              bool(save50) and "bosman_squads.dat" not in smoke_run.save_parts(save50), ""),
         ]
@@ -144,7 +156,8 @@ def main(argv):
                  bool(ended) and ended.groups() == ("1", "1"), ended.group(0) if ended else "no line"),
                 ("the load puts 20 players back into the extra slots", bool(loaded) and loaded.group(1) == "20",
                  loaded.group(0) if loaded else "no line"),
-                ("the squad screen lists 70 players", (str(WANT), "20") in listed, ", ".join("/".join(x) for x in listed)),
+                ("the squad screen lists every player, those of the extra slots too (70, and one on loan in)",
+                 any(int(n) >= WANT and int(x) >= 20 for n, x in listed), ", ".join("/".join(x) for x in listed)),
             ]
             if keep:
                 os.makedirs(keep, exist_ok=True)
@@ -152,6 +165,10 @@ def main(argv):
                     if f.endswith(".bmp"):
                         shutil.copyfile(os.path.join(out, f), os.path.join(keep, f))
             refused = "the extra squad slots of the save"
+            log = damaged_load(program, game, work, save75, "two-clubs", other_club_too)
+            checks.append(("a part with one player under two clubs (a loan between two clubs with extra slots) loads "
+                           "(review C139)", refused not in log and "squad size: club" in log and "loads 10 players" in log,
+                           (re.findall(r"squad size: club \d+ loads.*|.*extra squad slots.*", log) or ["no line"])[0]))
             for what, change in (("a club named twice", club_twice), ("a player named twice", staff_twice)):
                 log = damaged_load(program, game, work, save75, what.replace(" ", "-"), change)
                 checks.append((f"a part with {what} is refused at the load (review C134)",

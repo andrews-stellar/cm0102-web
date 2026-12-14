@@ -742,6 +742,62 @@ static void loan_test(uint32_t club)
             rd32(g_mem, p + STAFF_CLUB) == to, rt_squad_find(club, p) ? 1u : 0u);
 }
 
+/* A player of another club with a squad number comes on loan to the club, whose 50 slots are full (review C140): he
+ * takes an extra slot (sign_loan_contract 0x4d01e0 adds him at 0x4d041f), and give_numbers must give him a number on
+ * his loan contract (staff row +4), which set_squad_number 0x85a850 writes for a club that is not his main contract's
+ * (0x85a8ea..0x85a930). Once in each run. */
+static void loan_in_test(uint32_t club)
+{
+    static int done;
+    Side *s = find(club);
+    uint32_t manager = rd32(g_mem, CONTRACTS), rows = rd32(g_mem, STAFF_ROWS);
+    uint32_t table = manager ? rd32(g_mem, manager) : 0;
+    if (done || !s || !table || !rows) return;
+    done = 1;
+    uint32_t clubs = rd32(g_mem, CLUB_TABLE), count = rd32(g_mem, CLUB_COUNT), p = 0;
+    for (uint32_t c = 0; c < count && !p; c++) {
+        uint32_t from = clubs + c * CLUB_SIZE;
+        if (from == club || is_national(from) || is_human_club(from) ||
+            rd32(g_mem, from + CLUB_NATION) != rd32(g_mem, club + CLUB_NATION)) continue;
+        for (uint32_t i = 0; i < SQUAD_SLOTS && !p; i++) {
+            uint32_t q = rd32(g_mem, from + CLUB_SQUAD + 4u * i);
+            if (!q || !rd32(g_mem, q + STAFF_PLAYER) || rd32(g_mem, q + STAFF_CLUB) != from) continue;
+            int32_t main_c = (int32_t)rd32(g_mem, rows + rd32(g_mem, q) * 79u);
+            int32_t loan_c = (int32_t)rd32(g_mem, rows + rd32(g_mem, q) * 79u + 4u);
+            if (main_c >= 0 && loan_c < 0 && g_mem[table + (uint32_t)main_c * 0x50u + 0x3au] &&
+                own_contract_club(q) == from) p = q;
+        }
+    }
+    if (!p) return;
+    uint32_t contract = rt_alloc(0x50);
+    uint32_t make[6] = {p, club, GAME_DATE, 0, 1, 1};
+    thiscall(contract, LOAN_CONTRACT, 6, make);
+    if (rt_unwinding) return;
+    memcpy(g_mem + contract + 0x2du, g_mem + GAME_DATE, 5);
+    wr16(g_mem, contract + 0x2fu, (uint16_t)(rd16(g_mem, GAME_DATE + 2u) + 1u));
+    uint32_t sign[1] = {contract};
+    thiscall(manager, SIGN_LOAN, 1, sign);
+    if (rt_unwinding) return;
+    /* The loan cleared the virtual players of the club's 50 (VIRTUAL_STAFF::remove_virtual_players 0x90d860 at
+     * 0x4d03e5), so he may have taken one of the 50: then he changes places with the player of extra slot 1, as the
+     * swap does with a fringe player (his parent's number stays on his main contract). */
+    for (uint32_t i = 0; i < SQUAD_SLOTS; i++) {
+        uint32_t at = club + CLUB_SQUAD + 4u * i;
+        if (rd32(g_mem, at) != p) continue;
+        wr32(g_mem, at, rd32(g_mem, s->slots + 4u));
+        wr32(g_mem, s->slots + 4u, p);
+    }
+    give_numbers(s);
+    if (rt_unwinding) return;
+    int32_t loan_c = (int32_t)rd32(g_mem, rows + rd32(g_mem, p) * 79u + 4u);
+    int n = loan_c >= 0 ? abs((int8_t)g_mem[table + (uint32_t)loan_c * 0x50u + 0x3au]) : 0;
+    uint32_t in_main = 0;
+    for (uint32_t i = 0; i < SQUAD_SLOTS; i++) in_main |= rd32(g_mem, club + CLUB_SQUAD + 4u * i) == p;
+    fprintf(stderr, "recomp: squad size test: loan in of staff %u: in an extra slot %u, number at the club %d (in the 50 "
+            "%u, club link %u, %d players)\n", rd32(g_mem, p), rt_squad_find(club, p) ? 1u : 0u, n, in_main,
+            rd32(g_mem, p + STAFF_CLUB) == club, squad_count(club));
+}
+
 /* RECOMP_TEST_SQUAD_SIZE=n: the human's club signs free players (no club, not a human manager) through
  * player_regen_sign_for_club 0x7a6f10, which takes a slot through the patches of squad_size.py, until it holds n or
  * the club's limit stops it. Once, at the first human turn of the game. */
@@ -803,8 +859,6 @@ static void test_fill(void)
     }
     fprintf(stderr, "recomp: squad size test: %d of the %d players in extra slots have a squad number (%d to %d, %d "
             "taken twice)\n", numbered, extra, numbered ? low : 0, high, twice);
-    loan_test(club);
-    if (rt_unwinding) return;
     /* The path of a transfer: database_add_staff_to_club 0x53bd10 (club, staff, job 11, date, link, as player) and
      * database_remove_staff_from_club 0x53c190 (club, staff, date, unlink, as player) with one more free player. */
     for (uint32_t s = 0; s + MANAGER_ROWS < staff_count; s++) {
@@ -823,6 +877,9 @@ static void test_fill(void)
                 rt_squad_find(club, staff) ? 1u : 0u, rd32(g_mem, staff + STAFF_CLUB) ? 1u : 0u);
         break;
     }
+    loan_test(club);
+    if (rt_unwinding) return;
+    loan_in_test(club);
 }
 
 void squad_size_turn(void)
