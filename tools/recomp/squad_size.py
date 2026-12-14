@@ -174,6 +174,9 @@ WALKS = [
     (0x84AE7D, "jne 0x84ae52", "edi", None, "ebp", None),
     # TRANSFER_MANAGER::move_player_to_club 0x8c9720: the club link of a player in the new club's squad
     (0x8C9ED3, "jne 0x8c9ec8", "eax", None, "ecx", None),
+    # game_main_day_loop 0x5cccd0: the day's count of the squad's players with a contract to settle, a byte per club
+    # ([0xae2d14] + esi + 5, set before the loop at 0x5cd776 and counted at 0x5cd82e), not per slot
+    (0x5CD976, "jne 0x5cd77b", "ecx", "esp + 0x28", "eax", "esp + 0x14"),
 ]
 for row in WALKS:
     walk(*row)

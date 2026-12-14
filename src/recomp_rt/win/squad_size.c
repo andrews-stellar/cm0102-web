@@ -427,22 +427,28 @@ RT_WRAP(007aace0, retire_from_playing_staff)
 }
 
 /* build_filtered_sorted_squad_list 0x4841d0, cdecl (club, reserves, sort, name style, 3 flags, filter, list, ...): the
- * list of a squad screen. With RECOMP_TEST_SQUAD_SIZE, the count of its list (LLIST: u16 count at +0, 0x68d0d0) for a
+ * list of a squad screen. With RECOMP_TEST_SQUAD_SIZE, the count of its list (its nodes from +2, next at +6) for a
  * club with extra slots, so a check sees that the screen lists the players above 50. Only the log changes. */
 void o_004841d0(void);
 RT_WRAP(004841d0, squad_list)
 {
-    uint32_t club = rt_arg(0), list = rt_arg(8);
+    uint32_t club = rt_arg(0), list = rt_arg(8), esp_in = cpu.esp;
     o_004841d0();
     if (rt_unwinding || !log_on() || !sides || !club || !list || !find(club)) return;
-    fprintf(stderr, "recomp: squad size: squad list of club %u: %u players (%d in extra slots)\n", rd32(g_mem, club),
-            rd16(g_mem, list), squad_size_extra_count(club));
+    uint32_t n = 0;                                  /* LLIST: the first node at +2, a node's next at +6 (0x68d080) */
+    for (uint32_t node = rd32(g_mem, list + 2); node && rt_readable(node) && n < 1000; node = rd32(g_mem, node + 6)) n++;
+    fprintf(stderr, "recomp: squad size: squad list of club %u: %u players (%d in extra slots), reserves %u, filter %#x, "
+            "top %d\n", rd32(g_mem, club), n, squad_size_extra_count(club), rd32(g_mem, esp_in + 8),
+            rd32(g_mem, esp_in + 32), (int32_t)rd32(g_mem, esp_in + 48));
 }
 
 /* ---- The human turn (testrun.c) ---- */
 
 #define REGEN_SIGN 0x007a6f10u      /* player_regen_sign_for_club, stdcall (staff, club), ret 8: a slot, a contract */
 #define STAFF_PLAYER 0x61u          /* the player record of a staff, 0 for a non-player */
+#define ADD_STAFF 0x0053bd10u       /* database_add_staff_to_club, cdecl */
+#define REMOVE_STAFF 0x0053c190u    /* database_remove_staff_from_club, cdecl */
+#define GAME_DATE 0xae2c90u         /* the game's date (s16 day, u16 year) */
 
 static uint32_t human_club(void)
 {
@@ -490,6 +496,24 @@ static void test_fill(void)
     fprintf(stderr, "recomp: squad size test: club %u, limit %d, %d players before, %d signed, %d now (%d in extra "
             "slots)\n", rd32(g_mem, club), squad_size_limit(club), before, signed_, squad_count(club),
             squad_size_extra_count(club));
+    /* The path of a transfer: database_add_staff_to_club 0x53bd10 (club, staff, job 11, date, link, as player) and
+     * database_remove_staff_from_club 0x53c190 (club, staff, date, unlink, as player) with one more free player. */
+    for (uint32_t s = 0; s + MANAGER_ROWS < staff_count; s++) {
+        uint32_t staff = staff_table + s * STAFF_SIZE;
+        if (rd32(g_mem, staff + STAFF_CLUB) || !rd32(g_mem, staff + STAFF_PLAYER)) continue;
+        uint32_t add[6] = {club, staff, 11, GAME_DATE, 1, 1}, del[5] = {club, staff, GAME_DATE, 1, 1};
+        Cpu saved = cpu;
+        uint32_t added = rt_callback(ADD_STAFF, 6, add);
+        if (rt_unwinding) return;
+        uint32_t slot = rt_squad_find(club, staff), linked = rd32(g_mem, staff + STAFF_CLUB) == club;
+        uint32_t removed = added ? rt_callback(REMOVE_STAFF, 5, del) : 0;
+        if (rt_unwinding) return;
+        cpu = saved;
+        fprintf(stderr, "recomp: squad size test: add %u (extra slot %u, club link %u), remove %u (extra slot after "
+                "%u, club link after %u)\n", added & 0xffu, slot ? slot - SQUAD_SLOTS : 99u, linked, removed & 0xffu,
+                rt_squad_find(club, staff) ? 1u : 0u, rd32(g_mem, staff + STAFF_CLUB) ? 1u : 0u);
+        break;
+    }
 }
 
 void squad_size_turn(void)

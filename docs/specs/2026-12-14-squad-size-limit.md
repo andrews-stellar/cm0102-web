@@ -84,6 +84,7 @@ Two kinds:
      (0x66189c).
    - The club screens 0x453d60 (0x454271) and 0x4542f0 (0x454873), and the club records 0x444930 (0x4473c0),
      0x452a90 (0x452c8e) and 0x452da0 (0x452f86).
+   - The day loop `game_main_day_loop` 0x5cccd0: its count of each club's players with a contract to settle (0x5cd976).
    - Morale and the manager: 0x5ce0b0 (0x5ce17a), 0x694c80 (0x69517d), 0x69b350 (0x69b3ee), 0x69b790 (0x69ba32),
      `appoint_manager_to_club` 0x69ebc0 (0x69f746), 0x6a9e60 (0x6aa2ad).
    - Media 0x736c00 (0x737c82), 0x741020 (0x74156c), 0x758200 (0x758657); `PlayerStats::end_season_for_key_nation`
@@ -104,8 +105,7 @@ them does. None of them can write past a table, because none of them reaches the
   computer's pick (`MATCH_MAN::pick_team` 0x6dbc50, also the assistant's pick for a human) chooses from those 50 only.
   A human picks the team on the tactics screen. Whether a player from an extra slot can be picked there and then plays
   is **not yet tested**.
-- Injuries (`Injury::init_squad_fitness` 0x62a920, `add_injury` 0x62d250, 0x62e010), the day loop's squad counts
-  (0x5cccd0 at 0x5cd764), relationships and unrest (0x5d6d10, 0x5d7190), the foreign player counts of
+- Injuries (`Injury::init_squad_fitness` 0x62a920, `add_injury` 0x62d250, 0x62e010), relationships and unrest (0x5d6d10, 0x5d7190), the foreign player counts of
   `TRANSFER_RULES::can_sign_player` 0x8e8560 and `can_make_offer` 0x8e8800, `RulingBody::process_match` 0x7e7ff0,
   `CONTRACT_MANAGER::update_after_match` 0x4ca6d0, the tactics screen's opponent line-up 0x8abe30, and media and
   records (0x758010, 0x6b79a0, 0x868c50..0x86a800).
@@ -117,9 +117,15 @@ them does. None of them can write past a table, because none of them reaches the
 
 - `tests/smoke/squad_size_run.py`: a new game at 75 fills the human's club to 70 (test switch
   `RECOMP_TEST_SQUAD_SIZE`, through 0x7a6f10). At 50 the same signings stop at 50. The save of 75 holds
-  `bosman_squads.dat`, and its load lists 70 players on the squad screen (picture `squad.bmp`). Then 14 days on holiday
-  with 70 players, saved again with the part.
-- `tests/smoke/smoke_run.py --same-save`: `squad-limit-off` equals `normal`. `squad-limit-75` differs only by
-  `bosman_rules.dat` in a new game, and is equal from a saved game.
+  `bosman_squads.dat`, and its load puts the 20 players back. The squad screen (Filter: Include Reserves; the default
+  filter shows the first team only, as in the original) lists all 70 (picture `squad.bmp`). Then 14 days on holiday
+  with 70 players, saved again with the part. The same switch then adds one more player through
+  `database_add_staff_to_club` 0x53bd10 (he takes extra slot 20) and takes him out through
+  `database_remove_staff_from_club` 0x53c190 (the slot is empty again); at 50 the add finds no slot. The switch signs players with no club, and the original takes two of them
+  out of the 50 slots at the next load, at 50 as at 75 (48 left of 50). The switch then signs two more.
+- `tests/smoke/smoke_run.py --same-save` (a new game, and `--save start.sav`), with `--ref-build` the build of main:
+  `squad-limit-off` and `locks` equal `normal`, and `normal` equals main's build. `squad-limit-75` differs only by
+  `bosman_rules.dat` in a new game (no squad passes 50 in those 14 days), and is equal from a saved game (it keeps its
+  own rule). The match check (`--match`) needs `prematch.sav`, which was not at hand: not run.
 - Page: `web/test/settings-check.mjs` finds the Patches row "Squad size limit". The early-access states are the
   generic ones of that check.

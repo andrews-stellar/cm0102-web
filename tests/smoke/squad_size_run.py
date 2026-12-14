@@ -10,7 +10,8 @@ Usage:
    player_regen_sign_for_club 0x7a6f10 until it holds 70, and the game is saved at once. At 75 the club holds 70 (20 in
    extra slots) and the save has the part bosman_squads.dat; at 50 the signings stop at 50 and the save has no part.
 2. The save of 75 is loaded: the 20 players go back into their extra slots, and the squad screen (manager's menu,
-   Squad) lists 70 players (the log of the squad list, RECOMP_TEST_SQUAD_SIZE). Its picture is squad.bmp.
+   Squad, Filter: Include Reserves) lists every player of the club, those of the extra slots too (the log of the squad
+   list, RECOMP_TEST_SQUAD_SIZE). Its picture is squad.bmp.
 3. The save of 75 is loaded and the game goes on holiday for 14 days and is saved: the days run with 70 players (the
    wages, the contracts, the training), and the save still holds them.
 The runs take about five minutes in all.
@@ -28,7 +29,8 @@ import smoke_run  # noqa: E402
 
 WANT = 70
 SQUAD = ["1000 click 45 165", "wait popup", "1000 click 148 156",   # manager's menu, Squad
-         "5000 dump {d}/squad.bmp", "6000 quit"]
+         "5000 click 717 135", "6500 click 715 493",                   # Filter, Include Reserves (first team only before)
+         "8500 dump {d}/squad.bmp", "9000 quit"]
 
 
 def new_game(program, game, work, limit):
@@ -51,6 +53,7 @@ def load_and_play(program, game, work, save, name, steps, days=None):
     with open(path, "w") as f:
         f.write("\n".join(steps) + "\n")
     out = os.path.join(folder, "out")
+    os.environ["RECOMP_TEST_SQUAD_SIZE"] = str(WANT)     # the log lines of the extra slots (the club holds 70 already)
     fixtures.play(program, game, folder, "squads.sav", path, out, "classic", [], days)
     log_path = os.path.join(out, "stderr.txt")
     log = open(log_path, errors="replace").read() if os.path.exists(log_path) else ""
@@ -81,6 +84,13 @@ def main(argv):
             ("50: the signings stop at 50, no extra slot", t50 == (50, 50, 0), str(t50)),
             ("75: the save holds the part bosman_squads.dat",
              bool(save75) and "bosman_squads.dat" in smoke_run.save_parts(save75), ""),
+            ("75: database_add_staff_to_club puts one more player into an extra slot, and "
+             "database_remove_staff_from_club takes him out again",
+             "add 1 (extra slot 20, club link 1), remove 1 (extra slot after 0, club link after 0)" in r75.stderr,
+             (re.findall(r"squad size test: add .*", r75.stderr) or ["no line"])[0]),
+            ("50: the signings stop at 50, so the add finds no slot",
+             "add 0 (extra slot 99, club link 0), remove 0" in r50.stderr,
+             (re.findall(r"squad size test: add .*", r50.stderr) or ["no line"])[0]),
             ("50: the save has no such part",
              bool(save50) and "bosman_squads.dat" not in smoke_run.save_parts(save50), ""),
         ]

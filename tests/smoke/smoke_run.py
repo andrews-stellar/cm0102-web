@@ -248,7 +248,8 @@ def with_set_keep(env):
 # The options this site added to the game (web/settings.js, the Patches tab): each is in early access first, and the
 # page locks it in the engine for a player it is not open to yet (web_options.c, RECOMP_TEST_OPTION_LOCK).
 PATCH_OPTIONS = ("uncapped_attributes,school_wonderkids,any_club_finances,manager_attributes,hidden_attributes,"
-                 "all_jobs_together,chairman_attributes,board_allows_any_fee,history_appearances,pause_minor_injury")
+                 "all_jobs_together,chairman_attributes,board_allows_any_fee,history_appearances,pause_minor_injury,"
+                 "squad_size_limit")
 SAME_SAVE_RUNS = [
     ("normal", {"faster_days": "off"}),
     ("again", {"faster_days": "off"}),
