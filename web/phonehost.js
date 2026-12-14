@@ -39,14 +39,14 @@ export function createPhoneHost({ online, kind, wakeLock = globalThis.navigator?
   const hosting = () => Boolean(kind) && online.hostInfo().state === 2;
 
   async function keepAwake() {
-    if (!hosting() || doc?.hidden || state.lock || state.asking) return;
+    if (state.stopped || !hosting() || doc?.hidden || state.lock || state.asking) return;
     if (typeof wakeLock?.request !== 'function') { setNoLock(true); return; }
     state.asking = true;
     const session = state.session;
     try {
       const lock = await wakeLock.request('screen');
       // Granted late (review C156): the game ended, another hosting began, or the page went out of view meanwhile.
-      if (session !== state.session || !hosting() || doc?.hidden) {
+      if (session !== state.session || state.stopped || !hosting() || doc?.hidden) {
         try { lock.release?.(); } catch { /* released */ }
         return;
       }
@@ -118,6 +118,6 @@ export function createPhoneHost({ online, kind, wakeLock = globalThis.navigator?
       return out;
     },
     state,
-    stop() { letGo(); doc?.removeEventListener?.('visibilitychange', onVisibility); },
+    stop() { state.stopped = true; state.session++; letGo(); doc?.removeEventListener?.('visibilitychange', onVisibility); },
   };
 }
