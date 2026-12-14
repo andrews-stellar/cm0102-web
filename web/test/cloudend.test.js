@@ -140,3 +140,20 @@ test('an account whose only cloud file is its year ledger (yearbook.js): the led
     assert.ok(!s.mails.some((m) => m.to === '3@example.com'));
   } finally { await s.close(); }
 });
+
+test('a prize under the rules of its draw (terms original): its cloud saves are left alone until the day its email named', async () => {
+  const s = await setUp();
+  try {
+    await s.s3.put('prizes/4.json', Buffer.from(JSON.stringify({ sub: '4', month: '2026-11', until: '2026-12-31T00:06:00.000Z', reminded: '2026-12-26T01:00:00.000Z',
+      deleteAfter: null, terms: 'original', keepUntil: '2027-12-31T00:06:00.000Z' })), { type: 'application/json' });
+    for (const t of ['2026-12-29T00:00:00Z', '2026-12-29T01:00:00Z', '2027-06-01T00:00:00Z', '2027-06-01T01:00:00Z']) { s.at(t); await s.end.tick(); }
+    assert.ok(!s.mails.some((m) => m.to === '4@example.com'), 'no goodbye before keepUntil');
+    s.at('2027-07-01T00:00:00Z');
+    await s.end.tick();
+    assert.ok(!s.dropped.includes('4'), 'nothing deleted');
+    s.at('2027-12-31T01:00:00Z'); await s.end.tick();
+    s.at('2027-12-31T02:00:00Z'); await s.end.tick();
+    assert.ok(s.mails.some((m) => m.to === '4@example.com'), 'after it, the rule for every account: told first');
+    assert.ok(!s.dropped.includes('4'), 'and still nothing deleted the same day');
+  } finally { await s.close(); }
+});
