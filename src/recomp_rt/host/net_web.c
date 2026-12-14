@@ -12,6 +12,11 @@
  * - UDP never leaves the tab: a datagram the game sends is dropped (net_core.c's sent hook has seen it), and a read
  *   gets nothing of the system's; the game list's rows come from the lobby (net_lobby.c, the extra hook).
  *
+ * Off unless the page turns online play on (Module.cmOnline.enabled(): a lobby named by the server, and a player it is
+ * for): then bind, listen and connect fail with WSAENETDOWN, so the game's network check (the loopback test 0x8af290)
+ * fails and Network Play shows the original's "Unable To Open Network" (start_network_session 0x7ff500, 0x7ff59b..0x7ff5c9),
+ * as the browser did before it had this network (review C144).
+ *
  * The engine only pulls from the page (EM_JS calls that copy bytes): the page never calls into the engine, which may be
  * asleep in emscripten_sleep (JSPI or Asyncify). A wait (hn_wait, hn_sleep) sleeps in steps of a few ms, so the page's
  * WebSocket messages and timers run between them.
@@ -51,6 +56,10 @@ EM_JS(int, js_link_send, (int link, const void *buf, int n), {
 EM_JS(void, js_link_close, (int link), {
     const o = Module['cmOnline'];
     if (o) o.linkClose(link);
+});
+EM_JS(int, js_net_on, (void), {
+    const o = Module['cmOnline'];
+    return o && o.enabled() ? 1 : 0;
 });
 EM_JS(void, js_version, (char *out, int room), {
     const o = Module['cmOnline'];
@@ -153,6 +162,7 @@ int hn_bind(hn_sock s, uint32_t addr, uint16_t port)
 {
     Vs *v = get(s);
     if (!v) return fail(HN_NOTSOCK);
+    if (!js_net_on()) return fail(HN_NETDOWN);         /* online play is off for this page (C144) */
     if (addr && addr != LOOPBACK && addr != ADAPTER) return fail(10049);    /* WSAEADDRNOTAVAIL */
     if (v->stream && port && port_taken(addr, port, 1)) return fail(10048); /* WSAEADDRINUSE */
     v->addr = addr;
@@ -165,6 +175,7 @@ int hn_listen(hn_sock s, int backlog)
     (void)backlog;
     Vs *v = get(s);
     if (!v) return fail(HN_NOTSOCK);
+    if (!js_net_on()) return fail(HN_NETDOWN);
     if (!v->stream || !v->port) return fail(HN_INVAL);
     v->listening = 1;
     return 0;
@@ -190,6 +201,7 @@ int hn_connect(hn_sock s, uint32_t addr, uint16_t port, int timeout_ms)
     (void)timeout_ms;
     Vs *v = get(s);
     if (!v) return fail(HN_NOTSOCK);
+    if (!js_net_on()) return fail(HN_NETDOWN);
     if (!v->stream || v->connected) return fail(10056);                     /* WSAEISCONN */
     int l = -1;
     for (int i = 0; i < VS_MAX && l < 0; i++)
