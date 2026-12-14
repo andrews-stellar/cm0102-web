@@ -485,8 +485,11 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
     limits = { packed: maxPacked, raw: maxRaw };
     // Another store than the last sync's (its bucket changed): what went up before is not there, and it goes up again
     // rather than count as removed from the cloud ("Only here").
+    // The names the old store held stay known as lost (an unknown or reset store never counts as a deletion on purpose),
+    // so their older copies here stay.
     if (store && state.store !== store) {
       if (state.store) log('page: cloud saves: the cloud store is another one: the saves here go up to it again');
+      for (const [n, e] of Object.entries(state.saves)) if (heldInCloud(e)) (state.lost ??= {})[n] = Date.now();
       state.saves = {};                         // each save as on a first sign-in: the same in both places, or up
       state.store = store;
     }
@@ -517,7 +520,8 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
     // deletion never removes the browser's files). A name is cleared when the save is here again, when the player removes it in
     // Saved games, or when no copy of it is left (forgetLost); at most the names of the cloud's saves (30) at any time.
     for (const n of plan.forget) { if (heldInCloud(state.saves[n])) (state.lost ??= {})[n] = Date.now(); delete state.saves[n]; }
-    if (state.lost) for (const n of Object.keys(state.lost)) if (local.has(n)) delete state.lost[n];
+    const here = new Set([...local.keys()].map((n) => n.toLowerCase()));
+    if (state.lost) for (const n of Object.keys(state.lost)) if (here.has(n.toLowerCase())) delete state.lost[n];
     let i = 0;
     const failed = [], kept = [], keptHere = keptInCloud();
     for (const job of plan.jobs) {
@@ -650,7 +654,7 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
       const f = listSaves(FS).saves.find((s) => s.name === name);
       state.saves[name] = f ? { etag: null, size: f.size, mtime: +f.mtime, removed: true } : undefined;
       if (!f) delete state.saves[name];
-      if (state.lost) delete state.lost[name];                    // the player's own removal: its older copies may go
+      if (state.lost) for (const n of Object.keys(state.lost)) if (n.toLowerCase() === name.toLowerCase()) delete state.lost[n];   // the player's own removal: its older copies may go
       full = false;
       count = count === null ? null : Math.max(0, count - 1);
       keep();

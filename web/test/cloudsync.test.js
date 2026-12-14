@@ -244,3 +244,39 @@ test('the cloud cannot be read (an error, or a refusal): the saves here are not 
     assert.deepEqual([...FS.readFile('/user/Career.sav')], [...a]);
   }
 });
+
+// Follow-up 1 of the deep review (14 December 2026): a sync that finds another cloud store (a new bucket, or the store reset)
+// started over with no records, so the names the old store held were in neither the records nor state.lost, and the next start
+// removed their older copies. An unknown or reset store never counts as "deleted on purpose": the names stay known as lost.
+test('another cloud store (a store id never seen, or the store reset): the older copies of the saves the old store held stay', async () => {
+  const { removeOrphanCopies } = await import('../saves.js');
+  const { syncedNames } = await import('../account.js');
+  const v = fakeSaveBytes(75);
+  for (const before of ['s0', undefined]) {
+    // the new store ('s1') has only a save of another device, which comes down (and the sync file is written)
+    standIn([{ name: 'New.sav', etag: '"E1"', rawSize: v.length, saved: 4000, sha: S1 }], { bytes: v, saved: 4000 });
+    const FS = memFS();
+    FS.writeFile('/user/backups/Old.1.sav', v); FS.writeFile('/user/backups/Never.1.sav', v);
+    FS.writeFile('/user/.cloud-sync.json', JSON.stringify({ account: 'a@example.com', ...(before ? { store: before } : {}), saves: { 'Old.sav': { etag: '"E1"', size: v.length, mtime: 7000 } } }));
+    const sync = createCloudSync({ FS, sync: () => {}, log: () => {}, toast: () => {}, account: 'a@example.com' });
+    await sync.run({ replace: false });
+    const synced = syncedNames(FS);
+    assert.ok(synced.has('old.sav'), `store ${before}: the old store's save is still known: ${[...synced]}`);
+    const gone = removeOrphanCopies(FS, { inCloud: (name) => sync.keeps(name) || synced.has(name.toLowerCase()) });
+    assert.equal(gone.n, 1, 'only the copy of a save no store ever had goes');
+    assert.ok(FS.files.has('/user/backups/Old.1.sav'));
+  }
+});
+
+// Follow-up 2: the lost name of a save that is here again goes, whatever the case of its file's name (the engine finds files
+// without case; the rest of the code compares names in lower case).
+test('the lost name goes when the save is here again under another case', async () => {
+  const v = fakeSaveBytes(76);
+  standIn([], { bytes: v, saved: 1 });
+  const FS = memFS();
+  FS.writeFile('/user/LOST.sav', v); FS.utime('/user/LOST.sav', 7000, 7000);
+  FS.writeFile('/user/.cloud-sync.json', JSON.stringify({ account: 'a@example.com', store: 's1', saves: {}, lost: { 'Lost.sav': 5 } }));
+  const sync = createCloudSync({ FS, sync: () => {}, log: () => {}, toast: () => {}, account: 'a@example.com' });
+  await sync.run({ replace: false }).catch(() => {});
+  assert.equal(JSON.parse(FS.readFile('/user/.cloud-sync.json', { encoding: 'utf8' })).lost?.['Lost.sav'], undefined);
+});
