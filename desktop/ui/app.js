@@ -32,6 +32,8 @@ const ENDED = {
 };
 
 let game = null;
+let playing = false;   // the bridge runs (from Join until Leave the game)
+let waitingLink = null; // a link that came during play, until Leave and open or Stay
 
 function show(view) {
   for (const v of ['v-code', 'v-game', 'v-play']) $(v).hidden = v !== view;
@@ -75,6 +77,8 @@ async function join() {
   $('join-go').disabled = true;
   try {
     await invoke('join', { password: game.password ? $('pw').value : null });
+    playing = true;
+    $('switch').hidden = true;
     $('p-name').textContent = game.name;
     $('p-typed').textContent = '';
     error('play-error', '');
@@ -115,7 +119,33 @@ async function checkUpdate() {
 $('code-form').addEventListener('submit', (ev) => { ev.preventDefault(); openCode($('code').value); });
 $('join-form').addEventListener('submit', (ev) => { ev.preventDefault(); join(); });
 $('back').addEventListener('click', () => { show('v-code'); $('code').focus(); });
-$('stop').addEventListener('click', async () => { await invoke('stop'); show('v-game'); });
+async function leave() {
+  await invoke('stop');
+  playing = false;
+  $('switch').hidden = true;
+}
+$('stop').addEventListener('click', async () => { await leave(); show('v-game'); });
+
+// A link that comes while the friend plays: the game goes on until they choose to leave it (review C149).
+async function onLink(url) {
+  if (!playing) return openCode(url);
+  try {
+    const other = await invoke('find_game', { input: url });
+    waitingLink = url;
+    $('switch-name').textContent = other.name;
+    $('switch-host').textContent = other.hostName;
+    $('switch').hidden = false;
+  } catch (e) {
+    error('play-error', say(e));
+  }
+}
+$('switch-stay').addEventListener('click', () => { $('switch').hidden = true; waitingLink = null; });
+$('switch-go').addEventListener('click', async () => {
+  const url = waitingLink;
+  waitingLink = null;
+  await leave();
+  openCode(url);
+});
 for (const a of document.querySelectorAll('.site')) a.addEventListener('click', (ev) => { ev.preventDefault(); invoke('open_page', { url: 'https://cm0102.app/' }); });
 $('update-go').addEventListener('click', async () => {
   $('update-go').disabled = true;
@@ -124,7 +154,7 @@ $('update-go').addEventListener('click', async () => {
 });
 
 T.event.listen('link', (m) => onEvent(m.payload));
-T.event.listen('link-url', (m) => openCode(m.payload));
+T.event.listen('link-url', (m) => onLink(m.payload));
 (async () => {
   $('version').textContent = await invoke('version');
   const url = await invoke('opened_with');

@@ -15,13 +15,13 @@ on:
       - "desktop/**"
       - "web/online.mjs"
       - "web/onlinepass.mjs"
-      - "tests/online/link_e2e.mjs"
+      - "tests/online/link_*.mjs"
       - ".github/workflows/link-app.yml"
   pull_request:
     paths:
       - "desktop/**"
       - "web/online.mjs"
-      - "tests/online/link_e2e.mjs"
+      - "tests/online/link_*.mjs"
       - ".github/workflows/link-app.yml"
   workflow_dispatch:
     inputs:
@@ -62,6 +62,11 @@ jobs:
         run: |
           (cd web && npm ci --no-audit --no-fund)
           node tests/online/link_e2e.mjs desktop/target/debug/link-cli
+      - name: The window's check (a link during play, review C149)
+        run: |
+          npm install -g playwright@1.63.0
+          npx --yes playwright@1.63.0 install --with-deps chromium
+          NODE_PATH="$(npm root -g)" node tests/online/link_ui_check.mjs
 
   windows:
     needs: test
@@ -82,11 +87,16 @@ jobs:
       - name: Rust tests of the bridge core on Windows
         working-directory: desktop
         run: cargo test -p link-core
-      - name: Build the app and its installer
+      # The same build steps as the release job (review C150): the project's own CLI from npm ci, found by
+      # tauri-action, which only builds here (no tag, no release).
+      - name: The project's tools (@tauri-apps/cli from package-lock.json)
         working-directory: desktop
-        run: |
-          npm ci --no-audit --no-fund
-          npx tauri build --bundles nsis
+        run: npm ci --no-audit --no-fund
+      - name: Build the app and its installer
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        with:
+          projectPath: desktop
+          args: --bundles nsis
       - uses: actions/upload-artifact@v4
         with:
           name: cm0102-link-windows-unsigned
@@ -121,10 +131,12 @@ jobs:
           fi
           # The public half goes into this build only; the private half stays in the secret.
           node -e 'require("fs").writeFileSync("desktop/src-tauri/tauri.release.conf.json", JSON.stringify({bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.UPDATER_PUBKEY}}}))'
-      - uses: tauri-apps/tauri-action@v0
+      - name: The project's tools (@tauri-apps/cli from package-lock.json)
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         with:
           projectPath: desktop
-          tauriScript: npx tauri
           args: --bundles nsis --config src-tauri/tauri.release.conf.json
           tagName: link-v__VERSION__
           releaseName: CM01/02.app Link __VERSION__

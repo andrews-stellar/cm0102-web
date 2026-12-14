@@ -55,6 +55,11 @@
     <section id="v-play" hidden>
       <div class="panel">
         <p class="status" id="status"></p>
+        <div class="switch" id="switch" hidden>
+          <p>Open <b id="switch-name"></b>, hosted by <span id="switch-host"></span>? You leave the game you are in.</p>
+          <button type="button" id="switch-go" class="small">Leave and open</button>
+          <button type="button" id="switch-stay" class="quiet small">Stay</button>
+        </div>
         <p class="bad" id="play-error" hidden></p>
         <ol class="steps">
           <li>Start CM 01/02 in a window, not full screen.</li>

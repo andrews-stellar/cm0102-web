@@ -2,7 +2,7 @@
 //! is the window around them:
 //!
 //! - The invite link (`cm0102link://join/<code>`) opens the app, or goes to the open app (one copy at a time).
-//! - `open_code`: the game, from a link or a pasted code. `join`: the game password check and the start of the bridge.
+//! - `open_code`: the game, from a link or a pasted code (`find_game` only shows it, while a game runs). `join`: the game password check and the start of the bridge.
 //!   `stop`: the end of it. Each bridge event goes to the window as the event `link`.
 //! - `check_update` and `install_update`: the signed updates on GitHub Releases (only when the build has the update
 //!   key's public half, desktop/README.md, "Releases").
@@ -36,14 +36,24 @@ fn stop_bridge(link: &Link) {
     }
 }
 
-/// The game of a link or a pasted code.
-#[tauri::command]
-async fn open_code(input: String, link: State<'_, Link>) -> Answer<Game> {
-    let code = link_core::code::parse_code(&input)
+async fn look_up(input: &str) -> Answer<(Lobby, Game)> {
+    let code = link_core::code::parse_code(input)
         .ok_or_else(|| LobbyError::new("bad_code", "not a game code"))?;
     let lobby = Lobby::new(&relay())?;
     let game = lobby.game(&code).await?;
-    stop_bridge(&link);
+    Ok((lobby, game))
+}
+
+/// The game of a link, to show it beside the game being played (review C149). Changes nothing.
+#[tauri::command]
+async fn find_game(input: String) -> Answer<Game> {
+    Ok(look_up(&input).await?.1)
+}
+
+/// The game of a link or a pasted code, as the one to join. A running game goes on until `join` or `stop`.
+#[tauri::command]
+async fn open_code(input: String, link: State<'_, Link>) -> Answer<Game> {
+    let (lobby, game) = look_up(&input).await?;
     *link.lobby.lock().unwrap() = Some(lobby);
     *link.game.lock().unwrap() = Some(game.clone());
     Ok(game)
@@ -187,6 +197,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            find_game,
             open_code,
             join,
             stop,
