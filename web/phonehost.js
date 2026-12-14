@@ -13,7 +13,8 @@
 //   in a page added to the Home Screen did for years: WebKit bug 254545), the Online tab says to set Auto-Lock to Never.
 // - The page asks the game to save when the host leaves it (switches apps): the engine saves at its screen loop, as a
 //   host's quit does (win/net_session.c, net_session_screen_idle: save_game_data 0x82e430 with the Auto Save's flags
-//   0x16, at the poll 0x7fcc14 of ScreenManager::monitor 0x7fc7e0). A game in the middle of a day cannot save there
+//   0x16, at the poll 0x7fcc14 of ScreenManager::monitor 0x7fc7e0; read from cm0102.exe, net_session.c cites the
+//   instructions). A game in the middle of a day cannot save there
 //   before the phone stops the page; then the host is reminded to save often when back.
 // - Back on the page: the relay connection comes back at once (online.js wake: resume=1, the token and the byte counts;
 //   the relay holds the friends' bytes and the page sends again what the relay lacks, up to 256 KB for each manager).

@@ -133,7 +133,12 @@ int net_session_screen_idle(void)
 #ifdef __EMSCRIPTEN__
     /* A host in a browser that left the page (switched apps on a phone, docs/research/2026-12-14-browser-online-play.md,
      * section 10): the same save as a host's quit, at the same poll, and the game goes on. Single-player never gets
-     * here with an ask: the page asks only while this game hosts, and must_save() checks it again. */
+     * here with an ask: the page asks only while this game hosts, and must_save() checks it again.
+     * Read from the clean cm0102.exe (3.9.68, manifest SHA-256 0c78e7da…) on 14 December 2026: ScreenManager::monitor
+     * 0x7fc7e0 calls the input poll 0x55f620 at 0x7fcc14 (`mov ecx, [ebp+0x7fc]; call 0x55f620`, return 0x7fcc19 =
+     * user32.c SCREEN_LOOP_POLL), only when [ebp+0x7ee] is 0; the Auto Save makes its path with `call 0x945b13` at
+     * 0x7617c9 (out, drive, [0xae3138]+0xf, [0xae3138]+0x113, ".sav" at 0xa5aab8), then `push 0x16; push path;
+     * call 0x82e430` at 0x7617d5..0x7617d8, cdecl (`add esp, 0x1c` at 0x7617dd pops both calls' arguments). */
     if (!quit_asked && net_web_save_asked()) net_web_saved(must_save() && save_now("left the page"));
 #endif
     if (!quit_asked) return 0;
