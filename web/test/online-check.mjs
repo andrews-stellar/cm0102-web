@@ -85,6 +85,33 @@ try {
   const invited = await onlineTab(site.BASE, ME.freeOpen, { path: '/?join=K7M2Q9RT' });
   check('a friend\'s invite: the card with CM01/02.app Link and what Windows says', /K7M2Q9RT/.test(invited.invite) && /Download CM01\/02\.app Link/.test(invited.invite)
     && /More info, then Run anyway/.test(invited.invite) && /Untested with real 3\.9\.68/.test(invited.invite), invited.invite.slice(0, 160));
+  // C152: Join in Settings while a game runs asks first (the page loads again: what is not saved is lost); No keeps it.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+    await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ME.freeOpen) }));
+    const p = await ctx.newPage();
+    await p.goto(site.BASE);
+    await p.evaluate(() => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); });
+    await p.reload();
+    // Signed in, What's new waits for Got it before the start (the account keeps what it saw).
+    await p.getByRole('button', { name: 'Got it' }).click({ timeout: 8000 }).catch(() => {});
+    await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+    if (await p.locator('#go').isVisible().catch(() => false)) await p.click('#go');
+    await p.waitForFunction(() => window.__fake, null, { timeout: 30000 });
+    await p.waitForTimeout(800);
+    await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
+    await p.click('#settings-open');
+    await p.click('#settings-tab-online');
+    await p.fill('#online-code', 'K7M2Q9RT');
+    let asked = '';
+    p.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
+    const before = p.url();
+    await p.click('#online-join');
+    await p.waitForTimeout(1500);
+    check('a running game: Join asks first (what is not saved is lost)', /not saved|last save/i.test(asked), asked);
+    check('a running game: No keeps the page and its game', p.url() === before && await p.evaluate(() => Boolean(window.__fake)));
+    await ctx.close();
+  }
   const none = await onlineTab(bare.BASE, ME.legend);
   check('a site with no lobby: no Online tab, no card', !none.tab && !none.invite);
   check('no page errors', [legend, squadOpen, freeOpen, invited, none].every((r) => !r.errors.length), [legend, freeOpen, invited].flatMap((r) => r.errors).join('; '));
