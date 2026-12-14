@@ -20,7 +20,8 @@
  * (Q152).
  *
  * A slot can only hold a player of its club: squad_size_tidy empties an extra slot whose staff's club (+0x39, set at
- * 0x7a6f73 and by database_add_staff_to_club 0x53bd10) is another, so a reader of the original that takes a player
+ * 0x7a6f73 and by database_add_staff_to_club 0x53bd10) and main contract's club are both another (a player out on
+ * loan keeps his club's slot, as the original keeps him in its squad: review C132), so a reader of the original that takes a player
  * out of the 50 slots only (and not out of these) leaves no stale pointer behind. It runs at each game day, before a
  * save and before a player takes an extra slot, never inside a loop of the original (a transfer sets the club of a
  * player after his slots, 0x8c9720).
@@ -157,13 +158,23 @@ static Side *make(uint32_t club)
     return s;
 }
 
+static uint32_t own_contract_club(uint32_t staff);
+
+/* 1 when an extra slot of club may hold staff: his club link (+0x39) is the club, or his main contract is with it (a
+ * player out on loan: sign_loan_contract 0x4d01e0 sets +0x39 to the borrower and keeps him in his own club's squad,
+ * end_loan 0x4d07e0 sets it back at 0x4d0ad0; review C132). */
+static int belongs(uint32_t club, uint32_t staff)
+{
+    return rt_readable(staff) && (rd32(g_mem, staff + STAFF_CLUB) == club || own_contract_club(staff) == club);
+}
+
 /* Empties the extra slots of s that hold a player of another club, and a slot that repeats an earlier one. */
 static void tidy(Side *s)
 {
     for (uint32_t k = 0; k < SQUAD_EXTRA; k++) {
         uint32_t at = s->slots + 4u * k, staff = rd32(g_mem, at);
         if (!staff) continue;
-        int keep = rt_readable(staff) && rd32(g_mem, staff + STAFF_CLUB) == s->club;
+        int keep = belongs(s->club, staff);
         for (uint32_t j = 0; keep && j < SQUAD_SLOTS; j++) keep = rd32(g_mem, s->club + CLUB_SQUAD + 4u * j) != staff;
         for (uint32_t j = 0; keep && j < k; j++) keep = rd32(g_mem, s->slots + 4u * j) != staff;
         if (!keep) {
@@ -331,18 +342,46 @@ int squad_size_write(const char *host)
     return bad;
 }
 
-/* The checks of a part: 1 whole, -1 damaged. */
+static int cmp_u32(const void *a, const void *b)
+{
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* 1 when the n values hold one twice. */
+static int has_twice(uint32_t *v, uint32_t n)
+{
+    qsort(v, n, sizeof *v, cmp_u32);
+    for (uint32_t i = 1; i < n; i++)
+        if (v[i] == v[i - 1]) return 1;
+    return 0;
+}
+
+/* The checks of a part: 1 whole, -1 damaged: its lengths, and no club or staff id twice (review C134). */
 static int check(const uint8_t *data, uint32_t size)
 {
     if (size < PART_HEAD || get32(data + 4) != size || get32(data) < 1) return -1;
-    uint32_t clubs = get32(data + 8), at = PART_HEAD;
+    uint32_t clubs = get32(data + 8), at = PART_HEAD, players = 0;
+    if (clubs > (size - PART_HEAD) / 8u) return -1;
     for (uint32_t c = 0; c < clubs; c++) {
         if (size - at < 8u) return -1;
         uint32_t n = get32(data + at + 4);
         if (n > SQUAD_EXTRA || size - at - 8u < 4u * n) return -1;
         at += 8u + 4u * n;
+        players += n;
     }
-    return 1;
+    uint32_t *club_ids = malloc(4u * (clubs + 1u)), *staff_ids = malloc(4u * (players + 1u));
+    int bad = !club_ids || !staff_ids;
+    for (uint32_t c = 0, p = 0, pos = PART_HEAD; !bad && c < clubs; c++) {
+        uint32_t n = get32(data + pos + 4);
+        club_ids[c] = get32(data + pos);
+        for (uint32_t j = 0; j < n; j++) staff_ids[p++] = get32(data + pos + 8u + 4u * j);
+        pos += 8u + 4u * n;
+    }
+    bad = bad || has_twice(club_ids, clubs) || has_twice(staff_ids, players);
+    free(club_ids);
+    free(staff_ids);
+    return bad ? -1 : 1;
 }
 
 int squad_size_damaged(const char *host)
@@ -394,8 +433,10 @@ void squad_size_loaded(void)
         for (uint32_t j = 0; j < n; j++) {
             uint32_t sid = get32(ids + 4u * j);
             if (sid >= staff_count) continue;
-            uint32_t staff = staff_table + sid * STAFF_SIZE;
-            if (rd32(g_mem, staff + STAFF_CLUB) != club) continue;    /* as tidy: only a player of the club */
+            uint32_t staff = staff_table + sid * STAFF_SIZE, twice = 0;
+            if (!belongs(club, staff)) continue;                     /* as tidy: only a player of the club */
+            for (uint32_t i = 0; i < SQUAD_SLOTS; i++) twice |= rd32(g_mem, club + CLUB_SQUAD + 4u * i) == staff;
+            if (twice || rt_squad_find(club, staff)) continue;       /* in the 50 already (review C134) */
             wr32(g_mem, s->slots + 4u * k++, staff);
         }
         if (log_on()) fprintf(stderr, "recomp: squad size: club %u loads %u players in extra slots\n", id, k);
@@ -655,8 +696,6 @@ static int squad_count(uint32_t club)
 #define SIGN_LOAN 0x004d01e0u       /* CONTRACT_MANAGER::sign_loan_contract, thiscall (contract) ret 4 */
 #define END_LOAN 0x004d07e0u        /* CONTRACT_MANAGER::end_loan, thiscall (staff) ret 4 */
 #define CLUB_NATION 0x53u
-
-static uint32_t own_contract_club(uint32_t staff);
 
 static void loan_test(uint32_t club)
 {

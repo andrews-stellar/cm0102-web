@@ -212,3 +212,9 @@ PATCHES.update({
     0x8E876A: (0x32, "rt_squad_slots(R32(esp + 0x1cu))"),
     0x8E89B2: (0x32, "rt_squad_slots(esi)"),
 })
+
+# Review C133: the count bl of transfer_manager_check_squad_limits is a signed byte. The club's 75 and its B team's 50
+# with a deal of 3 reach 128 and wrap to -128, which passes the limit. Each count of a player (0x8cd7b9, 0x8cd7de)
+# stops at 127, above any limit. The flags of inc are not read: the add at 0x8cd7bb and 0x8cd7e0 sets them again.
+for a in (0x8CD7B9, 0x8CD7DE):
+    put(a, "inc bl", "if ((ebx & 0xffu) != 0x7fu) ebx = (ebx & 0xffffff00u) | ((ebx + 1u) & 0xffu);")

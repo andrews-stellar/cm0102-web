@@ -22,6 +22,7 @@ The runs take about five minutes in all.
 import os
 import re
 import shutil
+import struct
 import sys
 import tempfile
 
@@ -62,6 +63,34 @@ def load_and_play(program, game, work, save, name, steps, days=None):
     log = open(log_path, errors="replace").read() if os.path.exists(log_path) else ""
     result = os.path.join(out, smoke_run.SAVE_NAME)
     return log, out, result if os.path.exists(result) else None
+
+
+def damaged_load(program, game, work, save, name, change):
+    """The save with its part bosman_squads.dat changed by change(bytes) -> bytes, loaded: the log of the load."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "tools", "save"))
+    import savfile  # noqa: E402
+    sav = savfile.Sav(save)
+    sav.write_member("bosman_squads.dat", change(sav.read_member("bosman_squads.dat")))
+    user = os.path.join(work, name, "user")
+    os.makedirs(user)
+    sav.save(os.path.join(user, "squads.sav"))
+    fixtures.write_settings(user, "classic", [])
+    steps = fixtures.LOAD_STEPS[:-1] + ["9000 quit"]
+    r, _ = fixtures.run(program, game, "classic", user, smoke_run.scaled_steps("classic", work, steps), {}, 600)
+    return r.stderr
+
+
+def club_twice(part):
+    """The same size, the one club named twice: its first 10 players, then the club again with the next 8."""
+    club, n = struct.unpack_from("<II", part, 12)
+    ids = part[20:20 + 4 * n]
+    body = struct.pack("<II", club, 10) + ids[:40] + struct.pack("<II", club, 8) + ids[40:72]
+    return struct.pack("<III", 1, 12 + len(body), 2) + body
+
+
+def staff_twice(part):
+    """The same size, the club's first player in its second player's place too."""
+    return part[:24] + part[20:24] + part[28:]
 
 
 def test_line(log):
@@ -122,6 +151,11 @@ def main(argv):
                 for f in os.listdir(out):
                     if f.endswith(".bmp"):
                         shutil.copyfile(os.path.join(out, f), os.path.join(keep, f))
+            refused = "the extra squad slots of the save"
+            for what, change in (("a club named twice", club_twice), ("a player named twice", staff_twice)):
+                log = damaged_load(program, game, work, save75, what.replace(" ", "-"), change)
+                checks.append((f"a part with {what} is refused at the load (review C134)",
+                               refused in log and "are damaged" in log, ""))
             holiday = smoke_run.STEPS[smoke_run.STEPS.index("wait first-news") + 1:]
             holiday = [s for s in holiday if "dump" not in s and "quit" not in s] + ["600000 quit"]
             log, _, after = load_and_play(program, game, work, save75, "holiday", holiday, days=14)

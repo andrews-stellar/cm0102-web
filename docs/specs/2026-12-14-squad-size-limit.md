@@ -39,10 +39,13 @@ Read in `cm0102.exe` (3.9.68). The names are from `docs/research/function-map`, 
   (off = 50; the Rules tab shows "50"). It is fixed for each game and kept in `bosman_rules.dat`, like every rule
   option. In a network game it is the host's.
 - **The save part** `bosman_squads.dat` (version 1): for each club with players in extra slots, the club id and their
-  staff ids. It is written only when such a player exists. A save without the part loads with no extra slots. A
+  staff ids. It is written only when such a player exists. A part that names a club or a staff id twice is damaged
+  (review C134). The load skips a player who is already in the club's 50 slots. A save without the part loads with no extra slots. A
   damaged part refuses the load, like the other parts (`season.c`).
-- **A slot holds only a player of its club.** `squad_size_tidy` empties an extra slot whose staff's club (+0x39) is
-  another club, and a slot that repeats another. It runs at each human turn and before each save, never inside a loop of
+- **A slot holds only a player of its club.** `squad_size_tidy` empties an extra slot when both the staff's club link
+  (+0x39) and his main contract's club name another club, and a slot that repeats another. A player out on loan keeps
+  his slot (review C132): the original keeps him in his own club's squad while +0x39 names the borrower
+  (`sign_loan_contract` 0x4d01e0, `end_loan` 0x4d07e0 at 0x4d0ad0 and 0x4d0b19). It runs at each human turn and before each save, never inside a loop of
   the original. A transfer sets the player's club after his slots (0x8c9720).
 - **At 50 nothing changes (Q152).** No club has extra slots, so every hook returns 0 and the original's own path
   runs. The same-save runs `squad-limit-off` and `squad-limit-75` check this (below).
@@ -59,7 +62,8 @@ Two kinds:
    - `database_remove_staff_from_club` 0x53c190: 0x53c421, 0x53c455, 0x53c489, 0x53c4e8; the write at 0x53c500.
    - `database_club_has_room_for_job` 0x53b9a0: 0x53bb6a, 0x53bba2, 0x53bbda, 0x53bc37 (`rt_squad_room`).
    - `player_regen_sign_for_club` 0x7a6f10: 0x7a6f48, the write at 0x7a6f6a.
-   - `transfer_manager_check_squad_limits` 0x8cd450: the limit at 0x8cd7e6 and 0x8cd813 is the club's
+   - `transfer_manager_check_squad_limits` 0x8cd450: each count of a player (0x8cd7b9, 0x8cd7de) stops at 127, so the
+     signed byte cannot wrap with 75 players and a B team of 50 (review C133). The limit at 0x8cd7e6 and 0x8cd813 is the club's
      (`rt_squad_limit`). At 0x8cd816, a club above its limit that holds players in extra slots is refused (the
      owner's point 3) and releases no one.
    - `CONTRACT_MANAGER::daily_update` 0x4c7ac0: a player-manager, player-coach or player and staff whose playing ends
