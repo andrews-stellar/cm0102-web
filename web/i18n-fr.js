@@ -1607,4 +1607,5 @@ export default {
   "The host has paused the game. It goes on when they are back.": "L'hôte a mis la partie en pause. Elle reprend au retour de l'hôte.",
   "The host is back.": "L'hôte est de retour.",
   "Online": "En ligne",
+  "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Rejoindre recharge la page : tout ce qui n'a pas été sauvegardé depuis votre dernière sauvegarde est perdu. Rejoindre maintenant ?",
 };

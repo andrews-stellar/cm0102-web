@@ -1607,4 +1607,5 @@ export default {
   "The host has paused the game. It goes on when they are back.": "Verten har satt spillet på pause. Det fortsetter når verten er tilbake.",
   "The host is back.": "Verten er tilbake.",
   "Online": "Nett",
+  "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Å bli med laster siden på nytt: alt som ikke er lagret siden sist du lagret, går tapt. Bli med nå?",
 };

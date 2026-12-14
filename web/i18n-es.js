@@ -1607,4 +1607,5 @@ export default {
   "The host has paused the game. It goes on when they are back.": "El anfitrión ha pausado la partida. Sigue cuando el anfitrión vuelva.",
   "The host is back.": "El anfitrión ha vuelto.",
   "Online": "Online",
+  "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Unirte vuelve a cargar la página: se pierde todo lo que no hayas guardado desde tu última partida guardada. ¿Unirte ahora?",
 };
