@@ -87,7 +87,8 @@ export function resultsMail(t, { name, winner, month, next, email, joinUrl, site
   };
 }
 
-// surely: the cloud saves are deleted on keepUntil (the draw's two weeks); else they may be (the terms' 12 months).
+// surely: the cloud saves are deleted on keepUntil (the draw's two weeks); else (an award under the original rules of its
+// draw, draw.mjs originalTerms) they are kept until keepUntil and may go after it.
 // own: the level the account has apart from the prize when it keeps Cloud Saves. 'squad': it goes back to Squad Player,
 // the cloud saves stay with it, only early access ends (Become a Club Legend keeps it). 'legend': a Club Legend already
 // (a gift, or one who joined after winning): early access and cloud saves stay, and nothing asks it to become one.

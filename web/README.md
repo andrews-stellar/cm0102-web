@@ -1711,6 +1711,22 @@ wait; the saves of the flight stay in the browser, and Cloud Saves send them onc
 must have room for the game files (a browser that refuses them, as one with a full disk does, has nothing to start
 from), and Safari deletes a site's files after 7 days without a visit unless the page is on the home screen.
 
+**The kept copy is one release, whole** (`web/sw.js`, `loader.js` `keepCopy`; 12 December 2026). The page files and
+files.json of a release go into a cache of their own (`cm0102-shell-r-<release>`, the release of files.json); the
+engine is in `cm0102-shell-engines` under its version (a page of the code before this removes every engine but its
+own from `cm0102-shell`); the pointer `/__copy/current` in `cm0102-shell` names the release that is the
+copy, and moves only when that release's files are all kept and its engine too. A load that is cut leaves the copy
+before it. The copy is made right after files.json came, on every load, and again from an error box or a blocked
+start, so a load that never starts the engine (out of memory on an iPhone) refreshes it as well; before, only a
+started engine did, and such a phone kept a copy that was weeks old. The worker notes for each tab where its page came
+from (in the cache: a browser ends an idle worker). A page from the copy gets every file from that release's cache.
+A page from the server gets its files from the server, however late: before, a script that took more than 6 s came
+from the copy, an old script beside a new page. When the network fails for one file, it comes from the copy only if
+the copy is the page's own release. The log says "this page came from the kept copy (release …)". A copy from before
+this (one cache, no release) is used until the first whole copy is kept, then removed. The worker's tidy keeps, at most,
+the copy's release, the releases of the tabs open now, and the engines those run: a tab still on the release before
+can start its game with no connection after another tab made a newer release the copy.
+
 A server that does not answer in 6 seconds (a machine waking up, often right after a deploy) gets the page from the kept
 copy, with that copy's files.json, while the game files always come from the server. After a deploy their sizes then
 differ from the list ("Seasons/names.tsv: 261848 of 261854 bytes", reports of 7 December 2026), which no retry mends.
@@ -1742,9 +1758,21 @@ Each month one signed-in player who joined wins a month of Club Legend (`draw.mj
   (Club Legend for 30 days), counts in the account's level beside what it pays and an admin's gift (cloud.mjs `prize`),
   and ends by itself. Emails by Resend from `CM_MAIL_FROM` (`RESEND_API_KEY`; without it nothing is sent, the log says
   so): the prize at the draw (its dates and what it gives), and five days before its end (what happens after: the
-  cloud saves are deleted two weeks after the prize ends unless the account has Cloud Saves by then (a winner who had
-  cloud saves before the prize keeps them as the terms say: `deleteAfter` in the prize, cloud.mjs `dropCloudFiles`); Become a Club Legend on Buy Me a Coffee's
+  cloud saves are deleted two weeks after the prize ends unless the account has Cloud Saves by then; a winner who pays
+  (Cloud Saves of their own) has no date and no word of deleting. The date, `deleteAfter` in the prize, is set with this
+  reminder, from the plan then (the owner, 13 December 2026), never less than 13 whole days after it; no look at saves from
+  before the prize or at any file's date; cloud.mjs `dropCloudFiles`); Become a Club Legend on Buy Me a Coffee's
   membership page with the account's email); HTML with a plain-text copy, in the language the player joined in.
+  That rule is for draws held from 1 January 2027 (draw.mjs `NEW_RULE_FROM`, the record's month `2026-12`). An award
+  drawn before it (the 1 December 2026 draw) keeps the rules published at its draw (505b650f): the draw wrote `deleteAfter`
+  only for a winner with no cloud files then, and at the reminder (`originalTerms`) a winner who had files then, one with
+  a file in the store dated before the prize began, or one where that cannot be told (a list that fails, no date from the
+  draw) gets the original email ("until the prize end + 1 year; after that they may be deleted"), `terms: 'original'`,
+  no `deleteAfter` (the draw never deletes them) and `keepUntil` (that day; none for a winner who pays). cloudend.mjs and
+  christmas.mjs leave those files alone until `keepUntil`; after it, the rule for every account (told first). Such an
+  award that ends with no reminder accepted gets the same `terms` and `keepUntil` from the draw's tick (C124), and until
+  the draw has decided (no date, no terms, not reminded, not handed over) cloudend and christmas leave it alone too
+  (christmas.mjs `drawHolds`, which also holds `NEW_RULE_FROM`).
 - **The news after a draw.** Right after a draw with a winner, each player in it who ticked "news by email" when
   joining gets one email (`drawmail.js` `resultsMail`, in the language they joined in): who won, that they are in the
   next draw already (its day), what Club Legend gives and Become a Club Legend (Buy Me a Coffee, with the account's
@@ -1803,6 +1831,19 @@ and until when, and lists each save with its own Download, and Download all, whi
 .sav file of each, unpacked as it comes: no zip, so no 4 GB limit; the browser may ask once to allow several downloads;
 Upload in Saved games takes them back). The email: `drawmail.js` `cloudEndMail`
 (`node web/mailtest.mjs you@example.com en goodbye` sends it as a test). `CM_CLOUD_GRACE=off`: none of it.
+
+**The 30-day backup** (the owner, 13 December 2026). Every deletion of an account's cloud files (this rule, the draw prize,
+the Christmas week: cloud.mjs `dropCloudFiles`) first copies them on the store to `backup/<id>/<deleted at>/<their own keys>`
+(saves, data sets, pictures, tactics, the year ledger; unfinished uploads are only deleted), where no page, sync or API of
+the account looks. `purgeBackups` (each hour, the main site, server.mjs) removes a backup 30 days on, with a log line of the id
+and a count. The admin page (People, an account's details, **Cloud backups**) lists them by date and restores one
+(`GET`/`POST /api/admin/backups`): each file returns under its own key, one that exists again is not overwritten, and an account
+with no Cloud Saves meets the normal rules again (told first, two weeks). The account's own deletion (`DELETE /api/account`)
+is a real, immediate erasure: no backup, and every backup of an earlier deletion (`backup/<id>/`) goes with it before it
+reports success (`eraseBackups`; a failed removal means the account is not deleted, and the request can be repeated).
+The deletion's forget steps include the backups (`deletionSteps`, so a cleanup left by a restart erases them), the hourly sweep
+erases the backups of an account that is gone (deleted before this), and a restore is refused for an account that is gone. privacy.html says "Deleted cloud saves may stay in our backups for up to 30 days".
+The browser's own saves are never touched by any of it (`test/cloudsync.test.js`).
 
 ## Christmas 2026
 

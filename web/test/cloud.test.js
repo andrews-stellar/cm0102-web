@@ -369,6 +369,39 @@ test('cloud saves: store, list, fetch, conflicts, limits and checks', async () =
   assert.deepEqual(await (await b.get('/api/me')).json(), { auth: true, user: null, offer: { price: '$5 a month', free: false, url: 'https://example.com/support' }, maxSaves: 3, early: { legend: false, features: {}, opened: {} } });
 });
 
+// The owner, 13 December 2026: Delete Account is a real erasure, so the account's 30-day backups of earlier deletions (a prize
+// end, cloudend) go with it, before the deletion reports success; another account's backups (also 'backup/20001500/', which
+// starts with the same digits) stay.
+test('Delete Account erases the account\'s cloud backups too, and only its own', async () => {
+  google.user = { sub: '2000150', email: 'erase@example.com', email_verified: true, name: 'Erase' };
+  const a = browser();
+  await a.signIn();
+  const put = (k) => s3fake.objects.set(k, { body: Buffer.from('x'), etag: '"x"', type: 'application/octet-stream', meta: {}, modified: new Date().toISOString() });
+  put('saves/2000150/a.gz'); put('saves/20001500/a.gz');
+  await cloudApi.dropCloudFiles('2000150');                                  // a deletion made earlier: its backup
+  await cloudApi.dropCloudFiles('20001500');                                 // another account, whose backup must stay
+  assert.equal((await cloudApi.backupsOf('2000150')).length, 1);
+  assert.equal((await a.send('DELETE', '/api/account')).status, 204);
+  assert.deepEqual([...s3fake.objects.keys()].filter((k) => k.startsWith('backup/2000150/')), [], 'nothing of its backups is left');
+  assert.deepEqual(await cloudApi.backupsOf('2000150'), [], 'the admin\'s list is empty');
+  assert.equal([...s3fake.objects.keys()].filter((k) => k.startsWith('backup/20001500/')).length, 1, 'another account\'s backup is untouched');
+});
+
+test('Delete Account whose backups cannot be erased does not report success: the account stays', async () => {
+  google.user = { sub: '2000151', email: 'erase2@example.com', email_verified: true, name: 'Erase Two' };
+  const a = browser();
+  await a.signIn();
+  s3fake.objects.set('saves/2000151/a.gz', { body: Buffer.from('x'), etag: '"x"', type: 'application/octet-stream', meta: {}, modified: new Date().toISOString() });
+  await cloudApi.dropCloudFiles('2000151');
+  s3fake.faults.failDeletes = 20; s3fake.faults.failDeleteMatch = /^backup\/2000151\//;
+  const r = await a.send('DELETE', '/api/account');
+  assert.notEqual(r.status, 204, 'not reported as done');
+  assert.equal((await (await a.get('/api/me')).json()).user?.email, 'erase2@example.com', 'the account is still there, to try again');
+  s3fake.faults.failDeletes = 0;
+  assert.equal((await a.send('DELETE', '/api/account')).status, 204, 'tried again: done');
+  assert.deepEqual([...s3fake.objects.keys()].filter((k) => k.startsWith('backup/2000151/')), []);
+});
+
 test('a deleted account\'s session kept on another device: signed out there, and it changes nothing', async () => {
   google.user = { sub: '2000099', email: 'twodevices@example.com', email_verified: true, name: 'Two' };
   const a = browser(), b = browser();

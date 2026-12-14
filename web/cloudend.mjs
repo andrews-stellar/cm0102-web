@@ -9,6 +9,7 @@
 // A draw winner's prize keeps its own two weeks (draw.mjs, prizes/<id>.json deleteAfter), and so do the cloud saves of the
 // Christmas week (christmas.mjs).
 import { cloudEndMail } from './drawmail.js';
+import { drawHolds } from './christmas.mjs';
 
 const GRACE_DAYS = 14, DAY = 86400000;
 const CODES = ['es', 'pt', 'it', 'fr', 'de', 'nl', 'da', 'no', 'sv'];
@@ -60,6 +61,8 @@ export function createCloudEnd({ s3, cloud, mail = null, log = () => {}, now = (
       if (rec?.deleted) continue;
       const prize = await getJson(`prizes/${a.sub}.json`);
       if (prize?.deleteAfter && !prize.kept) continue;    // the prize's own two weeks (draw.mjs)
+      // A prize under the rules of its draw (draw.mjs originalTerms): kept until keepUntil, or not decided yet (christmas.mjs drawHolds).
+      if (drawHolds(prize, now())) continue;
       // After Christmas (christmas.mjs): cloud saves that came only through the Christmas week keep its warm rule. Not
       // read: an hour later.
       if (christmas && await christmas.covers(a.sub).catch(() => true)) continue;

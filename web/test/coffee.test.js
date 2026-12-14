@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyMembership, checkCoffeeSignature, memberKey, membershipOf } from '../billing.mjs';
+import { applyMembership, checkCoffeeSignature, memberKey, membershipOf, settleMembers } from '../billing.mjs';
 import { coffeeFromEnv, createCloud } from '../cloud.mjs';
 import { levelsFromEnv } from '../levels.mjs';
 import { createS3 } from '../s3.mjs';
@@ -113,6 +113,43 @@ test('a membership record: written from an event, an older event of the same mem
   assert.equal(applyMembership(paused, coffeeEvent('membership.started', { id: 777, created: t }), now).on, true);
 });
 
+test('another membership of the same email that is not running leaves a running one as it is (an abandoned first attempt)', () => {
+  const now = Date.parse('2026-12-13T12:00:00Z'), t = Math.floor(now / 1000);
+  const paying = applyMembership(null, coffeeEvent('membership.started', { id: 1, created: t, end: t + 30 * 86400 }), now);
+  // Buy Me a Coffee's (Stripe's) abandoned attempt of the same email, about 23 hours later: incomplete_expired.
+  for (const status of ['incomplete_expired', 'incomplete', 'canceled', 'paused']) {
+    const after = applyMembership(paying, coffeeEvent('membership.updated', { id: 2, status, created: t + 1800 }), now);
+    assert.equal(after.on, true, `${status}: Cloud Saves stay on`);
+    assert.deepEqual([after.id, after.status, after.level, after.until, after.eventAt], [1, 'active', 'Squad Player', paying.until, t], status);
+  }
+  // The reverse order: the expired attempt first, then the paying one: on.
+  const expired = applyMembership(null, coffeeEvent('membership.updated', { id: 2, status: 'incomplete_expired', created: t }), now);
+  assert.equal(expired.on, false);
+  assert.equal(applyMembership(expired, coffeeEvent('membership.started', { id: 1, created: t - 60 }), now).on, true);
+  // The same membership keeps today's way: its own end ends it.
+  assert.equal(applyMembership(paying, coffeeEvent('membership.cancelled', { id: 1, status: 'canceled', created: t + 60 }), now).on, false);
+  // A running record that has ended (its until passed) is replaced by any newer membership, running or not.
+  assert.equal(applyMembership(paying, coffeeEvent('membership.updated', { id: 2, status: 'incomplete_expired', created: t + 60 }), now + 60 * DAY).id, 2);
+});
+
+test('two real memberships of one email: the newer running one is the record; when either ends, the other keeps Cloud Saves', () => {
+  const now = Date.parse('2026-12-13T12:00:00Z'), t = Math.floor(now / 1000);
+  const one = applyMembership(null, coffeeEvent('membership.started', { id: 1, created: t }), now);
+  const two = applyMembership(one, coffeeEvent('membership.started', { id: 2, level: 'Club Legend', levelId: 3, created: t + 60 }), now);
+  assert.deepEqual([two.on, two.id, two.level], [true, 2, 'Club Legend'], 'a new running membership replaces the record');
+  // The first ends: the second stays.
+  const firstEnds = applyMembership(two, coffeeEvent('membership.cancelled', { id: 1, status: 'canceled', created: t + 120 }), now);
+  assert.deepEqual([firstEnds.on, firstEnds.id, firstEnds.level], [true, 2, 'Club Legend']);
+  // The second ends: the first, still running, comes back.
+  const secondEnds = applyMembership(two, coffeeEvent('membership.cancelled', { id: 2, status: 'canceled', created: t + 120 }), now);
+  assert.deepEqual([secondEnds.on, secondEnds.id, secondEnds.level], [true, 1, 'Squad Player']);
+  // Both end: off.
+  const both = applyMembership(firstEnds, coffeeEvent('membership.cancelled', { id: 2, status: 'canceled', created: t + 180 }), now);
+  assert.deepEqual([both.on, both.id], [false, 2]);
+  // An older event of the membership kept beside the record changes nothing.
+  assert.equal(applyMembership(two, coffeeEvent('membership.cancelled', { id: 1, status: 'canceled', created: t - 60 }), now), null);
+});
+
 test('the settings: a signing secret and an https membership page, from BMC_MEMBERSHIP_URL or the coffee page', () => {
   assert.equal(coffeeFromEnv({}), null);
   assert.equal(coffeeFromEnv({ BMC_WEBHOOK_SECRET: 'x' }), null, 'no page to send players to');
@@ -201,6 +238,80 @@ test('the admin page: every membership the server was told of, and the last noti
   got = await (await members()).json();
   assert.match(got.last.result, /refused.*does not match/);
   assert.doesNotMatch(JSON.stringify(got.last), /@/, 'no email in the last notification');
+});
+
+test('a membership that stopped running keeps its event time: a retried older event of it changes nothing (review C119)', () => {
+  const day = (d) => Math.floor(Date.parse(`2027-01-${String(d).padStart(2, '0')}T12:00:00Z`) / 1000);
+  const now = day(10) * 1000, end = day(10) + 25 * 86400;
+  let r = applyMembership(null, coffeeEvent('membership.started', { id: 1, created: day(1), end }), now);
+  r = applyMembership(r, coffeeEvent('membership.started', { id: 2, created: day(2), end: end + 86400 }), now);
+  assert.equal(r.id, 2);
+  r = applyMembership(r, coffeeEvent('membership.cancelled', { id: 2, status: 'canceled', created: day(5), end }), now);
+  assert.deepEqual([r.on, r.id], [true, 1], 'B cancelled at once: A is the record');
+  // A retry of B's older active event: refused.
+  assert.equal(applyMembership(r, coffeeEvent('membership.started', { id: 2, created: day(2), end: end + 86400 }), now), null);
+  // A cancelled at once: off.
+  r = applyMembership(r, coffeeEvent('membership.cancelled', { id: 1, status: 'canceled', created: day(9), end }), now);
+  assert.equal(r.on, false);
+  assert.equal(applyMembership(r, coffeeEvent('membership.started', { id: 2, created: day(2), end: end + 86400 }), now), null, 'still refused');
+  assert.doesNotMatch(JSON.stringify(r.ended ?? {}), /@/, 'no email in the markers');
+  // The markers go after 40 days: a record does not grow for ever.
+  const later = applyMembership(r, coffeeEvent('membership.started', { id: 3, created: day(9) + 50 * 86400, end: day(9) + 80 * 86400 }), now + 50 * 86400e3);
+  assert.deepEqual(Object.keys(later.ended ?? {}), []);
+});
+
+test('the record is the best running membership: by level, then the latest end, also when time ends the record (review C120)', () => {
+  const day = (d) => Math.floor(Date.parse(`2027-01-${String(d).padStart(2, '0')}T12:00:00Z`) / 1000);
+  const now = day(8) * 1000, rankOf = (m) => ({ 'Supporter': 1, 'Squad Player': 2, 'Club Legend': 3 })[m.level] ?? 0;
+  // B active to 4 February, then A cancelled at the end of its period, 15 January (a newer event): B is the record.
+  let r = applyMembership(null, coffeeEvent('membership.started', { id: 2, created: day(3), end: day(3) + 32 * 86400 }), now, rankOf);
+  r = applyMembership(r, coffeeEvent('membership.updated', { id: 1, created: day(8), end: day(15), atPeriodEnd: true }), now, rankOf);
+  assert.deepEqual([r.on, r.id], [true, 2]);
+  // A record kept the other way (as the first version of this fix wrote it): read on 20 January, B counts.
+  const stored = { email: 'fan@example.com', on: true, until: new Date(day(15) * 1000).toISOString(), cancelAt: new Date(day(15) * 1000).toISOString(),
+    id: 1, status: 'active', level: 'Squad Player', levelId: 2, eventAt: day(8), event: 'membership.updated', at: 'x',
+    others: { 2: { on: true, until: new Date((day(3) + 35 * 86400) * 1000).toISOString(), cancelAt: null, id: 2, status: 'active', level: 'Squad Player', levelId: 2, eventAt: day(3) } } };
+  const read = settleMembers(stored, day(20) * 1000, rankOf);
+  assert.deepEqual([read.on, read.id, read.until, read.email], [true, 2, stored.others[2].until, 'fan@example.com']);
+  assert.equal(read.ended[1], day(8), 'A ended: its event time kept');
+  // Level: a Squad Player membership, then a newer Supporter one: the Squad Player one is the record.
+  let l = applyMembership(null, coffeeEvent('membership.started', { id: 5, created: day(3) }), now, rankOf);
+  l = applyMembership(l, coffeeEvent('membership.started', { id: 6, level: 'Supporter', levelId: 1, created: day(4) }), now, rankOf);
+  assert.deepEqual([l.id, l.level, Object.keys(l.others)], [5, 'Squad Player', ['6']]);
+  // A record of no email (a blank of the sweep) or none: as it is.
+  assert.equal(settleMembers(null, now), null);
+  assert.deepEqual(settleMembers({ on: false, swept: 'x' }, now), { on: false, swept: 'x' });
+});
+
+test('the webhook and Delete account read every running membership of the email (review C120)', async () => {
+  const t = Math.floor(Date.now() / 1000), email = 'two@example.com';
+  const a = await signIn({ sub: '7000050', email, email_verified: true, name: 'Two' });
+  // Squad Player, then a newer Supporter membership of the same email: Cloud Saves stay on.
+  await hook(coffeeEvent('membership.started', { email, id: 650, created: t, end: t + 30 * 86400 }));
+  await hook(coffeeEvent('membership.started', { email, id: 651, level: 'Supporter', levelId: 1, created: t + 60, end: t + 60 * 86400 }));
+  assert.equal((await a.me()).user.cloud, true);
+  // A third, Squad Player to a later end, cancelled at its period's end, while 650 still renews: no deletion.
+  await hook(coffeeEvent('membership.started', { email, id: 652, created: t + 120, end: t + 50 * 86400 }));
+  await hook(coffeeEvent('membership.updated', { email, id: 652, created: t + 180, end: t + 50 * 86400, atPeriodEnd: true }));
+  assert.equal((await a.send('DELETE', '/api/account')).status, 409);
+});
+
+test('the webhook: an abandoned attempt of a paying member, incomplete_expired, leaves Cloud Saves on, and says so', async () => {
+  const members = async () => (await fetch(`${base}/api/admin/members`, { headers: { authorization: `Bearer ${ADMIN}` } })).json();
+  const t = Math.floor(Date.now() / 1000), end = t + 30 * 86400, email = 'attempt@example.com';
+  const a = await signIn({ sub: '7000040', email, email_verified: true, name: 'Attempt' });
+  await hook(coffeeEvent('membership.started', { email, id: 640, created: t, end }));
+  const welcomes = starts.length;
+  logs.length = 0;
+  assert.equal((await hook(coffeeEvent('membership.updated', { email, id: 641, status: 'incomplete_expired', created: t + 1800, end }))).status, 200);
+  const me = (await a.me()).user;
+  assert.deepEqual([me.cloud, me.until], [true, new Date(end * 1000 + 3 * DAY).toISOString()]);
+  const got = await members();
+  assert.deepEqual([got.last.type, got.last.result], ['membership.updated',
+    'membership 641 is incomplete_expired: Cloud Saves stay with membership 640 (Membership on (Squad Player))']);
+  assert.match(logs.join('\n'), /membership 641: membership\.updated, incomplete_expired: not running; Cloud Saves stay with membership 640/);
+  assert.doesNotMatch(logs.join('\n') + JSON.stringify(got.last), /attempt@/, 'no email in the log or the note');
+  assert.equal(starts.length, welcomes, 'no second welcome');
 });
 
 const admin = (body) => fetch(`${base}/api/admin/cloud`, { method: 'POST', body: JSON.stringify(body),

@@ -39,6 +39,17 @@ export function deleteAfterOf(t, until = CHRISTMAS.level.until) {
   const nextDay = Math.ceil(t / DAY_MS) * DAY_MS;
   return new Date(Math.max(Date.parse(until) + GRACE_DAYS * DAY_MS, nextDay + NOTICE_DAYS * DAY_MS)).toISOString();
 }
+// The draw's prizes (draw.mjs) that keep their files from cloudend and this rule. NEW_RULE_FROM: the first draw (the record's
+// month) under the rule of 13 December 2026; an award drawn before it keeps the rules of its draw. Here, not in draw.mjs,
+// so cloudend.mjs and this file read it without importing the draw. drawHolds(prize, t): true while an award is kept as
+// its draw's rules say (terms 'original', until keepUntil), and while an award drawn before the cut-off with no date of
+// deletion is not decided yet (not reminded, not handed over: the draw's tick decides it at the reminder or at the end).
+export const NEW_RULE_FROM = '2026-12';
+export function drawHolds(prize, t) {
+  if (!prize) return false;
+  if (prize.terms === 'original') return t < Date.parse(prize.keepUntil);
+  return /^\d{4}-\d{2}$/.test(prize.month ?? '') && prize.month < NEW_RULE_FROM && !prize.deleteAfter && !prize.reminded && !prize.handedOver && !prize.deleted && !prize.kept;
+}
 // A record that the Christmas rule still holds.
 export const holds = (rec) => Boolean(rec) && !rec.deleted && !rec.kept;
 
@@ -118,6 +129,7 @@ export function createChristmas({ s3, cloud, mail = null, log = () => {}, now = 
         if (plan.cloud) continue;
         const prize = await getJson(`prizes/${a.sub}.json`).catch(() => null);
         if (prize?.deleteAfter && !prize.kept && !prize.deleted) continue;     // the prize's own two weeks (draw.mjs)
+        if (drawHolds(prize, t)) continue;                                         // the rules of its draw (draw.mjs originalTerms)
         if (!(await filesOf(a.sub)).any) continue;
         rec = { sub: a.sub, until: window.until, at: new Date(t).toISOString() };
         await putJson(recordKey(a.sub), rec);
