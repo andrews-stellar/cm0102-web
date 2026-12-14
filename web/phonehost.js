@@ -57,7 +57,11 @@ export function createPhoneHost({ online, kind, wakeLock = globalThis.navigator?
     } catch (e) {
       log(`page: online: no screen wake lock (${e?.name ?? e})`);
       setNoLock(true);
-    } finally { state.asking = false; }
+    } finally {
+      state.asking = false;
+      // A return to the page while this request waited asked nothing (review C157): ask now, if still wanted.
+      if (session !== state.session && !state.stopped && !state.lock && !doc?.hidden && hosting()) keepAwake();
+    }
   }
   function letGo() {
     const lock = state.lock;
