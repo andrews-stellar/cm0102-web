@@ -327,3 +327,20 @@ test('a marker of a removal on purpose: the older copies made before it go at th
   assert.ok(!FS.files.has('/user/backups/Gone.3.sav') && FS.files.has('/user/backups/Gone.2.sav'));
   assert.ok(syncedNames(FS).has('gone.sav'), 'a copy of it is left, so its name stays known');
 });
+
+// Review C143: on a shared browser, account B inherits account A's lost names (C121); B's own markers must never match them,
+// or B's removal of a save of the same name deletes A's older copies.
+test('another account\'s markers never reach the lost names inherited from the account before (C143)', async () => {
+  const { tidyCopies } = await import('../account.js');
+  const v = fakeSaveBytes(79);
+  standIn([], { bytes: v, saved: 1 }, { deleted: [{ name: 'Arsenal.sav', at: 5000 }] });
+  const FS = memFS();
+  FS.writeFile('/user/backups/Arsenal.1.sav', v); FS.utime('/user/backups/Arsenal.1.sav', 1000, 1000);
+  FS.writeFile('/user/.cloud-sync.json', JSON.stringify({ account: 'a@example.com', store: 's1',
+    saves: { 'Arsenal.sav': { etag: '"E1"', size: v.length, mtime: 7000 } }, deleted: { 'Arsenal.sav': 900 } }));
+  const sync = createCloudSync({ FS, sync: () => {}, log: () => {}, toast: () => {}, account: 'b@example.com' });
+  await sync.run({ replace: false });
+  assert.equal(tidyCopies(FS, { cloud: sync }).n, 0, 'A\'s copy stays');
+  assert.ok(FS.files.has('/user/backups/Arsenal.1.sav'));
+  assert.equal(sync.deletedAt('Arsenal.sav'), undefined, 'no marker under B: neither B\'s nor A\'s');
+});

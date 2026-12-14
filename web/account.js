@@ -260,9 +260,8 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
       // an account (review C121). The names its cloud held or had lost stay known as lost; each is cleared when the save is here
       // again, when the player removes it, or when no copy of it is left.
       const names = { ...(kept.lost ?? {}), ...Object.fromEntries(Object.entries(kept.saves).filter(([, e]) => heldInCloud(e)).map(([n]) => [n, Date.now()])) };
-      if (Object.keys(names).length) state.lost = names;
-      const marks = Object.fromEntries(Object.entries(kept.deleted ?? {}).filter(([n]) => n in names));
-      if (Object.keys(marks).length) state.deleted = marks;
+      // They are the other account's: a marker of this account never matches them (review C143), and its markers stay behind.
+      if (Object.keys(names).length) { state.lost = names; state.inherited = Object.fromEntries(Object.keys(names).map((n) => [n, 1])); }
     }
   } catch { /* the first sync on this browser */ }
   let chain = Promise.resolve(), busy = new Set(), held = new Set(), stopped = false, full = false, last = null, count = null, max = null;
@@ -303,11 +302,14 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
     return r;
   };
   const keep = () => { FS.writeFile(STATE, JSON.stringify(state)); sync(); };
-  // The markers of removals (state.deleted) are kept only while their name is lost.
+  // The markers of removals (state.deleted), and the lost names inherited from another account (state.inherited), are kept
+  // only while their name is lost.
   const pruneMarks = () => {
-    if (!state.deleted) return;
-    for (const n of Object.keys(state.deleted)) if (!state.lost?.[n]) delete state.deleted[n];
-    if (!Object.keys(state.deleted).length) delete state.deleted;
+    for (const k of ['deleted', 'inherited']) {
+      if (!state[k]) continue;
+      for (const n of Object.keys(state[k])) if (!state.lost?.[n]) delete state[k][n];
+      if (!Object.keys(state[k]).length) delete state[k];
+    }
   };
   const inVault = (name) => { try { return Boolean(FS.lookupPath(`${SAVE_DIR}/${name}`).node?.vault); } catch { return false; } };
   const stat = (name) => {
@@ -557,7 +559,7 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
     const here = new Set([...local.keys()].map((n) => n.toLowerCase()));
     if (state.lost) for (const n of Object.keys(state.lost)) if (here.has(n.toLowerCase())) delete state.lost[n];
     // The player's own removals on another device (the list's markers): kept for the lost names only, the newest of each.
-    const lostBy = new Map(Object.keys(state.lost ?? {}).map((n) => [n.toLowerCase(), n]));
+    const lostBy = new Map(Object.keys(state.lost ?? {}).filter((n) => !state.inherited?.[n]).map((n) => [n.toLowerCase(), n]));
     const marked = JSON.stringify(state.deleted ?? {});
     for (const d of Array.isArray(deleted) ? deleted : []) {
       const n = typeof d?.name === 'string' && lostBy.get(d.name.toLowerCase());
