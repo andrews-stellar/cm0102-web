@@ -483,6 +483,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     if (games.get(g.code) !== g) { safeClose(ws, CLOSE_GAME_CLOSED, 'game_closed'); return; }
     const old = g.host;
     g.host = ws;
+    g.lastSeen = now();                                // C138: a host's connection counts as a heartbeat
     if (old) safeClose(old, CLOSE_REPLACED, 'replaced');
     g.resume = resume;
     g.resumed = !resume;
@@ -541,6 +542,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     }
     g.resumed = true;
     g.awayUntil = 0;
+    g.lastSeen = now();                                // C138: a host back from away counts as seen now
     sendText(ws, { t: 'resumed', got: answer });
     for (const ch of Object.keys(answer).map(Number)) {
       const rest = from(chanOf(g, ch), got[ch]);
