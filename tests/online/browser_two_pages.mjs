@@ -148,6 +148,10 @@ try {
   await shot(joiner, '3-after-next');
   // The host got the clicks and sent its next screen (Select Nationality): the joiner's picture is another one.
   check(!before.equals(await joiner.page.locator('#canvas').screenshot()), 'the joiner\'s Next reached the host, which sent its next screen');
+  // C145: the host closes its tab. The page ends its entry and its relay connection (online.stop at pagehide), so the
+  // game leaves the lobby at once and the friend's game ends, instead of 10 minutes of "the host has paused the game".
+  await host.page.close({ runBeforeUnload: true });
+  await until(() => relay.counts().games === 0, 15000, 'the host closed its tab: the game left the lobby');
   writeFileSync(`${shots}/host.log`, host.lines.join('\n'));
   writeFileSync(`${shots}/joiner.log`, joiner.lines.join('\n'));
 } finally {
