@@ -32,6 +32,10 @@ import fixtures  # noqa: E402
 import smoke_run  # noqa: E402
 
 WANT = 70
+TRAINING = ["1000 click 45 165", "wait popup", "1000 click 148 156",   # manager's menu, Squad
+            "5000 click 307 527", "7500 dump {d}/training.bmp",          # Training
+            "8000 click 445 135", "10500 dump {d}/training2.bmp",        # the page button, between View and Coaches
+            "11000 quit"]
 SQUAD = ["1000 click 45 165", "wait popup", "1000 click 148 156",   # manager's menu, Squad
          "5000 click 717 135", "6500 click 715 493",                   # Filter, Include Reserves (first team only before)
          "8500 dump {d}/squad.bmp", "9000 quit"]
@@ -80,20 +84,36 @@ def damaged_load(program, game, work, save, name, change):
     return r.stderr
 
 
+def part_players(save):
+    """The count of players that the part bosman_squads.dat of the save lists."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "tools", "save"))
+    import savfile  # noqa: E402
+    part = savfile.Sav(save).read_member("bosman_squads.dat")
+    clubs, = struct.unpack_from("<I", part, 8)
+    at, total = 12, 0
+    for _ in range(clubs):
+        n, = struct.unpack_from("<I", part, at + 4)
+        total, at = total + n, at + 8 + 4 * n
+    return total
+
+
 def club_twice(part):
-    """The same size, the one club named twice: its first 10 players, then the club again with the next 8."""
+    """The same size, the one club named twice: its first 10 players, then the club again with all but the last two of
+    the rest (two entry heads take the place of two players)."""
     club, n = struct.unpack_from("<II", part, 12)
     ids = part[20:20 + 4 * n]
-    body = struct.pack("<II", club, 10) + ids[:40] + struct.pack("<II", club, 8) + ids[40:72]
+    b = n - 12
+    body = struct.pack("<II", club, 10) + ids[:40] + struct.pack("<II", club, b) + ids[40:40 + 4 * b]
     return struct.pack("<III", 1, 12 + len(body), 2) + body
 
 
 def other_club_too(part):
     """The same size, a player under two clubs, as a loan between two clubs with extra slots writes him (review
-    C139): the club's first 10 players, then another club (id 47) with the club's first player and 7 more."""
+    C139): the club's first 10 players, then another club (id 47) with the club's first player and more of the rest."""
     club, n = struct.unpack_from("<II", part, 12)
     ids = part[20:20 + 4 * n]
-    body = struct.pack("<II", club, 10) + ids[:40] + struct.pack("<II", 47, 8) + ids[:4] + ids[40:68]
+    b = n - 12
+    body = struct.pack("<II", club, 10) + ids[:40] + struct.pack("<II", 47, b) + ids[:4] + ids[40:40 + 4 * (b - 1)]
     return struct.pack("<III", 1, 12 + len(body), 2) + body
 
 
@@ -143,6 +163,11 @@ def main(argv):
             ("75: a player loaned in from a club where he has a number gets a number at the club (review C140)",
              bool(re.search(r"loan in of staff \d+: in an extra slot 1, number at the club [1-9]\d* ", r75.stderr)),
              (re.findall(r"squad size test: loan in of .*", r75.stderr) or ["no line"])[0]),
+            ("75: a fringe youngster set up on the second page keeps his schedule and number and goes back to his extra "
+             "slot (review C141)",
+             bool(re.search(r"pages: staff \d+ \(age \d+\) on the first page 0, on the second 1; schedule (\d+) set to "
+                            r"(\d+), now \2; number now 77; back in an extra slot 1", r75.stderr)),
+             (re.findall(r"squad size test: pages: .*", r75.stderr) or ["no line"])[0]),
             ("50: the save has no such part",
              bool(save50) and "bosman_squads.dat" not in smoke_run.save_parts(save50), ""),
         ]
@@ -154,13 +179,26 @@ def main(argv):
             checks += [
                 ("after the load the loaned player is still in his extra slot, and end_loan gives him back to the club",
                  bool(ended) and ended.groups() == ("1", "1"), ended.group(0) if ended else "no line"),
-                ("the load puts 20 players back into the extra slots", bool(loaded) and loaded.group(1) == "20",
-                 loaded.group(0) if loaded else "no line"),
+                ("the load puts every player of the part back into the extra slots",
+                 bool(loaded) and int(loaded.group(1)) == part_players(save75) >= 19,
+                 f"{loaded.group(0) if loaded else 'no line'}; the part lists {part_players(save75)}"),
                 ("the squad screen lists every player, those of the extra slots too (70, and one on loan in)",
                  any(int(n) >= WANT and int(x) >= 20 for n, x in listed), ", ".join("/".join(x) for x in listed)),
             ]
             if keep:
                 os.makedirs(keep, exist_ok=True)
+                for f in os.listdir(out):
+                    if f.endswith(".bmp"):
+                        shutil.copyfile(os.path.join(out, f), os.path.join(keep, f))
+            log, out, _ = load_and_play(program, game, work, save75, "training", TRAINING)
+            pages = re.findall(r"training list of club \d+, page (\d): (\d+) players of the second page", log)
+            turned = re.findall(r"training screen of club \d+ shows page (\d)", log)
+            checks += [
+                ("the Training screen lists the players of the extra slots on its second page (review C141)",
+                 any(p == "2" and int(n) >= 20 for p, n in pages), ", ".join("/".join(x) for x in pages) or "no line"),
+                ("its button Players 1-50 / Players 51-75 turns the page", bool(turned), ", ".join(turned) or "no click"),
+            ]
+            if keep:
                 for f in os.listdir(out):
                     if f.endswith(".bmp"):
                         shutil.copyfile(os.path.join(out, f), os.path.join(keep, f))
