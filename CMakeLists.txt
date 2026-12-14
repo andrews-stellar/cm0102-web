@@ -135,6 +135,10 @@ if(NOT WIN32)
     add_executable(injury_knock_test tests/injury/test_injury_knock.c src/recomp_rt/win/injury_knock.c)
     target_include_directories(injury_knock_test PRIVATE src/recomp_rt/win)
     add_test(NAME injury_knock COMMAND injury_knock_test)
+    # A browser host's save when it leaves the page: only inside the human turn (review C154).
+    add_executable(leave_save_test tests/leavesave/test_leave_save.c src/recomp_rt/win/leave_save.c)
+    target_include_directories(leave_save_test PRIVATE src/recomp_rt/win)
+    add_test(NAME leave_save COMMAND leave_save_test)
     # 0.8.0 slice 18: the pure logic of the screen fixes (text size, rating bands, assist and GD texts, layouts).
     add_executable(screen_text_test tests/screens/test_screen_text.c src/recomp_rt/win/screen_text.c)
     target_include_directories(screen_text_test PRIVATE src/recomp_rt/win)
