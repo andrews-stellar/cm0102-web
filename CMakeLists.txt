@@ -1038,9 +1038,9 @@ if(EXISTS "${CM0102_EXE}")
     if(WIN32)
         set(RECOMP_HOST src/recomp_rt/host/win32.c src/recomp_rt/host/net_win32.c)
     elseif(EMSCRIPTEN)
-        # The browser (web/): the POSIX host, the page's calls (web.c) and the sockets (a page opens none: the
-        # online games are not offered there).
-        set(RECOMP_HOST src/recomp_rt/host/posix.c src/recomp_rt/host/web.c src/recomp_rt/host/net_posix.c)
+        # The browser (web/): the POSIX host, the page's calls (web.c) and the network inside the tab (net_web.c:
+        # online play through the page's WebSockets, docs/specs/2026-12-14-browser-online-play-spec.md).
+        set(RECOMP_HOST src/recomp_rt/host/posix.c src/recomp_rt/host/web.c src/recomp_rt/host/net_web.c)
     else()
         set(RECOMP_HOST src/recomp_rt/host/posix.c src/recomp_rt/host/net_posix.c)
     endif()

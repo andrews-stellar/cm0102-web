@@ -20,7 +20,8 @@ import { mountTacticsPanel } from './tactics.js';
 import { createSetSync, listDataSets } from './datasets.js';
 import { createCloudSync, downloadCloudSave, keepInCloud, legalLinks, mountAccount, plansHtml, tidyCopies } from './account.js';
 import { inviteKind, keptAccess, scoutAccess } from './scout.js';
-import { badgeHtml, earlyState, lockedHtml } from './early.js';
+import { badgeHtml, earlyState, legendState, lockedHtml } from './early.js';
+import { createOnline } from './online.js';
 import { mountGameColours } from './gamecolours.js';
 import { mountSettings } from './settings.js';
 import { createOptionStore, optionsOfText, withOptions } from './gameoptions.js';
@@ -1954,8 +1955,25 @@ function runEngine(files, info) {
   const jspi = info.chosen.suspend === 'jspi' && typeof WebAssembly.Suspending === 'function';
   const unwatch = jspi ? watchSuspending() : () => {};
   if (jspi && !/[?&]soundrest=0\b/.test(location.search)) quietSound();      // ui.js: no sound events while nothing sounds
+  // Online play in the browser (online.js; docs/specs/2026-12-14-browser-online-play-spec.md): the engine's network goes
+  // through this. It is on only where the server names a lobby (CM_ONLINE_URL) and, until its page (slice 3) and its
+  // line in features.js come, for a Club Legend or an admin: the server's host pass says the same. ?join=<code> opens a
+  // friend's invite: the game walks its own screens to the game (win/invite.c).
+  const online = createOnline({ base: info.online ?? '', version: info.release ?? '', log,
+    hostPass: async () => {
+      const r = await fetch('/api/online/host-pass', { method: 'POST', headers: { 'x-cm': '1' } });
+      return r.ok ? (await r.json()).pass ?? null : null;
+    } });
+  online.configure({ enabled: Boolean(info.online), allowed: () => legendState(account.me) === 'early' });
+  // A host who closes the tab or leaves the page ends the game at once (review C145): the lobby entry goes (a DELETE with
+  // keepalive) and the relay connection closes normally, so the friends get "the host left" and not ten minutes of the
+  // host away. A phone that switches apps fires no pagehide: its game waits for it (the relay's host away).
+  addEventListener('pagehide', () => online.stop());
+  const joinCode = new URLSearchParams(location.search).get('join');
+  if (joinCode && online.invite(joinCode)) log(`page: online: the invite ${joinCode.toUpperCase()}`);
   window.Module = {
     canvas,
+    cmOnline: online,
     ...(jspi ? { instantiateWasm: (imports, receive) => {
       if (!stoppableSleep(imports, unwatch)) log('page: this engine\'s sleep cannot be ended: a reload of the page keeps its memory');
       hooked = vault && lazy ? vault.instantiate(imports, receive, wasmUrl, { failed: engineFailed, waiting }) : false;

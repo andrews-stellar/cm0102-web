@@ -206,7 +206,8 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
   // --- HTTP answers ---
   function cors(req) {
     const o = req.headers.origin;
-    return o && origins.includes(o) ? { 'Access-Control-Allow-Origin': o, Vary: 'Origin' } : {};
+    // A page reads X-Bosman-Api (online.js: an answer without it is not the lobby's) only when the answer exposes it.
+    return o && origins.includes(o) ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Expose-Headers': 'X-Bosman-Api, Retry-After', Vary: 'Origin' } : {};
   }
   function json(req, res, status, body, headers = {}) {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'X-Bosman-Api': String(API), 'Cache-Control': 'no-store', ...cors(req), ...headers });

@@ -389,3 +389,5 @@ int hn_verify_server(const unsigned char *const *der, const size_t *len, int n, 
     CertCloseStore(extra, 0);
     return ok ? 0 : -1;
 }
+
+int hn_plain(hn_sock s) { (void)s; return 0; }   /* host_net.h: only the browser's relay has plain connections */
