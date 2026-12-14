@@ -215,6 +215,24 @@ int host_link_take(char *out, size_t room)
     return 1;
 }
 
+#elif defined(__EMSCRIPTEN__)
+
+/* The browser: one tab is one copy, and the page gives the link (online play in the browser, slice 2: the page's
+ * ?join=<code>, web/online.js takeLink). The invite walk of the game then runs as on the PC (win/invite.c). */
+#include <emscripten.h>
+
+EM_JS(int, js_take_link, (char *out, int room), {
+    const o = Module['cmOnline'];
+    const link = o ? o.takeLink() : '';
+    if (!link) return 0;
+    stringToUTF8(link, out, room);
+    return 1;
+});
+
+int host_link_pass(const char *user_dir, const char *link) { (void)user_dir, (void)link; return 0; }
+int host_link_listen(const char *user_dir) { (void)user_dir; return 0; }
+int host_link_take(char *out, size_t room) { return js_take_link(out, (int)room); }
+
 #else
 
 #include <errno.h>

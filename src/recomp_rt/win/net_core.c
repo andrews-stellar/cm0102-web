@@ -737,7 +737,11 @@ static void serve_listeners(void)
             hn_sock c = hooks->incoming(&a, &p);
             if (c == HN_INVALID) break;
             pending[i].listen = socks[k].handle, pending[i].s = c, pending[i].addr = a, pending[i].port = p;
-            pending[i].since = hn_ms(), pending[i].len = 0, pending[i].ready = 0;
+            /* A plain connection (host_net.h hn_plain: the standard PC game through CM01/02.app Link) sends no join
+             * block: the lobby checked its game password before the relay let it in, and its channel gets no control
+             * packets (hello 0), which the standard game would read as its own. */
+            pending[i].since = hn_ms(), pending[i].len = 0, pending[i].ready = hn_plain(c) != 0;
+            pending[i].hello = 0;
         }
     }
     for (int i = 0; i < PENDING; i++)
