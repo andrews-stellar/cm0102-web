@@ -2218,9 +2218,12 @@ function runEngine(files, info) {
       }
       // Play (play.js): a save's Play button; with a game in play, through Restart Game's path.
       const player = mountPlay({ module: () => window.Module, log, toast, restart: () => window.Module.rtRestart(), isRunning: () => running });
-      mountSavesPanel({ FS, sync, log, report: () => report, cloud: () => cloud, promo: () => (cloud ? null : account.promo()),
+      const savesPanel = mountSavesPanel({ FS, sync, log, report: () => report, cloud: () => cloud, promo: () => (cloud ? null : account.promo()),
         openPromo: () => { $('saves').close(); account.open(); }, edit: (name) => editor.openSave(name), play: player,
-        review, t, tn, onLanguage });
+        review, t, tn, onLanguage,
+        // Download for the PC game (pcsave.js): early access 'plain-pc-download'.
+        pc: { access: () => featureAccess('plain-pc-download'), signIn: () => account.open() } });
+      account.onAccountChange(() => savesPanel.redraw());
       mountTacticsPanel({ FS, sync, log, cloud: () => tacticSync });
       // A new version on the server (release.js): a button in the bar loads it the way Restart Game does, the saves
       // stored first; with a game in play the page asks first. The page never loads it by itself.

@@ -1567,4 +1567,12 @@ export default {
   "Watch your year": "Ver tu año",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Este dispositivo no puede dar tanta memoria a una página del navegador: un reproductor de TV o un teléfono antiguo a menudo no puede, sea cual sea la versión del navegador. El juego funciona en un ordenador, un iPad o un teléfono reciente.",
   "The game files are in this browser already, apart from a few small ones ({size}).": "Los archivos del juego ya están en este navegador, salvo unos pocos pequeños ({size}).",
+  "Download for the PC game": "Descargar para el juego de PC",
+  "A copy of a save that the PC game without the Bosman Edition loads with its fixtures and results.": "Una copia de una partida que el juego de PC sin la Bosman Edition carga con sus partidos y resultados.",
+  "the part {part} of the save is damaged": "la parte {part} de la partida está dañada",
+  "it has {n} parts in the PC game, more than the {max} it takes": "tiene {n} partes en el juego de PC, más de las {max} que admite",
+  "it is too large for the PC game": "es demasiado grande para el juego de PC",
+  "Download for the PC game (without the Bosman Edition)": "Descargar para el juego de PC (sin la Bosman Edition)",
+  "Downloaded {name} for the PC game without the Bosman Edition (CM 01/02 3.9.68). Put it in the game's saves folder.": "Descargada {name} para el juego de PC sin la Bosman Edition (CM 01/02 3.9.68). Ponla en la carpeta de partidas del juego.",
+  "{name} could not be made for the PC game: {why}": "No se pudo preparar {name} para el juego de PC: {why}",
 };

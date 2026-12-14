@@ -1567,4 +1567,12 @@ export default {
   "Watch your year": "Se ditt år",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Den här enheten kan inte ge en webbsida så mycket minne: en tv-box eller en äldre telefon klarar det ofta inte, oavsett webbläsarens version. Spelet fungerar på en dator, en iPad eller en nyare telefon.",
   "The game files are in this browser already, apart from a few small ones ({size}).": "Spelfilerna finns redan i den här webbläsaren, förutom några små ({size}).",
+  "Download for the PC game": "Ladda ner för PC-spelet",
+  "A copy of a save that the PC game without the Bosman Edition loads with its fixtures and results.": "En kopia av ett sparat spel som PC-spelet utan Bosman Edition läser in med matcher och resultat.",
+  "the part {part} of the save is damaged": "delen {part} av det sparade spelet är skadad",
+  "it has {n} parts in the PC game, more than the {max} it takes": "det har {n} delar i PC-spelet, fler än de {max} det tar",
+  "it is too large for the PC game": "det är för stort för PC-spelet",
+  "Download for the PC game (without the Bosman Edition)": "Ladda ner för PC-spelet (utan Bosman Edition)",
+  "Downloaded {name} for the PC game without the Bosman Edition (CM 01/02 3.9.68). Put it in the game's saves folder.": "{name} har laddats ner för PC-spelet utan Bosman Edition (CM 01/02 3.9.68). Lägg det i spelets mapp för sparade spel.",
+  "{name} could not be made for the PC game: {why}": "{name} kunde inte göras för PC-spelet: {why}",
 };

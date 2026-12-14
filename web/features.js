@@ -44,6 +44,9 @@ export const FEATURES = [
   { key: 'season-review', name: 'Season review',
     title: 'Season review', where: 'saves',
     line: 'A finished season of a save, and a picture to share.' },         // Saved games and Squad Hub: a finished season of a save, and a picture to share (review.js)
+  { key: 'plain-pc-download', name: 'Download for the PC game (without the Bosman Edition)',
+    title: 'Download for the PC game', where: 'saves',
+    line: 'A copy of a save that the PC game without the Bosman Edition loads with its fixtures and results.' },   // Saved games, a save's ⋯ menu: the copy for CM 01/02 3.9.68 (pcsave.js)
   // Each new game option is a feature (settings.js GROUPS, its fifth field): its row in Settings, Options.
   { key: 'uncapped-attributes', name: 'Option: attributes above 20',
     title: 'Attributes above 20', where: 'patches',

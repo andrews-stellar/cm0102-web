@@ -4,7 +4,7 @@
 // player who has it not yet (early access). On a computer and a phone.
 // Needs Playwright: NODE_PATH=$(npm root -g) node web/test/review-check.mjs [screenshot folder]
 import { createRequire } from 'node:module';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -108,7 +108,8 @@ try {
     // The ⋯ menu: Edit in Squad Hub, then Delete in red; Escape closes it.
     await p.click(`${JUVE_ROW} button[data-more]`);
     const items = await p.$$eval(`${JUVE_ROW} .menu:not([hidden]) button`, (bs) => bs.map((b) => `${b.textContent}${b.classList.contains('danger') ? '!' : ''}`));
-    check(`${label}: ⋯ opens Edit in Squad Hub and Delete, last and in red`, items.join('|') === 'Edit in Squad Hub|Delete!', items.join('|'));
+    check(`${label}: ⋯ opens Edit in Squad Hub, Download for the PC game and Delete, last and in red`,
+      items.join('|') === 'Edit in Squad Hub|Download for the PC game (without the Bosman Edition)|Delete!', items.join('|'));
     await shot(p, `${label}-saves`);
     await p.keyboard.press('Escape');
     check(`${label}: Escape closes the menu, not the dialog`, (await p.$$(`${JUVE_ROW} .menu:not([hidden])`)).length === 0 && await p.isVisible('#saves[open]'));
@@ -276,6 +277,68 @@ try {
   await p2.waitForSelector('#review[open] .rv-seasons li', { timeout: 15000 });
   check('a Club Legend: the review, with the Early access badge', Boolean(await p2.$('#review-title .early-badge')));
   await ctx2.close();
+  // Download for the PC game (pcsave.js, features.js 'plain-pc-download'): from a save's ⋯ menu, a copy whose merged
+  // fixtures part is split into one part a year (the plain game's), beside a Download that stays byte for byte the save.
+  const members = (bytes) => {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), out = [];
+    for (let k = 0; k < dv.getInt32(8, true); k++) {
+      const o = 12 + k * 0x10c;
+      out.push(Buffer.from(bytes.subarray(o + 8, o + 0x10c)).toString('latin1').split('\0')[0]);
+    }
+    return out;
+  };
+  const pcPage = async (me) => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 820 }, acceptDownloads: true });
+    const { p: pp, errors } = await pageWith(c, me);
+    await pp.click('#saves-open');
+    await pp.click(`${JUVE_ROW} button[data-more]`);
+    return { c, pp, errors };
+  };
+  const fileOf = async (dl) => readFileSync(await dl.path());
+  {
+    const { c, pp, errors } = await pcPage(null);
+    const item = await pp.$(`${JUVE_ROW} .menu:not([hidden]) button[data-pc]`);
+    check('open: a save\'s ⋯ has Download for the PC game, no badge', Boolean(item) && !(await item.$('.early-badge')));
+    const dl = pp.waitForEvent('download', { timeout: 15000 });
+    await item.click();
+    const got = await dl, bytes = await fileOf(got), names = members(bytes);
+    check('open: the copy is named "<save> PC.sav"', got.suggestedFilename() === 'Juventus 2002-05-30 PC.sav', got.suggestedFilename());
+    check('open: the copy has a fixtures part a year and no merged part', ['fixtures_2001.tmp', 'fixtures_2002.tmp', 'fixtures_2003.tmp'].every((n) => names.includes(n))
+      && !names.some((n) => n.endsWith('.parts')), names.join(', '));
+    await pp.waitForFunction(() => /for the PC game without the Bosman Edition/.test(document.getElementById('saves-note').textContent), null, { timeout: 5000 }).catch(() => {});
+    check('open: Saved games says what the copy is for', /for the PC game without the Bosman Edition/.test(await pp.textContent('#saves-note')));
+    await shot(pp, 'pc-open');
+    const dl2 = pp.waitForEvent('download', { timeout: 15000 });
+    await pp.click(`${JUVE_ROW} button[data-kind="save"]`);
+    const plain = await fileOf(await dl2);
+    check('open: Download still gives the save byte for byte (its merged part with it)', plain.equals(Buffer.from(withCareer)) && members(plain).includes('fixtures_#.tmp.parts'));
+    check('open: no page errors', errors.length === 0, errors.join(' | '));
+    await c.close();
+  }
+  {
+    const { c, pp } = await pcPage({ auth: true, user: { email: 'legend@example.com', cloud: false, level: 'legend' }, offer: OFFER, maxSaves: 30, early: { legend: true, features: { 'plain-pc-download': LATER } } });
+    check('a Club Legend: Download for the PC game with the Early access badge', Boolean(await pp.$(`${JUVE_ROW} .menu:not([hidden]) button[data-pc] .early-badge`)));
+    await shot(pp, 'pc-legend');
+    await c.close();
+  }
+  {
+    const { c, pp } = await pcPage({ auth: true, user: { email: 'free@example.com', cloud: false }, offer: OFFER, maxSaves: 30, early: { legend: false, features: { 'plain-pc-download': LATER } } });
+    const downloads = [];
+    pp.on('download', (d) => downloads.push(d));
+    const locked = await pp.$(`${JUVE_ROW} .menu:not([hidden]) .pc-locked`);
+    check('a player who has it not yet: the locked line in the ⋯ menu, no button', Boolean(locked) && /everyone from/.test(await locked.textContent())
+      && !(await pp.$(`${JUVE_ROW} button[data-pc]`)));
+    await shot(pp, 'pc-locked');
+    await locked.click();
+    await pp.waitForTimeout(500);
+    check('a player who has it not yet: a press makes nothing', downloads.length === 0, `${downloads.length} downloads`);
+    await c.close();
+  }
+  {
+    const { c, pp } = await pcPage({ auth: true, user: null, offer: OFFER, early: { legend: false, features: { 'plain-pc-download': LATER } } });
+    check('signed out: the locked line with Sign in', Boolean(await pp.$(`${JUVE_ROW} .menu:not([hidden]) .pc-locked [data-early-signin]`)) && !(await pp.$(`${JUVE_ROW} button[data-pc]`)));
+    await c.close();
+  }
   // German, Dutch, French and Spanish (the longest labels) on a small phone (360 px; CI's fonts are wider than a
   // desktop's): the row's buttons one height on one line, ⋯ with them, the review and its picture inside the width.
   for (const code of ['de', 'nl', 'fr', 'es']) {
