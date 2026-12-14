@@ -296,8 +296,15 @@ static void this_game(void)
     CHECK(rules_read(save, &set) == 1 && set.value[RULE_MANAGE_ANY_TEAM] == 1 && set.value[RULE_INFLATION] == 0);
     rules_take(&set);
     CHECK(rule_on(RULE_MANAGE_ANY_TEAM));
-    /* Off again: with every rule off the save has no part, as before. */
-    CHECK(rules_set_game_word(row(RULE_MANAGE_ANY_TEAM), 0) == 1 && !rule_on(RULE_MANAGE_ANY_TEAM));
+    /* Manage any team goes from off to on only (review C126): a human may by then manage a club of a nation that was
+     * not loaded, which only the rule lets the game manage (manager_options.c, fix_missing_jobs 0x69d09b). */
+    CHECK(rule_game_can_turn(row(RULE_MANAGE_ANY_TEAM), 0) == 0 && rule_game_can_turn(row(RULE_MANAGE_ANY_TEAM), 1) == 1);
+    CHECK(rules_set_game_word(row(RULE_MANAGE_ANY_TEAM), 0) == 0 && rule_on(RULE_MANAGE_ANY_TEAM));
+    rules_take(&(RuleSet){0});          /* a game with all rules off again */
+    CHECK(!rules_part_needed());
+    /* The other five go both ways: off again, and with every rule off the save has no part, as before. */
+    CHECK(rules_set_game_word(row(RULE_FITNESS), 1) == 1 && rule_game_can_turn(row(RULE_FITNESS), 0) == 1);
+    CHECK(rules_set_game_word(row(RULE_FITNESS), 0) == 1 && !rule_on(RULE_FITNESS));
     CHECK(!rules_part_needed());
 
     /* A game with other rules on keeps them; only the one switched changes. */

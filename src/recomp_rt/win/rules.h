@@ -55,6 +55,7 @@ int rule_game_word(const RuleRow *r);                         /* the word of the
  * access (web/features.js 'rules-this-game'): the page opens it (rt_web_rules_this_game). Locked by default in the
  * browser until the page says, open in a native build. */
 int rule_game_changeable(const RuleRow *r);                   /* 1 for the six */
+int rule_game_can_turn(const RuleRow *r, int word);           /* 1: the game in play may take this word now */
 int rules_set_game_word(const RuleRow *r, int word);          /* the game's own value: 1 changed, 0 not (no game, not
                                                                  one of the six, a word the row has not, the same) */
 int rules_set_game_key(const char *key, const char *word);    /* the same by settings.txt key and word (a test aid) */

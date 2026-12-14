@@ -96,6 +96,12 @@ int rule_game_changeable(const RuleRow *r)
     return 0;
 }
 
+int rule_game_can_turn(const RuleRow *r, int word)
+{
+    (void)word;
+    return rule_game_changeable(r);
+}
+
 void rules_this_game_open(int open) { this_game_open = open != 0; }
 int rules_this_game_is_open(void) { return this_game_open; }
 
