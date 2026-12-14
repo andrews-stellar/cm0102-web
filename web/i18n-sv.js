@@ -1567,4 +1567,7 @@ export default {
   "Watch your year": "Se ditt år",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Den här enheten kan inte ge en webbsida så mycket minne: en tv-box eller en äldre telefon klarar det ofta inte, oavsett webbläsarens version. Spelet fungerar på en dator, en iPad eller en nyare telefon.",
   "The game files are in this browser already, apart from a few small ones ({size}).": "Spelfilerna finns redan i den här webbläsaren, förutom några små ({size}).",
+  "Rules of the game in play": "Regler för det pågående spelet",
+  "Six rules can change for the game you play, in the game's Options box, Rules tab.": "Sex regler kan ändras för spelet du spelar, i spelets Options-ruta, fliken Rules.",
+  "Rules": "Regler",
 };

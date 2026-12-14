@@ -78,6 +78,12 @@
  * next new game, as the Changing rules row (rules_open says when they can change). The Rules button of Setup Game opens
  * the box on this tab. In a running game a column in grey shows the game's own value, which does not change. The
  * program of a joiner runs no game, so it shows a line of text in place of the list.
+ * This game (the owner's decision of 14 December 2026): six rule options can change for the game in play
+ * (rule_game_changeable, rules.c). Where this_game_open says so, their cell of the game's own value is a button; a
+ * click asks the original's confirm (as Kick, code RULE_CODE), and Yes sets the game's value (rules_set_game_word), which
+ * the next save carries in bosman_rules.dat. Not offered in a network game, hosted or joined (the other managers did not
+ * agree to it), and not before the page opens it (early access, web/features.js 'rules-this-game'). The confirm's text
+ * blocks are made at the first such click, as Kick's (Q152: no click, no block).
  * A build puts the first row back with Area::set_scroll_row 0x403320, which 0x403600 reads (area +0x1fc); the first
  * row of now is at +0xb96 of the area (the scrollbar, +0xb7a, word 7).
  *
@@ -169,6 +175,8 @@ extern const uint32_t rt_site_options_item, rt_site_main_poll;
 #define RULE_ID 0x7d7au             /* data: row of rule_rows * 16 + the word */
 #define COPY_ID 0x7d63u             /* the Copy link button of the invite link (0.7.1, #137) */
 #define KICK_CODE 0x7d              /* the confirm's code; the original's codes are below 0x40 */
+#define RULE_CODE 0x7e              /* the confirm of a rule of this game */
+#define RULE_GAME_ID 0x7d7bu        /* data: row of rule_rows * 16 + the new word of the game in play */
 #define CONFIRM_PUSH 0x591840u      /* cdecl (title, heading, text, 1, colour, colour, code) */
 #define GAME_TITLE 0x839570u        /* cdecl (): the title text (0x7643a0) */
 #define HEADING_COLOUR 0x839590u    /* cdecl (x) (0x76437d) */
@@ -687,6 +695,24 @@ static void save_password(void)
 }
 
 /* Kick: the original's confirm box over the Options box. */
+/* The original's confirm box over the options box, with a question and a code that its answer carries. The text
+ * blocks are made at the first question, after a click of the player. */
+static void confirm_ask(const char *q, uint32_t code)
+{
+    static uint32_t heading, question;
+    if (!heading) {
+        heading = win_static_alloc(32);
+        question = win_static_alloc(160);
+        win_put_str(heading, "Please Confirm", 32);
+    }
+    win_put_str(question, q, 160);
+    uint32_t one[1] = {1}, zero[1] = {0};
+    uint32_t args[7] = {call(GAME_TITLE, 0, NULL), heading, question, 1, call(HEADING_COLOUR, 1, one),
+                        call(HEADING_COLOUR, 1, zero), code};
+    call(CONFIRM_PUSH, 7, args);                /* its result is not a status (0x59192a..0x591938) */
+    fprintf(stderr, "recomp: options box: %s\n", q);
+}
+
 static void ask_kick(int slot)
 {
     NetManager m[MANAGERS];
@@ -698,12 +724,6 @@ static void ask_kick(int slot)
             snprintf(kick_name, sizeof kick_name, "%s", m[i].name);
         }
     if (!kick_slot) return;
-    static uint32_t heading, question;
-    if (!heading) {
-        heading = win_static_alloc(32);
-        question = win_static_alloc(160);
-        win_put_str(heading, "Please Confirm", 32);
-    }
     char q[160];
     int managers = 0;
     for (int i = 0; i < n; i++)
@@ -711,12 +731,7 @@ static void ask_kick(int slot)
     if (managers > 1) snprintf(q, sizeof q, "Kick %s? Their clubs go on holiday.", kick_name);
     else if (managers == 1) snprintf(q, sizeof q, "Kick %s? Their club goes on holiday.", kick_name);
     else snprintf(q, sizeof q, "Kick this new human manager? They have no club yet.");
-    win_put_str(question, q, 160);
-    uint32_t one[1] = {1}, zero[1] = {0};
-    uint32_t args[7] = {call(GAME_TITLE, 0, NULL), heading, question, 1, call(HEADING_COLOUR, 1, one),
-                        call(HEADING_COLOUR, 1, zero), KICK_CODE};
-    call(CONFIRM_PUSH, 7, args);                /* its result is not a status (0x59192a..0x591938) */
-    fprintf(stderr, "recomp: options box: %s\n", q);
+    confirm_ask(q, KICK_CODE);
 }
 
 /* The answer of the Kick confirm, at the box's input with no widget. 1 when there was one. */
@@ -746,6 +761,13 @@ static int rules_open(void)
     return season_code_on() && !net_session_joined() && (season_game_on() || node_slot(1) == 1);
 }
 
+/* A rule of the game in play can change (see the head of this file): a single-player game, the page's early access. */
+static int this_game_open(void)
+{
+    return season_code_on() && season_game_on() && !net_session_hosting() && !net_session_joined() &&
+           rules_this_game_is_open();
+}
+
 static uint32_t area_at(int a) { return display() + AREAS + (uint32_t)a * AREA_SIZE; }
 
 /* The first row of the scrolling area now, or -1 with no scrollbar. */
@@ -763,11 +785,16 @@ static void line_label(int a, int column, int line, uint32_t style, uint32_t fra
     call_this(CELL_LABEL, SCREENS, 9, l);
 }
 
-static void line_button(int a, int column, int line, uint32_t green, const char *s, int row, int word)
+static void line_button_id(int a, int column, int line, uint32_t colour, const char *s, uint32_t id, int row, int word)
 {
-    uint32_t b[11] = {(uint32_t)a, (uint32_t)column, (uint32_t)line, 1, 0, 0xc, 2, green, text(s), RULE_ID,
+    uint32_t b[11] = {(uint32_t)a, (uint32_t)column, (uint32_t)line, 1, 0, 0xc, 2, colour, text(s), id,
                       (uint32_t)(row * 16 + word)};
     call_this(CELL_BUTTON, SCREENS, 11, b);
+}
+
+static void line_button(int a, int column, int line, uint32_t green, const char *s, int row, int word)
+{
+    line_button_id(a, column, line, green, s, RULE_ID, row, word);
 }
 
 /* A word of a rule option as the list shows it. */
@@ -791,8 +818,9 @@ static void rules_list(int first, uint32_t green, uint32_t light)
         box_text(ROW_X1 + 4, 198, row_x2, 218, 1, 0, 1, 1, light, "They are set on the host's computer.");
         return;
     }
-    int game = season_game_on(), open = rules_open();
-    const char *head = game   ? "Grey: this game, fixed. Buttons: your next new game."
+    int game = season_game_on(), open = rules_open(), now_open = this_game_open();
+    const char *head = game && now_open ? "This game: grey is fixed, a button changes it. Right: next new game."
+                       : game ? "Grey: this game, fixed. Buttons: your next new game."
                        : open ? "For your next new game. A game keeps its rules from start to end."
                               : "Setup Game sets the rules of a new game.";
     if (failed_rule) head = "Not saved: settings.txt cannot be written";
@@ -812,8 +840,10 @@ static void rules_list(int first, uint32_t green, uint32_t light)
         int word = rule_next_word(r), words = rule_words(r);
         char s[24];
         if (game) {
-            rule_text(r, rule_game_word(r), s, sizeof s);
-            line_label(a, 1, line, 1, 0, 0xc, 2, grey, s);
+            int gw = rule_game_word(r);
+            rule_text(r, gw, s, sizeof s);
+            if (now_open && rule_game_changeable(r)) line_button_id(a, 1, line, green, s, RULE_GAME_ID, i, !gw);
+            else line_label(a, 1, line, 1, 0, 0xc, 2, grey, s);
         }
         line_label(a, 0, line, 1, 0, 1, 2, ink, r->label);
         if (words == 2) {
@@ -830,6 +860,12 @@ static void rules_list(int first, uint32_t green, uint32_t light)
             if (open && word + 1 < words) line_button(a, c1 + 2, line, green, ">", i, word + 1);
         }
         line++;
+    }
+    if (game) {                                     /* the check of this game's buttons (rules_this_game_run.py) */
+        int n = 0;
+        for (int i = 0; now_open && i < rule_row_count; i++) n += rule_game_changeable(&rule_rows[i]);
+        if (n) fprintf(stderr, "recomp: options box: rules of this game: %d can change\n", n);
+        else fprintf(stderr, "recomp: options box: rules of this game: fixed\n");
     }
     scroll_area = a;
     uint32_t row[1] = {(uint32_t)first};
@@ -848,6 +884,39 @@ static void set_rule(int row, int word)
     if (ok < 0) options_set(r->option, old);        /* the file cannot be written: only the memory changes back */
     failed_rule = ok < 0;
     fprintf(stderr, "recomp: option %s = %s (%d)\n", r->key, value, ok);
+}
+
+/* A click on the game's own value of a rule that can change: the confirm. */
+static int rule_game_row = -1, rule_game_word_asked;
+
+static int ask_rule_game(int row, int word)
+{
+    rule_game_row = -1;
+    if (!this_game_open() || row < 0 || row >= rule_row_count || !rule_game_changeable(&rule_rows[row]) ||
+        word < 0 || word >= rule_words(&rule_rows[row]) || word == rule_game_word(&rule_rows[row]))
+        return 0;
+    rule_game_row = row;
+    rule_game_word_asked = word;
+    char q[160];
+    snprintf(q, sizeof q, "%s \"%s\" for this game? Your next save keeps it.", word ? "Turn on" : "Turn off",
+             rule_rows[row].label);
+    confirm_ask(q, RULE_CODE);
+    return 1;
+}
+
+/* The answer of that confirm, at the box's input with no widget. 1 when there was one. */
+static int rule_game_answer(void)
+{
+    if (rd32(g_mem, CONFIRM_CODE) != RULE_CODE) return 0;
+    uint32_t button = rd32(g_mem, CONFIRM_BUTTON);
+    wr32(g_mem, CONFIRM_CODE, 0);
+    wr32(g_mem, CONFIRM_BUTTON, 0);
+    if (button == 2 && rule_game_row >= 0 && this_game_open())
+        rules_set_game_word(&rule_rows[rule_game_row], rule_game_word_asked);
+    else if (rule_game_row >= 0)
+        fprintf(stderr, "recomp: options box: rule %s for this game: no\n", rule_rows[rule_game_row].key);
+    rule_game_row = -1;
+    return 1;
 }
 
 /* The first row that a tab of switch rows shows, and its strip with the scrollbar when not every row fits. */
@@ -1027,7 +1096,7 @@ static void options_input(void)
 {
     int16_t w = (int16_t)rt_arg(0);
     uint32_t r = 0;
-    if (w < 0 && kick_answer()) {
+    if (w < 0 && (kick_answer() || rule_game_answer())) {
         handled_press = win_press_count();          /* a held Yes or No does not click in the box below */
         rt_ret_cdecl(REBUILD);
         return;
@@ -1083,6 +1152,8 @@ static void options_input(void)
             set_slot(0, data);
             set_slot(2, 0);
             r = REBUILD;
+        } else if (id == RULE_GAME_ID) {
+            r = ask_rule_game((int)(data / 16), (int)(data % 16)) ? 0xfffffffcu : REBUILD;   /* as Kick */
         } else if (id == RULE_ID) {
             set_rule((int)(data / 16), (int)(data % 16));
             r = REBUILD;

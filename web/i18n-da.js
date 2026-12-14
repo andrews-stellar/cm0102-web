@@ -1567,4 +1567,7 @@ export default {
   "Watch your year": "Se dit år",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Denne enhed kan ikke give en browserside så meget hukommelse: en tv-boks eller en ældre telefon kan det ofte ikke, uanset browserens version. Spillet kører på en computer, en iPad eller en nyere telefon.",
   "The game files are in this browser already, apart from a few small ones ({size}).": "Spilfilerne ligger allerede i denne browser, bortset fra nogle få små ({size}).",
+  "Rules of the game in play": "Regler for det igangværende spil",
+  "Six rules can change for the game you play, in the game's Options box, Rules tab.": "Seks regler kan ændres for det spil, du spiller, i spillets Options-vindue, fanen Rules.",
+  "Rules": "Regler",
 };

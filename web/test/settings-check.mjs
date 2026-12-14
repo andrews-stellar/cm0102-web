@@ -197,6 +197,50 @@ try {
     await shot(q, `early-${what.replace(/[^a-z]+/g, '-')}`);
     await c.close();
   }
+  // The rules of the game in play (features.js 'rules-this-game'): Settings, Options has its row (where to change them)
+  // with the badge for a Club Legend, the locked line in its place below Club Legend and signed out, no badge when open;
+  // the engine gets the page's word (rt_web_rules_this_game: 1 open, 0 locked), so the game's Rules tab follows it.
+  const rulesOut = { auth: true, user: null, offer: { free: false }, maxSaves: 0, early: { legend: false, features: { 'rules-this-game': soon } } };
+  for (const [what, me] of [['rules of this game, a Club Legend', member(true, { 'rules-this-game': soon })],
+    ['rules of this game, no Club Legend', member(false, { 'rules-this-game': soon })],
+    ['rules of this game, signed out', rulesOut], ['rules of this game, open', member(false, {})]]) {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+    await c.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(me) }));
+    const q = await c.newPage();
+    q.on('pageerror', (e) => errors.push(e.message));
+    await q.goto(site.BASE);
+    await q.evaluate(() => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); });
+    await q.reload();
+    await q.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+    if (await q.locator('#go').isVisible().catch(() => false)) await q.click('#go');
+    await q.waitForFunction(() => window.__fake, null, { timeout: 30000 });
+    await q.waitForTimeout(600);
+    await q.evaluate(() => document.getElementById('settings-open').click());
+    await q.waitForSelector('#account[open]');
+    const block = q.locator('#settings-game [data-feature="rules-this-game"]');
+    const there = await block.count();
+    const text = there ? await block.innerText() : '';
+    const badge = await block.locator('.early-badge').count();
+    const locked = await block.locator('.early-locked').count();
+    const signIn = await block.locator('[data-early-signin]').count();
+    const words = await q.evaluate(() => window.__rulesThisGame);
+    const last = words.at(-1);
+    const where = /Rules of the game in play/.test(text) && /Rules tab/.test(text);
+    if (what.endsWith('a Club Legend')) {
+      check(`${what}: the row, where to change them, and the Early access badge; the engine has it open`,
+        there === 1 && where && badge === 1 && locked === 0 && last === 1, `${there} ${text.slice(0, 120)} badge ${badge} ${JSON.stringify(words)}`);
+    } else if (what.endsWith('open')) {
+      check(`${what}: the row, no badge; the engine has it open`, there === 1 && where && badge === 0 && locked === 0 && last === 1,
+        `${there} badge ${badge} ${JSON.stringify(words)}`);
+    } else {
+      check(`${what}: the locked line in place of the words${what.endsWith('out') ? ', with Sign in' : ''}; the engine has it locked`,
+        there === 1 && /Rules of the game in play/.test(text) && !/Rules tab/.test(text) && badge === 0 && locked === 1
+        && (what.endsWith('out') ? signIn === 1 : signIn === 0) && last === 0 && !words.includes(1),
+        `${there} ${text.slice(0, 120)} line ${locked} signin ${signIn} ${JSON.stringify(words)}`);
+    }
+    await shot(q, `early-${what.replace(/[^a-z]+/g, '-')}`);
+    await c.close();
+  }
   // Help, Colours: a shortcut to the one Colours row of Settings, Options, on a narrow phone (the supporter email
   // names that path). The row shows once the game runs (as before), the shortcut with it. The row open: the choice in view and focused; in early access for someone else: its locked line.
   for (const [what, me] of [['open', null],

@@ -1567,4 +1567,7 @@ export default {
   "Watch your year": "Guarda il tuo anno",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Questo dispositivo non può dare tanta memoria a una pagina del browser: un box TV o un telefono vecchio spesso non ci riesce, qualunque sia la versione del browser. Il gioco funziona su un computer, un iPad o un telefono recente.",
   "The game files are in this browser already, apart from a few small ones ({size}).": "I file del gioco sono già in questo browser, tranne alcuni piccoli ({size}).",
+  "Rules of the game in play": "Regole della partita in corso",
+  "Six rules can change for the game you play, in the game's Options box, Rules tab.": "Sei regole possono cambiare nella partita che giochi, nella finestra Options del gioco, scheda Rules.",
+  "Rules": "Regole",
 };

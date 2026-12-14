@@ -263,11 +263,11 @@ The rules and league structures of one season: club counts, promotion and play-o
 _Avoid_: restructure, year patch
 
 **Rule option**:
-An option that changes how the game plays, for example no foreign player limits. It is off by default, is set for each new game and stays fixed for the whole game. It is never a season rule.
+An option that changes how the game plays, for example no foreign player limits. It is off by default and is set for each new game. Most stay fixed for the whole game; six that act only from the day they are read (No complaints about a new position, Easier jobs abroad, Manage any team, Creativity and marking fixes, More real fitness, Handling and reflexes less linked) can change for the game in play on the Rules tab (the owner's decision of 14 December 2026). It is never a season rule.
 _Avoid_: rule (alone), cheat, patch
 
 **Rules tab**:
-The third tab of the Options box, beside Graphics and Game, with one row per rule option. It sets the default for a new game. The Rules button of Setup Game opens it for that game.
+The third tab of the Options box, beside Graphics and Game, with one row per rule option. It sets the default for a new game. The Rules button of Setup Game opens it for that game. In a game in play, its column of this game's values has a button for each rule that can change for that game.
 _Avoid_: rules screen, settings
 
 **Rules table**:

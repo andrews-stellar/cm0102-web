@@ -72,6 +72,12 @@ export const FEATURES = [
   { key: 'history-appearances', name: 'Option: history appearances',
     title: 'History appearances', where: 'patches',
     line: "A player's appearances on Player History as one number, or league games only. Starts (subs) by default." },
+  // The rules of the game in play: six rule options can change for a loaded game in the game's Options box, Rules tab
+  // (options_screen.c, rules.c rule_game_changeable); the page opens them in the engine (rt_web_rules_this_game) and
+  // shows the row in Settings, Options (settings.js RULES_THIS_GAME). The owner's decision of 14 December 2026.
+  { key: 'rules-this-game', name: 'Rules of the game in play',
+    title: 'Rules of the game in play', where: 'options',
+    line: "Six rules can change for the game you play, in the game's Options box, Rules tab." },
   // Pause on injury gains levels: Off and On stay open to everyone (the engine locks it in part, options_lock_open),
   // the two new levels are Club Legends' first.
   { key: 'pause-injury-levels', name: 'Option: pause on injury levels',

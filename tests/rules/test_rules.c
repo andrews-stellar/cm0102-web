@@ -13,6 +13,8 @@ static int failures;
 static char dir[1024], save[1100], other[1100], settings[1100];
 static int season_code = 1;
 int season_code_on(void) { return season_code; }
+static int game_on;
+int season_game_on(void) { return game_on; }
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
 #define PART "bosman_rules.dat"
@@ -249,6 +251,82 @@ static void saves(uint32_t version)
     rules_reset();
 }
 
+static const RuleRow *row(int id)
+{
+    for (int i = 0; i < rule_row_count; i++)
+        if (rule_rows[i].id == id) return &rule_rows[i];
+    return NULL;
+}
+
+/* The six rules that can change for the game in play, and none other (the owner, 14 December 2026). */
+static void this_game(void)
+{
+    static const int six[] = {RULE_NO_POSITION_COMPLAINTS, RULE_JOBS_ABROAD, RULE_MANAGE_ANY_TEAM,
+                              RULE_CREATIVITY_MARKING, RULE_FITNESS, RULE_KEEPERS};
+    int n = 0;
+    for (int i = 0; i < rule_row_count; i++) n += rule_game_changeable(&rule_rows[i]);
+    CHECK(n == 6);
+    for (int i = 0; i < 6; i++) CHECK(rule_game_changeable(row(six[i])) && rule_words(row(six[i])) == 2);
+    CHECK(!rule_game_changeable(row(RULE_LOAD_ALL_PLAYERS)) && !rule_game_changeable(row(RULE_MORE_REGENS)) &&
+          !rule_game_changeable(row(RULE_INFLATION)) && !rule_game_changeable(row(RULE_POTENTIAL_GROWS)) &&
+          !rule_game_changeable(row(RULE_FIRST_SEASON_TICKETS)) && !rule_game_changeable(row(RULE_REAL_PLAYERS)));
+    CHECK(rules_this_game_is_open());   /* a native build: open */
+
+    /* No game: nothing changes. */
+    game_on = 0;
+    rules_reset();
+    CHECK(rules_set_game_word(row(RULE_FITNESS), 1) == 0 && !rule_on(RULE_FITNESS));
+
+    /* A save with no part (all off), loaded: the switch sets the game's value, the next new game keeps its own. */
+    game_on = 1;
+    container(save, 1);
+    RuleSet set;
+    CHECK(rules_read(save, &set) == 0);
+    rules_reset();                      /* season.c: no part, every rule option off */
+    options_set(OPT_RULE_MANAGE_ANY_TEAM, "off");
+    CHECK(!rules_part_needed());
+    CHECK(rules_set_game_word(row(RULE_MANAGE_ANY_TEAM), 1) == 1);
+    CHECK(rule_on(RULE_MANAGE_ANY_TEAM) && rule_game_word(row(RULE_MANAGE_ANY_TEAM)) == 1);
+    CHECK(rule_next_word(row(RULE_MANAGE_ANY_TEAM)) == 0 && !strcmp(options_string(OPT_RULE_MANAGE_ANY_TEAM), "off"));
+    CHECK(rules_set_game_word(row(RULE_MANAGE_ANY_TEAM), 1) == 0);      /* the same value: no change */
+    CHECK(rules_set_game_word(row(RULE_MANAGE_ANY_TEAM), 2) == 0);      /* no such word */
+    CHECK(rules_set_game_word(row(RULE_INFLATION), 1) == 0 && !rule_on(RULE_INFLATION));   /* not one of the six */
+    /* The next save carries it: the part, read back by the next load. */
+    CHECK(rules_part_needed() && rules_write(save) == 0);
+    CHECK(rules_read(save, &set) == 1 && set.value[RULE_MANAGE_ANY_TEAM] == 1 && set.value[RULE_INFLATION] == 0);
+    rules_take(&set);
+    CHECK(rule_on(RULE_MANAGE_ANY_TEAM));
+    /* Off again: with every rule off the save has no part, as before. */
+    CHECK(rules_set_game_word(row(RULE_MANAGE_ANY_TEAM), 0) == 1 && !rule_on(RULE_MANAGE_ANY_TEAM));
+    CHECK(!rules_part_needed());
+
+    /* A game with other rules on keeps them; only the one switched changes. */
+    options_set(OPT_RULE_INFLATION, "on");
+    options_set(OPT_RULE_FITNESS, "on");
+    rules_new_game(0);
+    CHECK(rule_on(RULE_INFLATION) && rule_on(RULE_FITNESS));
+    CHECK(rules_set_game_word(row(RULE_FITNESS), 0) == 1);
+    CHECK(rule_on(RULE_INFLATION) && !rule_on(RULE_FITNESS) && rules_part_needed());
+    CHECK(!strcmp(options_string(OPT_RULE_FITNESS), "on"));             /* settings.txt keeps the next game's value */
+    options_set(OPT_RULE_INFLATION, "off");
+    options_set(OPT_RULE_FITNESS, "off");
+    rules_reset();
+    game_on = 0;
+
+    /* By key and word (RECOMP_TEST_RULE_GAME). */
+    rules_reset();
+    game_on = 1;
+    CHECK(rules_set_game_key("goalkeeper_fix", "on") == 1 && rule_on(RULE_KEEPERS));
+    CHECK(rules_set_game_key("goalkeeper_fix", "yes") == 0 && rules_set_game_key("inflation", "on") == 0 &&
+          rules_set_game_key("no_such_rule", "on") == 0);
+    rules_reset();
+    game_on = 0;
+
+    rules_this_game_open(0);
+    CHECK(!rules_this_game_is_open());
+    rules_this_game_open(1);
+}
+
 int main(void)
 {
     snprintf(dir, sizeof dir, "%s/rules_test_XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
@@ -258,6 +336,7 @@ int main(void)
     options_load(settings);
     ids();
     new_games();
+    this_game();
     for (uint32_t version = 1; version <= 4; version++) saves(version);
     unlink(save);
     unlink(settings);
