@@ -129,6 +129,9 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       <p class="small">${esc(t('Windows may say "Windows protected your PC": click More info, then Run anyway.'))}</p>
       <p class="small">${esc(t('Untested with real 3.9.68.'))}</p>`;
     $('online-invite-close').onclick = () => { card.hidden = true; };
+    // It sits over the game: it goes by itself after a while (the game goes to the friend's game on its own).
+    clearTimeout(inviteCard.timer);
+    inviteCard.timer = setTimeout(() => { card.hidden = true; }, 30000);
   }
 
   // A friend: the host switched apps (a phone) and comes back.

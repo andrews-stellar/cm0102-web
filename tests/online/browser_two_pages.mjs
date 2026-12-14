@@ -44,7 +44,7 @@ await new Promise((r) => relay.server.listen(0, '127.0.0.1', r));
 relayBase = `http://127.0.0.1:${relay.server.address().port}`;
 
 const browser = await chromium.launch({ args: ['--enable-features=WebAssemblyJSPromiseIntegration'] });
-async function openPage(name, path) {
+async function openPage(name, path, level = 'legend') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const lines = [];
   // The engine's log lines (Module.print) to this script.
@@ -59,7 +59,10 @@ async function openPage(name, path) {
   await ctx.route('**/api/me', async (r) => {
     const res = await r.fetch();
     const me = await res.json();
-    await r.fulfill({ response: res, json: { ...me, early: { ...(me.early ?? {}), legend: true } } });
+    // The host: a Club Legend (hosting is theirs while it is early, then every member's). A friend: a free player, for
+    // whom joining is free and hosting is not.
+    await r.fulfill({ response: res, json: { ...me, user: { email: `${name}@example.com`, level, cloud: level !== 'free' },
+      early: { ...(me.early ?? {}), legend: level === 'legend' } } });
   });
   await ctx.route('**/api/online/host-pass', (r) => r.fulfill({ json: { pass: signPass(SECRET, name), expireSeconds: 3600 } }));
   await ctx.route('**/files.json', async (r) => {
@@ -69,7 +72,7 @@ async function openPage(name, path) {
   });
   const page = await ctx.newPage();
   page.on('console', (m) => { const t = m.text(); if (t.startsWith('[engine] ')) { lines.push(t.slice(9)); if (/lobby|net:|invite|relay/.test(t)) console.log(`${name}: ${t.slice(9)}`); } });
-  page.on('pageerror', (e) => console.log(`${name}: page error: ${e.message}`));
+  page.on('pageerror', (e) => console.log(`${name}: page error: ${e.stack ?? e.message}`));
   // --asyncify: the Asyncify engine in this Chromium too (web/README.md, "Other browsers": ?engine=asyncify).
   await page.goto(`${BASE}${path}${asyncify ? `${path.includes('?') ? '&' : '?'}engine=asyncify` : ''}`);
   const go = page.locator('#go');
@@ -126,8 +129,9 @@ try {
   check(/^[2-9A-Z]{8}$/.test(code), `the game's code ${code}`);
 
   // ---- the joiner, from the invite ----
-  const joiner = await openPage('joiner', `/?join=${code}`);
+  const joiner = await openPage('joiner', `/?join=${code}`, 'free');
   await until(() => running(joiner), 240000, 'the joiner\'s engine runs');
+  await joiner.page.locator('#online-invite-close').click({ timeout: 5000 }).catch(() => {});   // the invite card
   await firstStart(joiner);
   await shot(joiner, '0-start');
   await until(() => joiner.lines.some((l) => /invite/.test(l)), 60000, 'the joiner\'s game takes the invite');
@@ -148,6 +152,28 @@ try {
   await shot(joiner, '3-after-next');
   // The host got the clicks and sent its next screen (Select Nationality): the joiner's picture is another one.
   check(!before.equals(await joiner.page.locator('#canvas').screenshot()), 'the joiner\'s Next reached the host, which sent its next screen');
+  // A free player may join but not host: the game's Start Network Game is refused (host/net_web.c), and the page says why.
+  const free = await openPage('free', '/', 'free');
+  await until(() => running(free), 240000, 'the free player\'s engine runs');
+  await firstStart(free);
+  await click(free, 277, 346); await wait(3500);
+  await click(free, 277, 177); await wait(6000);
+  await free.page.keyboard.type('Mine'); await wait(1000);
+  await click(free, 705, 572); await wait(1500);
+  await click(free, 705, 572);
+  const told = await until(async () => await free.page.getByText('Hosting is for members · joining is free').count() > 0, 10000,
+    'the page says why: "Hosting is for members · joining is free"');
+  await wait(4000);
+  await click(free, 705, 572);                         // Select League(s): Next makes the network game, which is refused
+  await until(() => free.lines.some((l) => /^recomp: create box/.test(l)), 60000, 'the game\'s "could not be created" box');
+  await wait(2000);
+  await shot(free, '1-host-refused');
+  check(free.lines.some((l) => /^recomp: create box/.test(l)) && !free.lines.some((l) => /this game hosts/.test(l)),
+    'a free player\'s Start Network Game is refused (the game\'s "could not be created" box)');
+  if (told) check(true, 'the page says why: "Hosting is for members · joining is free"');
+  check(relay.counts().games === 1, 'the free player\'s game is not in the lobby');
+  await free.page.close();
+
   // C145: the host closes its tab. The page ends its entry and its relay connection (online.stop at pagehide), so the
   // game leaves the lobby at once and the friend's game ends, instead of 10 minutes of "the host has paused the game".
   await host.page.close({ runBeforeUnload: true });

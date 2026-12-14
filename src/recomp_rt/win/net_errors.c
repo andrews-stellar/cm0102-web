@@ -89,6 +89,10 @@ void net_error_text(char *out, size_t room, NetError e, const char *version, con
         snprintf(out, room, "Another program on this computer uses port 6667, which network games need. It may be a "
                  "second copy of the game. Close it and try again.");
         break;
+    case NE_HOST_MEMBERS:
+        snprintf(out, room, "Hosting an online game is for members (Squad Player and above). Joining a friend's game is "
+                 "free: Network Play, then Join Network Game.");
+        break;
     case NE_CREATE_OTHER:
         if (code)
             snprintf(out, room, "The network game could not start on this computer (error %d). Check your network "
