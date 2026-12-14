@@ -94,8 +94,10 @@ A friend on the standard PC game (owner's change; research section 9; settles C1
 - Hosting from the standard game through the app is a later step. It is only for a signed-in member.
 - Releases: GitHub Releases of this repository, built by GitHub Actions (`tauri-action`), with signed updates (Tauri
   updater).
-- Signing: open question 1. Until the owner decides, the Windows app ships unsigned (owner, 14 December 2026): the
-  invite page and the app's download page say what SmartScreen shows and how to go on (More info, Run anyway).
+- Signing (owner, 14 December 2026):
+  - Windows ships unsigned at first. The invite page and the app's download page say what SmartScreen shows and how
+    to go on: More info, then Run anyway. A signature can come later without a change to the app.
+  - Mac is signed and notarised with the owner's existing Apple Developer account (slice 8).
 
 ## Testing
 
@@ -153,20 +155,35 @@ the Windows app pass.
    - Checks: Rust tests; a run under Wine with the real 3.9.68 program; web-checks for the option; same-save-check if
      the engine changes.
 7. **Desktop app for Linux** (S, about 1 day): the AppImage, a run under Wine on Linux.
-8. **Desktop app for Mac** (S, about 2 days): the universal `.dmg`; notarisation if the owner buys it (open question 2).
+8. **Desktop app for Mac** (S, about 2 days): the universal `.dmg`, signed and notarised in CI.
+   - The certificate is a *Developer ID Application* certificate. App Store certificates do not sign apps sold outside
+     the store. The account holder makes it in the owner's Apple Developer account and exports it as a `.p12`.
+   - Notarisation uses an App Store Connect API key (Users and Access, Integrations, a key with Developer access).
+   - The owner adds these himself as GitHub Actions secrets of this repository (Settings, Secrets and variables,
+     Actions). No agent asks for them in a chat, and none goes in a file of the repository:
+     - `APPLE_CERTIFICATE`: the `.p12`, base64 (`openssl base64 -A -in cert.p12`);
+     - `APPLE_CERTIFICATE_PASSWORD`;
+     - `APPLE_SIGNING_IDENTITY`: for example "Developer ID Application: <name> (<team id>)";
+     - `APPLE_API_ISSUER`;
+     - `APPLE_API_KEY`: the key id;
+     - `APPLE_API_KEY_P8`: the `.p8` file's text.
+   - The Mac job of the release workflow writes the `.p8` to a temporary file and passes its path as
+     `APPLE_API_KEY_PATH`. These are the names that Tauri's bundler and `tauri-action` read.
+   - The job runs only on the repository's own branches and tags, never on a pull request from a fork, so the secrets
+     never reach a fork.
+   - Without the secrets, the job builds an unsigned `.dmg` and says so in the release notes.
+   - Checks: `codesign --verify --deep --strict`, `spctl -a -vv` and `xcrun stapler validate` in the job, and the app
+     opened on a Mac by hand.
 9. **Later: hosting from the standard game through the app.** Sign-in in the app, the host pass, the host side of the
    bridge. Its own spec when the owner asks.
 
 ## Open questions for the owner
 
-1. Windows signing. Without it, the friend sees "Windows protected your PC" and must click More info, then Run anyway.
-   - Microsoft's signing service costs about $10 a month. Check whether it accepts you as a private person in your
-     country.
-   - A certificate costs about $200 to $400 a year.
-   - Buy one, or start without?
-2. Mac signing. Apple's developer membership is $99 a year. Without it, a Mac blocks the app until the friend allows it
-   in System Settings. The standard game runs on a Mac only under Wine, so few friends need it. Buy it when we reach the
-   Mac slice, or not?
+None.
 
-Decided: the app's name is "CM01/02.app Link" (owner, 14 December 2026). The first deploy of `cm0102-online` after
-the review: yes (owner); the orchestrator runs it.
+Decided (owner, 14 December 2026):
+- The app's name is "CM01/02.app Link".
+- Windows ships unsigned at first.
+- Mac is signed and notarised with the owner's Apple Developer account. The owner adds the secrets to GitHub himself
+  (slice 8).
+- The first deploy of `cm0102-online` after the review: yes. The orchestrator runs it.
