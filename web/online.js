@@ -46,17 +46,29 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   }
 
   // ---- the host's entry in the lobby ----
+  // Each hosted game is a session (the owner's finding, review C146): every reply of the lobby is checked against the
+  // session that asked. A reply for a session that closed, or that a next game took the place of, changes nothing, and
+  // an entry that such a reply made is deleted, so it neither stays in the lobby nor gives its code to the next game.
   const host = { state: STATE.NONE, code: '', token: '', refusal: '', game: null, sentPassword: null, sentPlain: null,
-    busy: false, retryAt: 0, beatMs: 30000, timer: null, closed: false };
+    busy: false, retryAt: 0, beatMs: 30000, timer: null, closed: false, session: 0 };
+  let sessions = 0;
+  const stale = (sess) => sess !== host.session || host.closed;
+  function newSession() {
+    clearTimeout(host.timer);
+    Object.assign(host, { session: ++sessions, state: STATE.NONE, code: '', token: '', refusal: '', busy: false, retryAt: 0,
+      closed: false, sentPassword: null, sentPlain: null, timer: null });
+  }
   function stateFields(g) {
     return { season: g.season, day: g.day, humanClubs: g.humanClubs, awayClubs: g.awayClubs ?? [], freeSeats: g.freeSeats,
       managersOnline: g.managersOnline, pingMs: g.pingMs ?? 0 };
   }
   async function register() {
     if (host.busy || !host.game || host.closed || now() < host.retryAt) return;
+    const sess = host.session;
     host.busy = true;
     host.state = STATE.REGISTERING;
     const pass = await hostPass().catch(() => null);
+    if (stale(sess)) return;
     if (!pass) {
       host.busy = false;
       host.state = STATE.REFUSED, host.refusal = 'no_pass';
@@ -65,12 +77,15 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     const g = host.game;
     const body = { ...g, hostPass: pass, plainPc: cfg.plainPc, ...(host.code ? { code: host.code, hostToken: host.token } : {}) };
     let r = await call('POST', '/v1/games', { body });
-    if (r.result === LH.API_ERROR && r.code === 'not_host' && host.code) {           // the game expired: a new code
+    if (!stale(sess) && r.result === LH.API_ERROR && r.code === 'not_host' && host.code) {   // the game expired: a new code
       host.code = host.token = '';
       r = await call('POST', '/v1/games', { body: { ...g, hostPass: pass, plainPc: cfg.plainPc } });
     }
+    if (stale(sess)) {                                 // its game closed meanwhile: the entry it made goes
+      if (r.result === LH.OK && r.json?.code && r.json?.hostToken) call('DELETE', `/v1/games/${r.json.code}`, { token: r.json.hostToken });
+      return;
+    }
     host.busy = false;
-    if (host.closed) return;
     if (r.result === LH.OK && r.json?.code && r.json?.hostToken) {
       host.code = r.json.code, host.token = r.json.hostToken, host.state = STATE.OPEN, host.refusal = '';
       host.sentPassword = g.password ?? '', host.sentPlain = cfg.plainPc;
@@ -89,11 +104,12 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   }
   async function beat() {
     if (host.state !== STATE.OPEN || host.closed) return;
+    const sess = host.session;
     const g = host.game, body = stateFields(g);
     if ((g.password ?? '') !== host.sentPassword) body.password = g.password ?? '';
     if (cfg.plainPc !== host.sentPlain) body.plainPc = cfg.plainPc;
     const r = await call('POST', `/v1/games/${host.code}/heartbeat`, { token: host.token, body });
-    if (host.closed) return;
+    if (stale(sess)) return;                           // the heartbeat of a game that closed: nothing follows from it
     if (r.result === LH.OK) {
       if ('password' in body) host.sentPassword = body.password;
       if ('plainPc' in body) host.sentPlain = body.plainPc;
@@ -106,12 +122,15 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   }
 
   // ---- the invited game, for the joiner's list and the invite walk ----
-  const fetched = { list: null, game: null };
+  const fetched = { list: null, game: null }, asked = { list: 0, game: 0 };
   function gameFetch(code, slot) {
     const c = String(code || (slot === 'list' ? cfg.invite : '')).toUpperCase();
+    const n = ++asked[slot];                           // an older answer never takes the place of a newer one
     if (!CODE_RE.test(c)) { fetched[slot] = { result: LH.OK, body: '' }; return; }   // no invite: no row (review C130)
     fetched[slot] = null;
-    call('GET', `/v1/games/${c}`).then((r) => { fetched[slot] = { result: r.result, body: r.result === LH.OK ? r.text : '' }; });
+    call('GET', `/v1/games/${c}`).then((r) => {
+      if (n === asked[slot]) fetched[slot] = { result: r.result, body: r.result === LH.OK ? r.text : '' };
+    });
   }
 
   // ---- links ----
@@ -155,7 +174,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     ws.binaryType = 'arraybuffer';
     relay.ws = ws, relay.open = false, relay.resumed = false;
     ws.onopen = () => {
-      if (relay.ws !== ws) return;
+      if (relay.ws !== ws) { try { ws.close(1000); } catch { /* closed */ } return; }   // stopped or replaced meanwhile
       relay.open = true, relay.retry = 1000;
       const got = {};
       for (const [ch, l] of relay.channels) if (!l.ended) got[ch] = l.got ?? 0;
@@ -324,8 +343,9 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     lobbyHost(json) {
       let g;
       try { g = JSON.parse(json); } catch { return; }
-      host.game = g, host.closed = false;
-      if (host.state === STATE.NONE || host.state === STATE.CLOSED || ((host.state === STATE.FULL_TODAY || host.state === STATE.UNAVAILABLE) && now() >= host.retryAt)) register();
+      if (host.closed || host.state === STATE.CLOSED || !host.session) newSession();      // a new hosted game
+      host.game = g;
+      if (host.state === STATE.NONE || ((host.state === STATE.FULL_TODAY || host.state === STATE.UNAVAILABLE) && now() >= host.retryAt)) register();
     },
     lobbyClose() {
       if (host.closed) return;
