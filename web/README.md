@@ -2330,7 +2330,10 @@ shows nothing and takes nothing (no `features.js` key; the story that reads it w
   online-play is early or has no day yet, then Squad Player and higher): a game registers only with a pass, two for an
   account, heartbeat, expiry, a register again after a restart, join (version, password, the limit of wrong ones), the
   relay's channels, tickets that work once, Kick, a host that stops hosting, CORS and the WebSocket Origin for the site
-  only, no address kept, and the word lists the same as the PC lobby's (`server/src/filter.ts`).
+  only, no address kept, no list even with open games, plain tickets for the desktop app (only for a game that allows
+  them, never past the password), host away and resume (a phone host that switched apps: the friends stay, nothing is
+  lost or doubled, and they go after 10 minutes), and the word lists the same as the PC lobby's
+  (`server/src/filter.ts`).
 - `NODE_PATH=$(npm root -g) node web/test/page-check.cjs`: the page at full size (placeholder files with the sizes of
   the manifest, 460 MB) and an Emscripten stand-in in place of the engine (`test/fake-emscripten.js`): the browser
   check, the engine a browser with and without JSPI gets, the load, a large game file the browser's cache refuses (at

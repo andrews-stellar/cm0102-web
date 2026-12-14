@@ -10,6 +10,17 @@
 // - Everything is in memory. A restart ends the games; a host registers again with its code and token (the token is
 //   a keyed hash of the code, so it still checks after a restart), and its human managers join again.
 // - No invite page here: the invite link is on cm0102.app (slice 3).
+// - A friend on the standard PC game joins through our desktop app (spec, slice 6): its join asks for a plain ticket
+//   ("client": "plain"), which only a game whose host allows it (plainPc) gives; the relay marks the channel
+//   {"t":"open","ch":n,"plain":true}, and the host lets it in without its BOSMAN HELLO check. Nothing is paired by
+//   internet address (review C128, C129).
+// - Host away (spec, hosting from a phone): a host that connects with resume=1 may lose its connection for up to
+//   HOST_AWAY_SECONDS (a phone that switched apps). Its human managers stay connected and get {"t":"away"}; their bytes
+//   are held; the game does not expire. The host comes back with the same token and first sends
+//   {"t":"resume","got":{"<ch>":<bytes it has from that channel>}} (or "got": null for a fresh start: the old
+//   channels end). The relay answers {"t":"resumed","got":{"<ch>":<bytes it has from the host for that channel>}},
+//   sends each channel's bytes from the host's count, then the managers get {"t":"back"}. The host sends again its own
+//   bytes from the relay's count. Such a host does not use channel 255 (its frames to 255 are dropped).
 // - The page calls it from cm0102.app: answers carry CORS headers for CM_ONLINE_ORIGINS, and a WebSocket with an
 //   Origin header must come from one of them (the PC game sends none).
 //
@@ -36,6 +47,9 @@ export const CALL_LIMIT = 180;                        // calls in 60 s from one 
 export const WRITE_LIMIT = 20;                        // registers, joins and closes in 60 s from one address
 export const MAX_FAILED_PER_ADDRESS = 5;              // wrong passwords in one minute, for one game
 export const MAX_FAILED_PER_GAME = 30;
+export const HOST_AWAY_SECONDS = 600;
+export const REPLAY_BYTES = 64 * 1024;           // a channel's bytes to a resume host kept for a resend
+export const HELD_BYTES = 256 * 1024;            // a channel's bytes held while its host is away; past it, the channel ends
 export const CLOSE_HOST_LEFT = 4000, CLOSE_REPLACED = 4001, CLOSE_KICKED = 4003, CLOSE_GAME_CLOSED = 4004;
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
@@ -47,7 +61,7 @@ const MESSAGES = {
   too_many_games: ['You already have 2 open online games', 429], game_already_open: ['This game is already open online', 409],
   version_mismatch: ['The host plays a different version', 409], wrong_password: ['Wrong password', 403],
   too_many_attempts: ['Too many wrong passwords, try again in a minute', 429], bad_ticket: ['The join step expired, join again', 401],
-  relay_full: ['The game has 16 human managers', 409], host_not_connected: ['The host is not connected', 409],
+  relay_full: ['The game has 16 human managers', 409], plain_not_allowed: ['This game does not take friends on the PC game', 403], host_not_connected: ['The host is not connected', 409],
   upgrade_required: ['This address needs a WebSocket connection', 426], lobby_full: ['Online games are full, try again later', 503],
   unavailable: ['Online games are not available now, try again later', 503], forbidden: ['Not allowed from this site', 403],
 };
@@ -100,6 +114,11 @@ function password(o) {
   if (typeof v !== 'string' || v.length > 64) throw new FieldError('password');
   return v;
 }
+function flag(o, field) {
+  if (o[field] === undefined) return null;
+  if (typeof o[field] !== 'boolean') throw new FieldError(field);
+  return o[field];
+}
 export function parseRegister(body) {
   const o = obj(body);
   if (typeof o.gameId !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(o.gameId)) throw new FieldError('gameId');
@@ -114,6 +133,7 @@ export function parseRegister(body) {
       freeSeats: int(o, 'freeSeats', 0, MAX_MANAGERS), managersOnline: int(o, 'managersOnline', 0, MAX_MANAGERS),
       pingMs: o.pingMs === undefined ? 0 : int(o, 'pingMs', 0, 9999),
     },
+    plainPc: flag(o, 'plainPc') ?? false,
     password: password(o),
     code: opt('code', () => { if (typeof o.code !== 'string' || !CODE_RE.test(o.code)) throw new FieldError('code'); return o.code; }),
     hostToken: opt('hostToken', () => { if (typeof o.hostToken !== 'string' || o.hostToken.length > 128) throw new FieldError('hostToken'); return o.hostToken; }),
@@ -129,12 +149,16 @@ export function parseHeartbeat(body) {
   if (o.freeSeats !== undefined) out.freeSeats = int(o, 'freeSeats', 0, MAX_MANAGERS);
   if (o.managersOnline !== undefined) out.managersOnline = int(o, 'managersOnline', 0, MAX_MANAGERS);
   if (o.pingMs !== undefined) out.pingMs = int(o, 'pingMs', 0, 9999);
+  const plainPc = flag(o, 'plainPc');
   const pw = o.password === undefined ? undefined : password(o);
-  return { info: out, password: pw };
+  return { info: out, password: pw, plainPc };
 }
 export function parseJoin(body) {
   const o = obj(body);
-  return { version: version(o), name: playerName(o, 'name'), password: password(o) };
+  if (o.client !== undefined && o.client !== 'plain') throw new FieldError('client');
+  const plain = o.client === 'plain';
+  // The standard game has no Bosman version: a plain join sends none, or any.
+  return { version: plain && o.version === undefined ? null : version(o), name: playerName(o, 'name'), password: password(o), plain };
 }
 
 // --- Helpers ---
@@ -220,6 +244,9 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
   function closeSockets(g, hostCode, hostReason) {
     for (const ws of g.managers.values()) safeClose(ws, CLOSE_HOST_LEFT, 'host_left');
     g.managers.clear();
+    g.plain.clear();
+    g.chans.clear();
+    g.awayUntil = 0;
     if (g.host) safeClose(g.host, hostCode, hostReason);
     g.host = null;
   }
@@ -230,8 +257,12 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     closeSockets(g, hostCode, 'game_closed');
   }
   function prune() {
-    const limit = now() - EXPIRE_SECONDS * 1000;
-    for (const g of [...games.values()]) if (g.lastSeen <= limit) remove(g);
+    const t = now(), limit = t - EXPIRE_SECONDS * 1000;
+    for (const g of [...games.values()]) {
+      if (g.awayUntil > t) continue;                 // its host is away: the game waits
+      if (g.awayUntil) awayOver(g);
+      if (g.lastSeen <= limit) remove(g);
+    }
     for (const [k, l] of limits) if (now() - l.since >= 60000) limits.delete(k);
   }
   const passwordRecord = (pw) => { if (pw === null) return null; const s = randomBytes(16); return { salt: s, hash: hashPassword(pw, s) }; };
@@ -250,9 +281,9 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (!old && games.size >= MAX_OPEN_GAMES) return ['lobby_full'];
       if (old) {
         if (byGameId.get(old.gameId) === oldCode) byGameId.delete(old.gameId);
-        Object.assign(old, { gameId, info, password: passwordRecord(input.password), lastSeen: now() });
+        Object.assign(old, { gameId, info, plainPc: input.plainPc, password: passwordRecord(input.password), lastSeen: now() });
       } else {
-        games.set(oldCode, newGame(oldCode, gameId, account, info, input.password));
+        games.set(oldCode, newGame(oldCode, gameId, account, info, input.password, input.plainPc));
       }
       byGameId.set(gameId, oldCode);
       return [null, 200, oldCode];
@@ -263,17 +294,19 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     if (games.size >= MAX_OPEN_GAMES) return ['lobby_full'];
     let code;
     do code = randomCode(); while (games.has(code));
-    games.set(code, newGame(code, gameId, account, info, input.password));
+    games.set(code, newGame(code, gameId, account, info, input.password, input.plainPc));
     byGameId.set(gameId, code);
     return [null, 201, code];
   }
-  function newGame(code, gameId, account, info, pw) {
-    return { code, gameId, account, info, password: passwordRecord(pw), lastSeen: now(), host: null, managers: new Map(),
+  function newGame(code, gameId, account, info, pw, plainPc = false) {
+    return { code, gameId, account, info, plainPc, password: passwordRecord(pw), lastSeen: now(), host: null, managers: new Map(),
+      plain: new Set(), chans: new Map(), resume: false, resumed: true, awayUntil: 0,
       usedTickets: new Map(), failed: { since: 0, count: 0 }, failedBy: new Map() };
   }
 
   function join(g, input, addrKey) {
-    if (input.version !== g.info.version) return ['version_mismatch', { hostVersion: g.info.version }];
+    if (input.plain && !g.plainPc) return ['plain_not_allowed'];
+    if (!input.plain && input.version !== g.info.version) return ['version_mismatch', { hostVersion: g.info.version }];
     if (g.password !== null) {
       const t = now();
       const fresh = (f) => (f && t - f.since < 60000 ? f : { since: t, count: 0 });
@@ -284,19 +317,20 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       const ok = input.password !== null && timingSafeEqual(hashPassword(input.password, g.password.salt), g.password.hash);
       if (!ok) { mine.count++; g.failed.count++; return ['wrong_password']; }
     }
-    const exp = now() + TICKET_SECONDS * 1000, nonce = b64(randomBytes(12));
-    return [null, `${exp}.${nonce}.${b64(keyed(secret, 'ticket', `${g.code}|${exp}|${nonce}`))}`];
+    const exp = now() + TICKET_SECONDS * 1000, nonce = b64(randomBytes(12)), kind = input.plain ? 'p' : 'm';
+    return [null, `${exp}.${nonce}.${kind}.${b64(keyed(secret, 'ticket', `${g.code}|${exp}|${nonce}|${kind}`))}`];
   }
   function checkTicket(g, ticket) {
     const p = String(ticket ?? '').split('.');
-    if (p.length !== 3 || !/^\d{1,16}$/.test(p[0])) return null;
+    if (p.length !== 4 || !/^\d{1,16}$/.test(p[0]) || !/^[mp]$/.test(p[2])) return null;
     const exp = Number(p[0]), t = now();
     if (exp <= t || exp > t + TICKET_SECONDS * 1000) return null;
-    if (!sameText(p[2], b64(keyed(secret, 'ticket', `${g.code}|${exp}|${p[1]}`)))) return null;
+    if (!sameText(p[3], b64(keyed(secret, 'ticket', `${g.code}|${exp}|${p[1]}|${p[2]}`)))) return null;
+    if (p[2] === 'p' && !g.plainPc) return null;      // the host turned plain joins off since
     for (const [n, e] of g.usedTickets) if (e <= t) g.usedTickets.delete(n);
     if (g.usedTickets.has(p[1])) return null;
     g.usedTickets.set(p[1], exp);
-    return p[1];
+    return { plain: p[2] === 'p' };
   }
 
   // --- Routes ---
@@ -348,6 +382,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (!isHost(code, bearer(req))) { fail(req, res, 'not_host'); return; }
       Object.assign(g.info, beat.info);
       if (beat.password !== undefined) g.password = passwordRecord(beat.password);
+      if (beat.plainPc !== null) g.plainPc = beat.plainPc;
       g.lastSeen = now();
       json(req, res, 200, { ok: true });
       return;
@@ -384,18 +419,20 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     const role = url.searchParams.get('role');
     if (role === 'host') {
       if (!isHost(g.code, url.searchParams.get('token'))) return refuseUpgrade(socket, 'not_host');
-      wss.handleUpgrade(req, socket, head, (ws) => hostOpened(g, ws));
+      const resume = url.searchParams.get('resume') === '1';
+      wss.handleUpgrade(req, socket, head, (ws) => hostOpened(g, ws, resume));
       return;
     }
     if (role === 'manager') {
-      if (!g.host) return refuseUpgrade(socket, 'host_not_connected');
+      if (!g.host || g.awayUntil) return refuseUpgrade(socket, 'host_not_connected');
       let ch = 0;
       while (g.managers.has(ch)) ch++;
       if (ch >= MAX_MANAGERS) return refuseUpgrade(socket, 'relay_full');
-      if (!checkTicket(g, url.searchParams.get('ticket'))) return refuseUpgrade(socket, 'bad_ticket');
+      const ticket = checkTicket(g, url.searchParams.get('ticket'));
+      if (!ticket) return refuseUpgrade(socket, 'bad_ticket');
       g.managers.set(ch, null);                        // the channel is taken while the upgrade finishes
       socket.on('close', () => { if (g.managers.get(ch) === null) g.managers.delete(ch); });
-      wss.handleUpgrade(req, socket, head, (ws) => managerOpened(g, ws, ch));
+      wss.handleUpgrade(req, socket, head, (ws) => managerOpened(g, ws, ch, ticket.plain));
       return;
     }
     refuseUpgrade(socket, 'bad_request');
@@ -405,45 +442,132 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     if (ws.bufferedAmount > MAX_QUEUED_BYTES) { safeClose(ws, 1008, 'slow'); return; }
     ws.send(data);
   };
-  function hostOpened(g, ws) {
+  const sendText = (ws, o) => { if (ws?.readyState === ws?.OPEN) ws.send(JSON.stringify(o)); };
+  const openLine = (g, ch) => (g.plain.has(ch) ? { t: 'open', ch, plain: true } : { t: 'open', ch });
+  const live = (g) => g.host && g.resumed && !g.awayUntil;
+
+  // A channel's bytes to a resume host: { base, up, chunks: [{ off, buf }], down }. up: bytes the manager sent; the
+  // chunks hold [base, up), the bytes the host may still lack; down: bytes the host sent to the channel.
+  const chanOf = (g, ch) => {
+    let c = g.chans.get(ch);
+    if (!c) { c = { base: 0, up: 0, chunks: [], down: 0 }; g.chans.set(ch, c); }
+    return c;
+  };
+  function keep(c, buf, limit) {                       // keeps at least the last `limit` bytes
+    c.chunks.push({ off: c.up, buf });
+    c.up += buf.length;
+    while (c.chunks.length > 1 && c.up - c.chunks[1].off >= limit) c.chunks.shift();
+    c.base = c.chunks[0].off;
+  }
+  function from(c, n) {                                // the bytes from count n, or null when they are gone
+    if (n < c.base || n > c.up) return null;
+    return Buffer.concat(c.chunks.map(({ off, buf }) => (off + buf.length <= n ? null : off >= n ? buf : buf.subarray(n - off))).filter(Boolean));
+  }
+  function endChannel(g, ch, code, reason) {
+    const m = g.managers.get(ch);
+    g.managers.delete(ch);
+    g.plain.delete(ch);
+    g.chans.delete(ch);
+    safeClose(m, code, reason);
+    if (live(g)) sendText(g.host, { t: 'close', ch });
+  }
+  function awayOver(g) {                               // the host did not come back in time
+    g.awayUntil = 0;
+    if (g.host && !g.resumed) g.resumed = true;       // a host that never sent its resume line starts afresh
+    for (const ch of [...g.managers.keys()]) endChannel(g, ch, CLOSE_HOST_LEFT, 'host_left');
+  }
+
+  function hostOpened(g, ws, resume) {
     if (games.get(g.code) !== g) { safeClose(ws, CLOSE_GAME_CLOSED, 'game_closed'); return; }
     const old = g.host;
     g.host = ws;
     if (old) safeClose(old, CLOSE_REPLACED, 'replaced');
-    for (const [ch, m] of g.managers) if (m) ws.send(JSON.stringify({ t: 'open', ch }));   // those still connected
+    g.resume = resume;
+    g.resumed = !resume;
+    if (!resume) {
+      // As the PC host: a new connection learns the managers that are still connected.
+      g.awayUntil = 0;
+      g.chans.clear();
+      for (const [ch, m] of g.managers) if (m) sendText(ws, openLine(g, ch));
+    } else if (!g.awayUntil) {
+      g.awayUntil = now() + HOST_AWAY_SECONDS * 1000;  // until its resume line: the managers' bytes are held
+    }
     ws.on('message', (data, binary) => {
       if (g.host !== ws) return;
       if (!binary) {
         const t = data.toString();
         if (t === 'ping') { ws.send('pong'); return; }
         let m; try { m = JSON.parse(t); } catch { return; }
-        if (m && m.t === 'kick' && Number.isInteger(m.ch)) safeClose(g.managers.get(m.ch), CLOSE_KICKED, 'kicked');
+        if (m?.t === 'resume' && !g.resumed) { resumed(g, ws, m.got); return; }
+        if (m?.t === 'kick' && Number.isInteger(m.ch)) safeClose(g.managers.get(m.ch), CLOSE_KICKED, 'kicked');
         return;
       }
-      if (data.length < 1) return;
+      if (!g.resumed || data.length < 1) return;
       const ch = data[0], payload = data.subarray(1);
-      if (ch === ALL_MANAGERS) for (const m of g.managers.values()) pass(m, payload);
-      else if (ch < MAX_MANAGERS) pass(g.managers.get(ch), payload);
+      if (ch === ALL_MANAGERS) { if (!g.resume) for (const m of g.managers.values()) pass(m, payload); return; }
+      if (ch >= MAX_MANAGERS || !g.managers.get(ch)) return;
+      if (g.resume) chanOf(g, ch).down += payload.length;
+      pass(g.managers.get(ch), payload);
     });
     ws.on('close', (code) => {
       if (g.host !== ws) return;                       // a replaced connection
       g.host = null;
-      for (const m of g.managers.values()) safeClose(m, CLOSE_HOST_LEFT, 'host_left');
-      if (code === 1000) remove(g);                    // the game stopped hosting (relay.c: a normal close)
+      if (code === 1000) { remove(g); return; }        // the game stopped hosting (relay.c: a normal close)
+      if (g.resume && games.get(g.code) === g && g.managers.size) {
+        if (!g.awayUntil) g.awayUntil = now() + HOST_AWAY_SECONDS * 1000;
+        for (const m of g.managers.values()) sendText(m, { t: 'away' });
+        return;
+      }
+      g.awayUntil = 0;
+      for (const ch of [...g.managers.keys()]) endChannel(g, ch, CLOSE_HOST_LEFT, 'host_left');
     });
     ws.on('error', () => {});
   }
-  function managerOpened(g, ws, ch) {
-    if (games.get(g.code) !== g || !g.host) { g.managers.delete(ch); safeClose(ws, CLOSE_HOST_LEFT, 'host_left'); return; }
+  // A resume host's first line: got = { ch: bytes it has from that channel }, or null for a fresh start.
+  function resumed(g, ws, got) {
+    const answer = {};
+    if (got === null || typeof got !== 'object') {
+      for (const ch of [...g.managers.keys()]) endChannel(g, ch, CLOSE_HOST_LEFT, 'host_left');
+    } else {
+      for (const ch of [...g.managers.keys()]) {
+        const n = got[ch];
+        const c = chanOf(g, ch);
+        const rest = Number.isInteger(n) ? from(c, n) : null;
+        if (rest === null) { endChannel(g, ch, CLOSE_HOST_LEFT, 'host_left'); continue; }
+        answer[ch] = c.down;
+      }
+    }
+    g.resumed = true;
+    g.awayUntil = 0;
+    sendText(ws, { t: 'resumed', got: answer });
+    for (const ch of Object.keys(answer).map(Number)) {
+      const rest = from(chanOf(g, ch), got[ch]);
+      if (rest.length) pass(ws, Buffer.concat([Buffer.from([ch]), rest]));
+      sendText(g.managers.get(ch), { t: 'back' });
+    }
+    // Channels the host knew that ended while it was away.
+    if (got && typeof got === 'object') for (const k of Object.keys(got)) if (!g.managers.has(Number(k))) sendText(ws, { t: 'close', ch: Number(k) });
+  }
+  function managerOpened(g, ws, ch, plain) {
+    if (games.get(g.code) !== g || !live(g)) { g.managers.delete(ch); safeClose(ws, CLOSE_HOST_LEFT, 'host_left'); return; }
     g.managers.set(ch, ws);
-    g.host.send(JSON.stringify({ t: 'open', ch }));
+    if (plain) g.plain.add(ch); else g.plain.delete(ch);
+    g.chans.delete(ch);
+    sendText(g.host, openLine(g, ch));
     ws.on('message', (data, binary) => {
       if (!binary) {
         if (data.toString() === 'ping') ws.send('pong');
         else safeClose(ws, 1003, 'binary_only');
         return;
       }
-      if (!g.host) { safeClose(ws, CLOSE_HOST_LEFT, 'host_left'); return; }
+      if (g.resume) {
+        const c = chanOf(g, ch);
+        keep(c, Buffer.from(data), live(g) ? REPLAY_BYTES : Infinity);
+        if (!live(g)) {
+          if (c.up - c.base > HELD_BYTES + REPLAY_BYTES) endChannel(g, ch, CLOSE_HOST_LEFT, 'host_left');
+          return;
+        }
+      } else if (!g.host) { safeClose(ws, CLOSE_HOST_LEFT, 'host_left'); return; }
       const out = Buffer.allocUnsafe(data.length + 1);
       out[0] = ch;
       data.copy(out, 1);
@@ -452,7 +576,9 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     ws.on('close', () => {
       if (g.managers.get(ch) !== ws) return;
       g.managers.delete(ch);
-      if (g.host?.readyState === g.host?.OPEN) g.host.send(JSON.stringify({ t: 'close', ch }));
+      g.plain.delete(ch);
+      g.chans.delete(ch);
+      if (live(g)) sendText(g.host, { t: 'close', ch });
     });
     ws.on('error', () => {});
   }

@@ -484,8 +484,8 @@ curl https://online.cm0102.app/v1/health              # {"ok":true,"api":1}
 
 `CM_ONLINE_ORIGINS` lists the pages that may call it (comma-separated; add the preview's address for its tests). A
 WebSocket with another page's `Origin` is refused; the PC game sends no `Origin` and is let in. Cost: about $2.19 a
-month for the machine, and $0.02 a GB of traffic out (about 4.5 MB for each human manager in a game hour). Slice 5 (a
-friend on the standard PC game) adds a dedicated IPv4 address and raw TCP on port 6667.
+month for the machine, and $0.02 a GB of traffic out (about 4.5 MB for each human manager in a game hour). The desktop
+app for friends on the standard PC game (slice 6) uses the same API over the same address: no other port or address.
 
 ## Size of the machine
 

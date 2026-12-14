@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import WebSocket from 'ws';
-import { createOnline, CLOSE_HOST_LEFT, CLOSE_KICKED, MAX_GAMES_PER_ACCOUNT } from '../online.mjs';
+import { createOnline, CLOSE_HOST_LEFT, CLOSE_KICKED, MAX_GAMES_PER_ACCOUNT, HOST_AWAY_SECONDS } from '../online.mjs';
 import { createOnlinePass, signPass, verifyPass, PASS_SECONDS } from '../onlinepass.mjs';
 
 const SECRET = 'a-test-secret-of-some-length';
@@ -107,7 +107,7 @@ test('join: version, password, the limit of wrong passwords', async () => {
     assert.equal((await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam', password: 'derby' })).body.error, 'too_many_attempts');
     s.tick(61_000);
     const ok = await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam', password: 'derby' });
-    assert.match(ok.body.ticket, /^\d+\.[\w-]+\.[\w-]+$/);
+    assert.match(ok.body.ticket, /^\d+\.[\w-]+\.m\.[\w-]+$/);
     assert.equal((await s.call('POST', '/v1/games/ZZZZZZZZ/join', { version: '0.8.1', name: 'Sam' })).body.error, 'unknown_game');
   } finally { s.stop(); }
 });
@@ -153,6 +153,110 @@ test('the relay passes bytes between a host and its human managers', async () =>
     host.ws.close(1000);                               // the game stopped hosting
     assert.equal(await left, CLOSE_HOST_LEFT);
     await until(() => s.online.counts().games === 0);
+  } finally { s.stop(); }
+});
+
+test('no list even with open games (C130)', async () => {
+  const s = await start();
+  try {
+    await s.call('POST', '/v1/games', game({ hostPass: signPass(SECRET, 'g1', s.now()) }));
+    assert.deepEqual((await s.call('GET', '/v1/games')).body.games, []);
+  } finally { s.stop(); }
+});
+
+test('a friend on the PC game: a plain ticket only for a game that allows it, and the open line says plain', async () => {
+  const s = await start({ now: () => Date.now() });
+  const ws = s.base.replace('http', 'ws');
+  try {
+    const { code, hostToken } = (await s.call('POST', '/v1/games', game({ hostPass: signPass(SECRET, 'g1', Date.now()), password: 'derby' }))).body;
+    const plainJoin = (pw = 'derby') => s.call('POST', `/v1/games/${code}/join`, { client: 'plain', name: 'Sam', password: pw });
+    assert.equal((await plainJoin()).body.error, 'plain_not_allowed');
+    assert.equal((await s.call('POST', `/v1/games/${code}/join`, { client: 'other', name: 'Sam' })).body.error, 'bad_request');
+    const beat = (o) => s.call('POST', `/v1/games/${code}/heartbeat`, o, { Authorization: `Bearer ${hostToken}` });
+    assert.equal((await beat({ plainPc: 'yes' })).body.error, 'bad_request');
+    await beat({ plainPc: true });
+    assert.equal((await plainJoin('no')).body.error, 'wrong_password');        // the password is never skipped (C128)
+    const { ticket } = (await plainJoin()).body;
+    assert.match(ticket, /\.p\./);
+    const host = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}`);
+    const m = await open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${ticket}`);
+    assert.equal(m.status, 101);
+    await until(() => host.got.length === 1);
+    assert.deepEqual(JSON.parse(host.got[0]), { t: 'open', ch: 0, plain: true });
+    // The host turned plain joins off: a plain ticket it gave before no longer works.
+    const t2 = (await plainJoin()).body.ticket;
+    await beat({ plainPc: false });
+    assert.equal((await open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${t2}`)).status, 401);
+    host.ws.close(1000);
+  } finally { s.stop(); }
+});
+
+test('host away: the friends stay, their bytes are held, and nothing is lost or doubled on resume', async () => {
+  let t = Date.parse('2026-12-14T18:00:00Z');
+  const s = await start({ now: () => t });
+  const ws = s.base.replace('http', 'ws');
+  try {
+    const { code, hostToken } = (await s.call('POST', '/v1/games', game({ hostPass: signPass(SECRET, 'g1', t) }))).body;
+    const hostUrl = `${ws}/v1/games/${code}/relay?role=host&token=${hostToken}&resume=1`;
+    let host = await open(hostUrl);
+    host.ws.send(JSON.stringify({ t: 'resume', got: {} }));
+    await until(() => host.got.includes('{"t":"resumed","got":{}}'));
+    const ticket = (await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam' })).body.ticket;
+    const m = await open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${ticket}`);
+    await until(() => host.got.includes('{"t":"open","ch":0}'));
+    m.ws.send(Buffer.from([1, 2, 3]));
+    await until(() => host.got.some((x) => Buffer.isBuffer(x)));
+    host.ws.send(Buffer.from([0, 9, 9]));
+    await until(() => m.got.length === 1);
+    host.ws.terminate();                               // the phone switched apps: no close line
+    await until(() => m.got.includes('{"t":"away"}'));
+    m.ws.send(Buffer.from([4, 5]));
+    t += 5 * 60_000;                                   // 5 minutes: past the 90 s heartbeat limit
+    assert.equal((await s.call('GET', `/v1/games/${code}`)).status, 200);
+    assert.equal((await open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${(await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Al' })).body.ticket}`)).status, 409);
+    host = await open(hostUrl);
+    host.ws.send(JSON.stringify({ t: 'resume', got: { 0: 1 } }));          // it had only the first byte
+    await until(() => host.got.length === 2);
+    assert.deepEqual(JSON.parse(host.got[0]), { t: 'resumed', got: { 0: 2 } });   // the relay had 2 bytes from it
+    assert.deepEqual([...host.got[1]], [0, 2, 3, 4, 5]);
+    await until(() => m.got.includes('{"t":"back"}'));
+    host.ws.send(Buffer.from([0, 7]));
+    await until(() => m.got.length === 4);
+    assert.deepEqual([...m.got[3]], [7]);
+    // Away for longer than HOST_AWAY_SECONDS: the friends are let go.
+    host.ws.terminate();
+    await until(() => m.got.filter((x) => x === '{"t":"away"}').length === 2);
+    const gone = closed(m.ws);
+    t += HOST_AWAY_SECONDS * 1000 + 1;
+    await s.call('GET', '/v1/health');
+    assert.equal(await gone, CLOSE_HOST_LEFT);
+  } finally { s.stop(); }
+});
+
+test('a resume host that starts afresh ends the old channels; a host without resume lets them go at once', async () => {
+  const s = await start({ now: () => Date.now() });
+  const ws = s.base.replace('http', 'ws');
+  try {
+    const { code, hostToken } = (await s.call('POST', '/v1/games', game({ hostPass: signPass(SECRET, 'g1', Date.now()) }))).body;
+    const join = async () => open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${(await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam' })).body.ticket}`);
+    let host = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}&resume=1`);
+    host.ws.send(JSON.stringify({ t: 'resume', got: {} }));
+    await until(() => host.got.length === 1);
+    const m = await join();
+    await until(() => host.got.length === 2);
+    host.ws.terminate();
+    await until(() => m.got.includes('{"t":"away"}'));
+    const gone = closed(m.ws);
+    host = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}&resume=1`);
+    host.ws.send(JSON.stringify({ t: 'resume', got: null }));             // the page was reloaded: nothing kept
+    assert.equal(await gone, CLOSE_HOST_LEFT);
+    host.ws.terminate();
+    const plainHost = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}`);
+    const m2 = await join();
+    await until(() => plainHost.got.length === 1);
+    const gone2 = closed(m2.ws);
+    plainHost.ws.terminate();
+    assert.equal(await gone2, CLOSE_HOST_LEFT);
   } finally { s.stop(); }
 });
 
