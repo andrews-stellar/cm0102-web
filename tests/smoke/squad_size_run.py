@@ -227,6 +227,10 @@ def main(argv):
                 ("the next match picks him into the side again (the 50 slots get him back before the pick)",
                  bool(moved) and (moved.group(1), "in") in sides, ", ".join("/".join(x) for x in sides) or "no pick line"),
             ]
+            day = re.search(r"the day's processing starts with the 50 holding the selected and best (\d)", log)
+            checks.append(("with the second page left in the 50, the day's processing finds the selected and best in "
+                           "them again (review C148)", bool(day) and day.group(1) == "1",
+                           day.group(0) if day else "no line"))
             bad = [l for l in log.splitlines() if "check failed" in l or "recomp: fatal" in l or "message box" in l]
             checks.append(("no failed check or error box in those days", not bad, "; ".join(bad[:3])))
     ok = True

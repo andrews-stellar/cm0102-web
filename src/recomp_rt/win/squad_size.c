@@ -293,8 +293,11 @@ uint32_t rt_squad_limit(uint32_t club)
 
 /* ---- The game's life ---- */
 
+static void pages_reset(void);
+
 void squad_size_reset(void)
 {
+    pages_reset();
     for (int i = 0; i < sides; i++) memset(g_mem + side[i].slots, 0, SQUAD_EXTRA * 4u);
     sides = 0;
     free(pending);
@@ -419,6 +422,7 @@ int squad_size_read(const char *host)
 /* After the original loaded the save: the players go back into the extra slots of their clubs. */
 void squad_size_loaded(void)
 {
+    pages_reset();
     for (int i = 0; i < sides; i++) memset(g_mem + side[i].slots, 0, SQUAD_EXTRA * 4u);
     sides = 0;
     if (!pending) return;
@@ -726,6 +730,7 @@ static uint32_t own_contract_club(uint32_t staff)
 #define SESSION_CLUB 0x806u         /* the session's club (0x8b0a57) */
 
 static uint32_t human_club(void);
+static int last_day = -1;           /* the game day of the human turn's last tidy and swap */
 static int page_two;                /* the human chose "Players 51-75" */
 static uint32_t second_page[SQUAD_EXTRA];   /* the players of the extra slots when the second page was made */
 
@@ -827,6 +832,112 @@ static uint32_t training_club(void)
     return session && rt_readable(session) ? rd32(g_mem, session + SESSION_CLUB) : 0;
 }
 
+/* The schedules set on the other page of the open Training session: staff and schedule, until Ok or Cancel. */
+#define SET_SCHEDULE 0x008b2250u    /* TRAINING_MANAGER::set_player_schedule, thiscall (staff, schedule) ret 8 */
+static uint32_t pending_staff[SQUAD_SLOTS + SQUAD_EXTRA];
+static uint8_t pending_schedule[SQUAD_SLOTS + SQUAD_EXTRA];
+static int pending_count;
+
+static void hold_pending(uint32_t session)
+{
+    for (uint32_t i = 0; i < SQUAD_SLOTS; i++) {
+        uint32_t staff = rd32(g_mem, session + 5u * i);
+        if (!staff) continue;
+        int k = 0;
+        while (k < pending_count && pending_staff[k] != staff) k++;
+        if (k == pending_count) {
+            if (pending_count == (int)(SQUAD_SLOTS + SQUAD_EXTRA)) continue;
+            pending_staff[pending_count++] = staff;
+        }
+        pending_schedule[k] = g_mem[session + 5u * i + 4u];
+    }
+}
+
+static void show_pending(uint32_t session)
+{
+    for (uint32_t i = 0; i < SQUAD_SLOTS; i++)
+        for (int k = 0; k < pending_count; k++)
+            if (rd32(g_mem, session + 5u * i) == pending_staff[k]) g_mem[session + 5u * i + 4u] = pending_schedule[k];
+}
+
+/* TRAINING_EDIT_SESSION 0x8b0a00, thiscall (club) ret 4: a new session (the screen opens, after a Cancel too) has
+ * nothing pending. */
+void o_008b0a00(void);
+RT_WRAP(008b0a00, training_session_make)
+{
+    pending_count = 0;
+    o_008b0a00();
+}
+
+/* apply_changes 0x8b0b40, thiscall: Ok (0x8b968c) and leaving the screen another way (0x8b97b5) store the session's
+ * list (0x8b0ba4..0x8b0bbe, set_player_schedule 0x8b2250); the schedules that wait for players of the other page are
+ * stored the same way. */
+void o_008b0b40(void);
+RT_WRAP(008b0b40, training_session_apply)
+{
+    uint32_t session = cpu.ecx;
+    o_008b0b40();
+    if (rt_unwinding || !pending_count) return;
+    uint32_t result = cpu.eax;
+    for (int k = 0; k < pending_count && !rt_unwinding; k++) {
+        int listed = 0;
+        for (uint32_t i = 0; i < SQUAD_SLOTS && !listed; i++) listed = rd32(g_mem, session + 5u * i) == pending_staff[k];
+        if (listed) continue;
+        uint32_t a[2] = {pending_staff[k], pending_schedule[k]};
+        thiscall(rd32(g_mem, TRAINING), SET_SCHEDULE, 2, a);
+    }
+    pending_count = 0;
+    if (!rt_unwinding) cpu.eax = result;
+}
+
+/* Leaving a paged screen, the first page comes back (review C148): the day's processing reads the 50 slots. */
+static void first_page_back(void)
+{
+    if (!arranged_two) return;
+    uint32_t club = human_club();
+    Side *s = club ? find(club) : NULL;
+    if (s) rebalance(s);
+    arranged_two = 0;
+}
+
+/* The leave of Training 0x8b97a0 (training_screens_open 0x8b5946) and of Squad Numbers 0x47c070. */
+void o_008b97a0(void);
+RT_WRAP(008b97a0, training_leave)
+{
+    o_008b97a0();
+    pending_count = 0;
+    if (!rt_unwinding && sides) {
+        Cpu saved = cpu;
+        first_page_back();
+        if (!rt_unwinding) cpu = saved;
+    }
+}
+
+void o_0047c070(void);
+RT_WRAP(0047c070, squad_numbers_leave)
+{
+    o_0047c070();
+    if (!rt_unwinding && sides) {
+        Cpu saved = cpu;
+        first_page_back();
+        if (!rt_unwinding) cpu = saved;
+    }
+}
+
+/* The end of the human turn (testrun.c): the first page before the day's processing, whatever screen was left open. */
+void squad_size_turn_end(void)
+{
+    if (sides) first_page_back();
+}
+
+static void pages_reset(void)
+{
+    last_day = -1;
+    page_two = 0;
+    arranged_two = 0;
+    pending_count = 0;
+}
+
 void o_008b5a10(void);
 RT_WRAP(008b5a10, training_build)
 {
@@ -848,12 +959,14 @@ RT_WRAP(008b83f0, training_input)
     if (new_press()) {
         uint32_t session = node_slot(0), club = training_club();
         Cpu saved = cpu;
-        /* The edits of this page go to the players first, then the list is made again for the other page. */
-        thiscall(session, APPLY_SESSION, 0, NULL);
+        /* The schedules set on this page wait (pending) until Ok applies the session, and Cancel drops them with it;
+         * the list is made again for the other page and shows what waits for its players. */
+        hold_pending(session);
         page_two = !page_two;
         uint32_t a[2] = {club, session};
-        if (!rt_unwinding) thiscall(rd32(g_mem, TRAINING), COLLECT_SCHEDULES, 2, a);
+        thiscall(rd32(g_mem, TRAINING), COLLECT_SCHEDULES, 2, a);
         if (rt_unwinding) return;
+        show_pending(session);
         cpu = saved;
         if (log_on()) fprintf(stderr, "recomp: squad size: training screen of club %u shows page %d\n",
                               rd32(g_mem, club), page_two + 1);
@@ -934,6 +1047,41 @@ static int own_schedule(uint32_t staff)
     return data && entries ? g_mem[entries + rd32(g_mem, data) * 6u] : -1;
 }
 
+/* Review C148: with the second page left in the 50 (above), the day's processing must find the selected and best in
+ * the 50 again. FinanceTable::daily_update 0x59b9c0 runs early in each day's processing (game_main_day_loop); the
+ * test says at its first call after the page test whether an extra slot holds a player who weighs more than one of
+ * the 50 (the swap's own rule). */
+static int c148_watch;
+
+void o_0059b9c0(void);
+RT_WRAP(0059b9c0, finance_daily_update)
+{
+    if (c148_watch && log_on()) {
+        c148_watch = 0;
+        Cpu saved = cpu;
+        uint32_t club = human_club();
+        Side *s = club ? find(club) : NULL;
+        int best = 1;
+        if (s) {
+            int32_t lo = INT32_MAX, hi = -1;
+            for (uint32_t i = 0; i < SQUAD_SLOTS; i++) {
+                int32_t w = weight_of(club, rd32(g_mem, club + CLUB_SQUAD + 4u * i));
+                if (w < lo) lo = w;
+            }
+            for (uint32_t k = 0; k < SQUAD_EXTRA; k++) {
+                int32_t w = weight_of(club, rd32(g_mem, s->slots + 4u * k));
+                if (w > hi) hi = w;
+            }
+            best = hi <= lo;
+        }
+        if (rt_unwinding) return;
+        cpu = saved;
+        fprintf(stderr, "recomp: squad size test: the day's processing starts with the 50 holding the selected and "
+                "best %d\n", best);
+    }
+    o_0059b9c0();
+}
+
 static void page_test_turn(void)
 {
     static int done;
@@ -977,6 +1125,9 @@ static void page_test_turn(void)
             "%d set to %d, now %d; number now %d; back in an extra slot %u\n", rd32(g_mem, young),
             g_mem[young + STAFF_AGE], on_first, was >= 0, was, want, own_schedule(young),
             c >= 0 ? abs((int8_t)g_mem[table + (uint32_t)c * 0x50u + 0x3au]) : 0, rt_squad_find(club, young) ? 1u : 0u);
+    arrange_page(club);                                 /* the second page left in the 50, as an open screen has it */
+    if (!rt_unwinding) cpu = saved;
+    c148_watch = 1;
 }
 
 /* ---- The human turn (testrun.c) ---- */
@@ -1202,7 +1353,6 @@ static void test_fill(void)
  * numbers run once a day, so a page of the screens below stays while the human works on it. */
 void squad_size_turn(void)
 {
-    static int last_day = -1;
     int day = (int16_t)rd16(g_mem, GAME_DATE + 2u) * 366 + (int16_t)rd16(g_mem, GAME_DATE);
     if (day != last_day) {
         last_day = day;
