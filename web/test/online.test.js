@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import WebSocket from 'ws';
-import { createOnline, CLOSE_HOST_LEFT, CLOSE_KICKED, MAX_GAMES_PER_ACCOUNT, HOST_AWAY_SECONDS } from '../online.mjs';
+import { createOnline, CLOSE_HOST_LEFT, CLOSE_KICKED, MAX_GAMES_PER_ACCOUNT, HOST_AWAY_SECONDS, MANAGER_FRAME_BYTES } from '../online.mjs';
 import { createOnlinePass, signPass, verifyPass, PASS_SECONDS } from '../onlinepass.mjs';
 
 const SECRET = 'a-test-secret-of-some-length';
@@ -257,6 +257,60 @@ test('a resume host that starts afresh ends the old channels; a host without res
     const gone2 = closed(m2.ws);
     plainHost.ws.terminate();
     assert.equal(await gone2, CLOSE_HOST_LEFT);
+  } finally { s.stop(); }
+});
+
+test('C135: a host that drops without a normal close: the friends get 4000, the relay lives on', async () => {
+  const s = await start({ now: () => Date.now() });
+  const ws = s.base.replace('http', 'ws');
+  try {
+    for (const resume of [false, true]) {
+      const { code, hostToken } = (await s.call('POST', '/v1/games', game({ gameId: `save-c135-${resume}`, hostPass: signPass(SECRET, `g135${resume}`, Date.now()) }))).body;
+      const host = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}${resume ? '&resume=1' : ''}`);
+      if (resume) host.ws.send(JSON.stringify({ t: 'resume', got: {} }));
+      await until(() => !resume || host.got.length === 1);
+      const m = await open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${(await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam' })).body.ticket}`);
+      assert.equal(m.status, 101);
+      await until(() => host.got.some((x) => String(x).includes('"open"')));
+      if (!resume) {
+        const gone = closed(m.ws);
+        host.ws.terminate();
+        assert.equal(await gone, CLOSE_HOST_LEFT);
+      } else {
+        host.ws.terminate();
+        await until(() => m.got.includes('{"t":"away"}'));
+        const gone = closed(m.ws);
+        m.ws.close();                                  // a friend leaves while the host is away
+        await gone;
+      }
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal((await s.call('GET', '/v1/health')).status, 200);
+    }
+  } finally { s.stop(); }
+});
+
+test('C136: a friend who floods a host that does not read is closed, not the host', async () => {
+  const s = await start({ now: () => Date.now() });
+  const ws = s.base.replace('http', 'ws');
+  try {
+    const { code, hostToken } = (await s.call('POST', '/v1/games', game({ hostPass: signPass(SECRET, 'g136', Date.now()) }))).body;
+    const host = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}`);
+    const join = async () => open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${(await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam' })).body.ticket}`);
+    const flood = await join(), calm = await join();
+    await until(() => host.got.length === 2);
+    // A frame above the managers' cap closes that manager at once.
+    const big = await join();
+    const bigGone = closed(big.ws);
+    big.ws.send(Buffer.alloc(MANAGER_FRAME_BYTES + 1));
+    assert.equal(await bigGone, 1009);
+    host.ws.pause();                                   // the host reads nothing
+    host.ws._socket.pause();
+    const floodGone = closed(flood.ws);
+    const chunk = Buffer.alloc(MANAGER_FRAME_BYTES);
+    for (let i = 0; i < 400 && flood.ws.readyState === WebSocket.OPEN; i++) { flood.ws.send(chunk); await new Promise((r) => setImmediate(r)); }
+    assert.equal(await floodGone, 1008);
+    assert.equal(host.ws.readyState, WebSocket.OPEN);
+    assert.equal(calm.ws.readyState, WebSocket.OPEN);
   } finally { s.stop(); }
 });
 
