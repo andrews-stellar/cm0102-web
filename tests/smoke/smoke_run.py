@@ -58,9 +58,9 @@ the save of search-off.
 
 Options box check (--same-save --save <name> --options): the runs open the Bosman Edition Options box from the
 side bar before the holiday (0.5.0 slice 6). options and options-again switch Faster holidays off and on and
-close the box. A second group, rules-tab-off, rules-tab-on and rules-tab-on-again, opens the Rules tab twice with the
-rules of the game in play locked and open (RECOMP_TEST_RULES_THIS_GAME, features.js 'rules-this-game'), compared with
-rules-tab-off. options-tabs clicks the tabs Game, Graphics and Game, options-rules switches the default of
+close the box. A second group, rules-tab-on, rules-tab-on-again and rules-tab-off, opens the Rules tab twice with the
+rules of the game in play open and locked (RECOMP_TEST_RULES_THIS_GAME, features.js 'rules-this-game'), compared with
+rules-tab-on: on again must be equal, off may differ in LAYOUT_PARTS only (the tab draws other widgets and text). options-tabs clicks the tabs Game, Graphics and Game, options-rules switches the default of
 Changing rules off and on (0.6.0 slice 13: the open game keeps its own value), options-backups switches
 Save backups off and on, and options-network clicks the tabs Network, Game and Network (0.7.0 slice 6: the
 game password field and the list of human managers online), so the box is built as often. Each save
@@ -1127,9 +1127,9 @@ def options_runs(load, holiday):
         return (name, dict(o, _env=env) if env else o)
     return ([run("options", switch), run("options-again", switch), run("options-tabs", tabs),
              run("options-rules", rules), run("options-backups", backups), run("options-network", network)],
-            [run("rules-tab-off", rules_tab, {"RECOMP_TEST_RULES_THIS_GAME": "0"}),
-             run("rules-tab-on", rules_tab, {"RECOMP_TEST_RULES_THIS_GAME": "1"}),
-             run("rules-tab-on-again", rules_tab, {"RECOMP_TEST_RULES_THIS_GAME": "1"})])
+            [run("rules-tab-on", rules_tab, {"RECOMP_TEST_RULES_THIS_GAME": "1"}),
+             run("rules-tab-on-again", rules_tab, {"RECOMP_TEST_RULES_THIS_GAME": "1"}),
+             run("rules-tab-off", rules_tab, {"RECOMP_TEST_RULES_THIS_GAME": "0"})])
 
 
 # The season part of a save (0.6.0 slice 11, src/recomp_rt/win/season.c). A save of a new game with
@@ -1371,7 +1371,10 @@ def same_save(program, game, mode, days, save_name=None, search=False, options=F
         return compare_runs(program, game, mode, SEARCH_RUNS, steps, days, save)
     if options:
         groups = options_runs(without_intro_click(load_steps(fixtures)), holiday + ["400000 quit"])
-        codes = [compare_runs(program, game, mode, runs, runs[0][1]["_steps"], days, save) for runs in groups]
+        # The Rules tab group: on again equals on; off (other widgets and text on the tab) may differ in LAYOUT_PARTS.
+        codes = [compare_runs(program, game, mode, runs, runs[0][1]["_steps"], days, save,
+                              allowed={"rules-tab-off": LAYOUT_PARTS} if runs[0][0] == "rules-tab-on" else ())
+                 for runs in groups]
         return max(codes)
     load = load_steps(fixtures)
     if save_name in LOAD_END:
