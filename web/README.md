@@ -2177,6 +2177,29 @@ Design, measurements and the checks: `docs/web-port/memory-reserve.md` (section 
 - `-DCM0102_COMPACT_LAYOUT=OFF` builds the engine of 0.8.1 again; `memcheck.js` `ENGINE_NEED_PAGES` must then be
   0x78000000 / 65536 (`test/memcheck.test.js` holds the three numbers together).
 
+## Online play (network games between browsers)
+
+Spec: `docs/specs/2026-12-14-browser-online-play-spec.md`; research: `docs/research/2026-12-14-browser-online-play.md`.
+The original's network game runs as on the PC: the host runs the game and sends its screens, a human manager draws
+them and sends clicks. In the browser the network under it is new:
+
+- **The engine** (`src/recomp_rt/host/net_web.c`): a network inside the tab. TCP between sockets of the engine itself
+  (the original's loopback test passes), relay links that the page holds, and no UDP that leaves the tab. The lobby
+  (`win/lobby.c`, its browser half) and the relay (`win/relay_web.c`) have no threads: they hand their work to the page.
+  The PC's code above them (`net_core.c`: the join check, the framing, the click rule; `net_lobby.c`; `invite.c`) is the
+  same. The version of the join check is the site's release (`files.json` `release`), so both pages run one engine.
+- **The page** (`online.js`, `Module.cmOnline`): the lobby's calls with the host pass (`/api/online/host-pass`), the
+  heartbeat, the relay's WebSockets and their batches, and a host's resume after its connection broke (a phone that
+  switched apps: the relay keeps the human managers up to 10 minutes). The engine only pulls from it; it never calls the
+  engine, which may be asleep.
+- **The lobby and relay**: `online.mjs`, its own Fly app (`deploy/README.md`, "Online play's relay"). The site names it
+  with `CM_ONLINE_URL` (`files.json` `online`); without it online play is off.
+- **Who**: until its page comes (slice 3), a Club Legend or an admin (`early.js` `legendState`), as the host pass says.
+  A friend's invite is `?join=<code>`: the game walks its own screens to the game (Network Play, Join Network Game, the
+  game's row), and the game list holds only that game.
+- **Checks**: `test/online.test.js` and `test/onlinepage.test.js` (in `npm test`); `tests/online/browser_two_pages.mjs`
+  plays two pages of a real engine build through a local relay (it needs the game files and an engine build).
+
 ## How it works
 
 - Memory (`src/recomp_rt/host/web.c`, `src/recomp_rt/rt_layout.h`): WebAssembly has one memory of at most 4 GB, so a

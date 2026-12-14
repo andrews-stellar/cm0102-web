@@ -317,9 +317,9 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     hostAway: () => [...links.values()].some((l) => l.kind === 'join' && !l.ended && l.hostAway),
 
     // ---- the engine (Module.cmOnline) ----
-    enabled: () => cfg.enabled && Boolean(cfg.base),
+    enabled: () => cfg.enabled && Boolean(cfg.base) && (cfg.allowed ? Boolean(cfg.allowed()) : true),
     version: () => cfg.version,
-    takeLink() { const l = cfg.pendingLink; cfg.pendingLink = ''; return l; },
+    takeLink() { if (!self.enabled()) return ''; const l = cfg.pendingLink; cfg.pendingLink = ''; return l; },   // waits for the account
 
     lobbyHost(json) {
       let g;
