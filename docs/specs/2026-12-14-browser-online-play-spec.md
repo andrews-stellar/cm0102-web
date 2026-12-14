@@ -20,7 +20,7 @@ it is off: a page cannot open sockets, and the engine has no threads.
 - The original's network screens and the PC runtime's network code run as they are.
 - A member hosts, from a computer or (as an experiment) a phone, and sends an invite link. A friend opens it in the
   browser, with or without an account, and joins.
-- A friend on the standard PC game opens the link in a small desktop app of ours. The app makes the game see an
+- A friend on the standard PC game opens the link in CM01/02.app Link, a small desktop app of ours. The app makes the game see an
   ordinary LAN game.
 
 ## User stories
@@ -79,7 +79,7 @@ Hosting from a phone (owner's change; research section 10):
 
 A friend on the standard PC game (owner's change; research section 9; settles C128 and C129):
 
-- A desktop app of ours, made with Tauri 2.
+- CM01/02.app Link (the owner's name, 14 December 2026; `GLOSSARY.md`), a desktop app of ours, made with Tauri 2.
   - Windows first, then Linux, then Mac.
   - One download and a double-click. Per-user install, no admin rights, a clean uninstall.
   - In the site's style.
@@ -94,7 +94,8 @@ A friend on the standard PC game (owner's change; research section 9; settles C1
 - Hosting from the standard game through the app is a later step. It is only for a signed-in member.
 - Releases: GitHub Releases of this repository, built by GitHub Actions (`tauri-action`), with signed updates (Tauri
   updater).
-- Signing: open question 1.
+- Signing: open question 1. Until the owner decides, the Windows app ships unsigned (owner, 14 December 2026): the
+  invite page and the app's download page say what SmartScreen shows and how to go on (More info, Run anyway).
 
 ## Testing
 
@@ -166,4 +167,6 @@ the Windows app pass.
 2. Mac signing. Apple's developer membership is $99 a year. Without it, a Mac blocks the app until the friend allows it
    in System Settings. The standard game runs on a Mac only under Wine, so few friends need it. Buy it when we reach the
    Mac slice, or not?
-3. The app's name. Working name: "CM 01/02 Link". Keep it, or another?
+
+Decided: the app's name is "CM01/02.app Link" (owner, 14 December 2026). The first deploy of `cm0102-online` after
+the review: yes (owner); the orchestrator runs it.

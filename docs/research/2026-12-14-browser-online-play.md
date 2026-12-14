@@ -148,9 +148,9 @@ free Cloudflare allowance, and (3) a version rule: the browser engine's version 
 fork's own patches may break. A browser host in Max's lobby would skip our membership gate, so it stays out. About a
 day of work on our side after slice 2, once Max says yes. Not in the first version.
 
-## 9. A friend on the standard PC game (3.9.68, no Bosman Edition): the desktop app
+## 9. A friend on the standard PC game (3.9.68, no Bosman Edition): CM01/02.app Link
 
-The owner's decision (14 December 2026): such a friend uses a small desktop app of ours from the start. It replaces the
+The owner's decision (14 December 2026): such a friend uses a small desktop app of ours from the start, named "CM01/02.app Link". It replaces the
 no-install route of the first version of this section (a raw TCP port on the relay, paired by the friend's IPv4
 address), and with it the review findings C128 (strangers behind a shared IPv4, the game password skipped) and C129
 (IPv6 browsers), because the relay no longer opens a raw port and nothing is paired by address.
