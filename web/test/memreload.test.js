@@ -97,3 +97,14 @@ test('the automatic reload itself: no reload, the box', async () => {
   assert.equal(s.getItem(RELOAD_KEY), null);
   assert.match(logs[0], /after the automatic reload too/);
 });
+
+// Review finding (move card): a load that shows the move's result (what moved, what did not) must not reload by
+// itself, or the card and its list of files that did not move are gone for good. The box comes over the card.
+test('a load that shows a result the player must read: no reload, no note left', async () => {
+  const s = store();
+  const { r, reloads, logs } = await run({ reloaded: false, storage: s, keep: () => 'the move\'s result' });
+  assert.equal(r, false);
+  assert.equal(reloads(), 0);
+  assert.equal(s.getItem(RELOAD_KEY), null);
+  assert.match(logs.at(-1), /the page shows the move's result: no automatic reload/);
+});
