@@ -40,7 +40,7 @@ def run(program, game, work, extra, open_):
     log_path = os.path.join(out, "stderr.txt")
     log = open(log_path, errors="replace").read() if os.path.exists(log_path) else ""
     save = os.path.join(out, smoke_run.SAVE_NAME)
-    parts = smoke_run.save_parts(save) if os.path.exists(save) else None
+    parts = smoke_run.save_files(save) if os.path.exists(save) else None    # decoded, as the game reads them
     return r.returncode, log, parts
 
 
