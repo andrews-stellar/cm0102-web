@@ -263,3 +263,59 @@ What the owner's next checks tell: a tab opened by hand that starts means the li
 on iOS did not give the hop a new one; refused there but fine after quitting Chrome means the limit is across
 Chrome's tabs; refused even then means the device, or this iPhone in Chrome at all. The line's size says whether a
 smaller engine could help (512 or 256 MB given) or not (64 or 0).
+
+## 10. The fourth test: 768 MB given, and a plain reload worked (14 December 2026)
+
+The preview, the owner's iPhone, Chrome. The box's log: "the largest memory the browser still gives is 768 MB (asked:
+768, 640, …); load 14 of the page in this tab"; the collection's tries and the hop had both failed. Then a plain
+reload of the same tab started the game. The owner approved two changes; what came of each:
+
+**1. The automatic reload (built).** When the engine's memory is refused at the start, after the tries (section 3)
+and the hop (section 8), the page loads again by itself, once, before the box (`web/memreload.js`, `loader.js`
+`refusedAtStart`): "Starting again with fresh memory…", as the hop says. A note in the tab's storage
+(`cm0102-memory-reload`) says it did; the load that comes back takes it off as it starts, so it holds for that load
+only. Refused there too, the box comes as before (its buttons unchanged). No loop: the page reloads by itself only
+on a load that is not its own reload, and only when the tab's storage kept the note (set, then read back, as the
+hop's note, review C114). A later refusal in the same tab after the player's own action (Start again, a reload) may
+reload once again: a new failure. The log says it: "the engine's memory was refused: the page loads again by itself,
+once"; the load after it "this load is the automatic reload after the engine's memory was refused, n s ago"; and a
+box after it "the engine's memory is refused after the automatic reload too: no more reloads".
+
+Never while a save is written. At this point the engine was never made, so the game wrote nothing and the user
+folder is not mounted: no game save, no sync of the folder, no Saved games panel (it needs the engine's file
+system), no cloud sync (it starts with the file system). What can write then: the move of the saves to the new
+address (`moveStep`, `receiveMove`, which writes them into the browser's storage before the game starts) and a store
+of the user folder (`storeEverything`, `storing`). The reload waits while either runs (or a game is `running`), 30 s
+at most, and does not reload if one still runs then: the box comes. Only the start's refusal reloads: the engine's
+refusal in mid-game (`onExit`, "the browser gave no more memory") gets the box as before, as the game ran there.
+
+The order in a tab with the hop: refused, the hop, refused on the load that came back (no more hops), the reload,
+then the game or the box. In the app on the home screen (no hop) and on a site without another address: refused, the
+reload, then the game or the box.
+
+**2. A smaller engine memory when 896 MB is refused: not possible, and not enough. Not changed.**
+
+- The build flags (`web/web.cmake`, both engines: the JSPI one and the Asyncify one share them):
+  `-sINITIAL_MEMORY=939524096` (896 MB), `-sALLOW_MEMORY_GROWTH=1`, `-sMAXIMUM_MEMORY=4GB`. Read from the engines the
+  site serves now (`cm0102-web.fly.dev`, `/engine/` JSPI `mxnir0qg` and `/engine/asyncify/` `mxniv774`): each module
+  defines its own memory with a minimum of **896 MB** and a maximum of 4,096 MB (its memory section; not an import).
+  The browser makes that memory when it instantiates the module, at the module's minimum: the page has no say in its
+  size. A smaller start means another engine build.
+- The 896 MB is a need, not a reserve. The compact layout (`src/recomp_rt/rt_layout.h`) puts the game's heap at
+  `RT_HEAP_BASE` 0x30000000, which is **768 MB**: every byte below it is the PE image, the browser build's own data
+  and heap, the game stack, the static block, the player search's zone and the host's names. 768 MB ends exactly
+  where the game's heap begins, with no byte of heap. `host/web.c` `rt_web_memory` grows the memory to `WEB_START`
+  (the heap's base and 2 × 64 MB = 896 MB) before the game's first instruction, and from then on to the heap's top
+  and 64 MB.
+- What games use (measured before, `memory-reserve.md` sections 2 and 11; not run again here: no game files or
+  emscripten in this environment): the base game's heap 107 MB in a new game and 106 MB after a season (896 MB of
+  memory throughout, England with changing rules for 365 days); every league 160 MB new, 194 MB after 60 days (1,056
+  MB of memory), 408 MB after a season natively. The Winter 2025 database: 896 MB, the engine's own heap 134 MB of
+  its 240 MB. So a real game needs 768 MB plus 107 to 408 MB of heap.
+- And a start at 768 MB that grows at once would be worse on an iPhone: there a memory that is not shared is mapped
+  anew and copied at each grow (`Memory::grow`, section 1), so 768 then 896 needs both at the same moment, 1,664 MB.
+- The heap cannot move lower: the game depends on the heap's addresses modulo 512 MB (`memory-reserve.md` section
+  11), and the places that keep the desktop's game are 0x10000000 (the game stack), 0x30000000 and 0x50000000.
+
+The owner's line says what the reload needs: the largest memory given was 768 MB, 128 MB short of the engine's 896
+MB; a reload of the same tab found the room.

@@ -391,6 +391,12 @@ runs in the opener's process. So the page can take **the hop**: it goes to the s
 (`CM_PUBLIC_URL`), and WebKit gives the page that comes back a process of its own. The page hops once by itself when
 the engine's memory is refused at the start ("Starting again with fresh memory…"; not again within ten minutes in a
 tab), and Start again and Open in a new tab of the out-of-memory box go through it. Not in the app on the home screen.
+Refused after the hop too (or with no hop), the page **reloads the tab once by itself** before the box (`memreload.js`;
+the owner's iPhone, 14 December 2026: a plain reload then started the game). A note in the tab's storage says it did, and
+the load that comes back takes it off as it starts: refused there too, the box comes, so there is no loop. It waits while
+the move of the saves or a store of the user folder runs (30 s at most, then no reload). The engine's 896 MB is its
+module's own minimum and the heap's base (768 MB) plus 128 MB, so a smaller memory is no way out
+(`docs/web-port/ios-reload-memory.md`, section 10).
 
 ## Statistics and the admin panel
 
