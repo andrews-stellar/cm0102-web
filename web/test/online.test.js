@@ -314,6 +314,30 @@ test('C136: a friend who floods a host that does not read is closed, not the hos
   } finally { s.stop(); }
 });
 
+test('C138: a host away for 3 minutes comes back, and the game is still open after its resume', async () => {
+  let t = Date.parse('2026-12-14T18:00:00Z');
+  const s = await start({ now: () => t });
+  const ws = s.base.replace('http', 'ws');
+  try {
+    const { code, hostToken } = (await s.call('POST', '/v1/games', game({ hostPass: signPass(SECRET, 'g138', t) }))).body;
+    const hostUrl = `${ws}/v1/games/${code}/relay?role=host&token=${hostToken}&resume=1`;
+    let host = await open(hostUrl);
+    host.ws.send(JSON.stringify({ t: 'resume', got: {} }));
+    await until(() => host.got.length === 1);
+    const m = await open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${(await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam' })).body.ticket}`);
+    await until(() => host.got.length === 2);
+    host.ws.terminate();
+    await until(() => m.got.includes('{"t":"away"}'));
+    t += 3 * 60_000;
+    host = await open(hostUrl);
+    host.ws.send(JSON.stringify({ t: 'resume', got: { 0: 0 } }));
+    await until(() => m.got.includes('{"t":"back"}'));
+    assert.equal((await s.call('GET', `/v1/games/${code}`)).status, 200);  // the next prune keeps it
+    assert.equal(host.ws.readyState, WebSocket.OPEN);
+    assert.equal(m.ws.readyState, WebSocket.OPEN);
+  } finally { s.stop(); }
+});
+
 test('no internet address is kept in the clear', async () => {
   const s = await start();
   try {
