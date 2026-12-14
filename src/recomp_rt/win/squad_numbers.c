@@ -163,8 +163,14 @@ enum {
 #define COLOUR_HELD 0xaebdecu
 #define NUMBER_ACTION 5u                /* the button's action, read at 0x47b627 */
 
-uint32_t rt_squad_screen_list_top(void) { return rt_squad_number_top() > LOW_TOP ? LIST_TOP : 0xebu; }
-uint32_t rt_squad_screen_list_bottom(void) { return rt_squad_number_top() > LOW_TOP ? LIST_BOTTOM : 0x1feu; }
+/* The screen's club may hold more than 50 players (squad_size.c): it has the strips of 51 to 99 too. Set by
+ * rt_squad_screen_strips (0x477640), which the build runs before the list's bounds (0x47785a, 0x477862). */
+static int strips_high;
+
+static int high_strips(void) { return rt_squad_number_top() > LOW_TOP || strips_high; }
+
+uint32_t rt_squad_screen_list_top(void) { return high_strips() ? LIST_TOP : 0xebu; }
+uint32_t rt_squad_screen_list_bottom(void) { return high_strips() ? LIST_BOTTOM : 0x1feu; }
 
 static uint32_t screen_display(void)
 {
@@ -231,7 +237,8 @@ static void strip_button(uint32_t area, int column, int row, int number, uint32_
 /* 0x477640: draws both strips with the option on and returns the lower area. 0x80000000: the original draws them. */
 uint32_t rt_squad_screen_strips(uint32_t club, uint32_t list)
 {
-    if (rt_squad_number_top() <= LOW_TOP) return 0x80000000u;
+    strips_high = squad_size_limit(club) > (int)SQUAD_SLOTS;
+    if (!high_strips()) return 0x80000000u;
     const char *test = getenv("RECOMP_TEST_SQUAD_NUMBERS");
     int log_rows = test && !strcmp(test, "screen");
     uint32_t upper = strip_area(TOP_STRIP), lower = strip_area(BOTTOM_STRIP_END - STRIP_HEIGHT);

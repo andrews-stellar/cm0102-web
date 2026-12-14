@@ -132,18 +132,47 @@ tactics keep staff ids (`Tactics::find_selection_slot` 0x8972c0), and the lists 
   0x5d7190) pair players by slot index (0x5d6d41, 0x5d7215) and read the 50: the fringe in the extra slots takes no
   part in them.
 
+## The pages of the Training and squad numbers screens (review C141, the owner's option A)
+
+Neither screen can list more than 50 players:
+- The Training session keeps its 50 entries of 5 bytes at its +0, filled by `collect_squad_schedules` 0x8b3410 from
+  `TRAINING_EDIT_SESSION` 0x8b0a00 (0x8b0a69). Its schedules follow at +0xfa (0x8b0a2a), and
+  `training_screens_draw` 0x8b5a10 (about 15 KB) reads them all.
+- The squad numbers screen (build 0x475520, input 0x47a9e0) lists 0x541f90's 50 between its strips of numbers.
+
+So for a club with players in extra slots, both screens get a button drawn by the runtime: on Training between View
+and Coaches (365, 125)-(525, 145), on Squad Numbers between Sort By and Auto (365, 145)-(525, 165). The button reads
+"Players 51-75", or "Players 1-50" on the second page. It is game-screen text in English, as the fork's other texts on
+the game's screens are; the strips themselves are numbers.
+- **The second page** puts every player of the extra slots into the 50, each in the place of the 50's lowest weight
+  that no tactic selects. The first page is the usual swap.
+- **When it is arranged.** Before 0x8b3410 fills the Training session, and before the squad numbers build. A click
+  on Training first applies the session's edits (`apply_changes` 0x8b0b40), then fills the list again. Both inputs
+  then answer REBUILD.
+- **What the human sets stays.** A schedule is the player's own (his entry in the training manager's table, 0x8b39f0)
+  and a number is his contract's (`set_squad_number` 0x85a850 writes it at once from 0x47a9e0). So both stay when the
+  slots change.
+- **Auto on the second page.** The screen's Auto (`assign_club_squad_numbers` 0x859fe0) numbers the first page's
+  50, and the second page comes back after it. This way a player of one page never gets a number that a player of the
+  other page holds.
+- **Squad numbers above 50.** The screen of such a club has the strips of 51 to 99 even with `squad_numbers_99` off
+  (`squad_numbers.c` `strips_high`).
+- **The match pick still follows the tactics.** `squad_size_pick_before` swaps the selected and best back into the
+  50 before each team pick, and the day's swap does too. The swap of the human turn runs once a game day (the turn
+  runs many times a day), so a page stays while the human works on it.
+
 ## What still reads the 50 only
 
 Each of these sees the 50 slots, which after the swap hold the selected and the best players. None can write past a
 table: they never reach the extra slots.
 
 - The callers of `database_collect_club_squad` 0x541f90 (tables of 50 or 100): the squad numbers screen 0x475520 and
-  0x47a9e0 (the extra players get their numbers above), `comp_util_get_club_strength_score` 0x4c0720 (and 0x487840),
+  0x47a9e0 (its second page, above), `comp_util_get_club_strength_score` 0x4c0720 (and 0x487840),
   `database_trim_senior_and_b_team_squads` 0x541e60, `FinanceTable::process_club_finance_events` 0x59ed70,
   `match_events_format_player_name` 0x6db2d0, `Media::apply_squad_reaction_to_player_story` 0x755340, 0x7b0e40,
   `Shortlist_Manager::assess_club_squad` 0x83cb40, `assign_league_squad_numbers` 0x859e20,
-  `allocate_squad_number` 0x85a470, `select_euro_registered_players` 0x85aae0, 0x85b020, the Training screen's lists
-  0x8b2470 and 0x8b3410, `update_appearance_clauses_after_match` 0x8c39f0, 0x8c4950 and 0x8c8860.
+  `allocate_squad_number` 0x85a470, `select_euro_registered_players` 0x85aae0, 0x85b020, `reassign_squad_schedules`
+  0x8b2470 (a manager's arrival), the Training screen's list 0x8b3410 (its second page, above), `update_appearance_clauses_after_match` 0x8c39f0, 0x8c4950 and 0x8c8860.
 - `SQUAD_MANAGER::assign_club_squad_numbers` 0x859fe0 (int[50] on its stack).
 - `CONTRACT_MANAGER::update_after_match` 0x4ca6d0, `RulingBody::process_match` 0x7e7ff0, the opponent line-up of the
   tactics screen 0x8abe30, and media and records (0x758010, 0x6b79a0, 0x868c50..0x86a800): all about players who

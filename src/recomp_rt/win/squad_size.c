@@ -438,9 +438,17 @@ void squad_size_loaded(void)
             uint32_t sid = get32(ids + 4u * j);
             if (sid >= staff_count) continue;
             uint32_t staff = staff_table + sid * STAFF_SIZE, twice = 0;
-            if (!belongs(club, staff)) continue;                     /* as tidy: only a player of the club */
+            if (!belongs(club, staff)) {                             /* as tidy: only a player of the club */
+                if (log_on()) fprintf(stderr, "recomp: squad size: the load leaves out staff %u of club %u: not its "
+                                      "player\n", sid, id);
+                continue;
+            }
             for (uint32_t i = 0; i < SQUAD_SLOTS; i++) twice |= rd32(g_mem, club + CLUB_SQUAD + 4u * i) == staff;
-            if (twice || rt_squad_find(club, staff)) continue;       /* in the 50 already (review C134) */
+            if (twice || rt_squad_find(club, staff)) {               /* in the 50 already (review C134) */
+                if (log_on()) fprintf(stderr, "recomp: squad size: the load leaves out staff %u of club %u: in its slots "
+                                      "already\n", sid, id);
+                continue;
+            }
             wr32(g_mem, s->slots + 4u * k++, staff);
         }
         if (log_on()) fprintf(stderr, "recomp: squad size: club %u loads %u players in extra slots\n", id, k);
@@ -482,8 +490,11 @@ static int32_t weight_of(uint32_t club, uint32_t staff)
  * (docs/specs/2026-12-14-squad-size-limit.md, "Not yet reached") then see the players selected for a match and the
  * best: the team pick of a match (MATCH_MAN::init 0x6db500, pick_team 0x6dbc50, whose table at [esp + 0x278] holds
  * 50), training, squad numbers, injuries. Returns the count of swaps. Never inside a loop of the original. */
+static int arranged_two;            /* the 50 slots hold the second page of the screens (below) */
+
 static int rebalance(Side *s)
 {
+    arranged_two = 0;
     int32_t main_w[SQUAD_SLOTS], extra_w[SQUAD_EXTRA];
     for (uint32_t i = 0; i < SQUAD_SLOTS; i++) main_w[i] = weight_of(s->club, rd32(g_mem, s->club + CLUB_SQUAD + 4u * i));
     for (uint32_t k = 0; k < SQUAD_EXTRA; k++) extra_w[k] = weight_of(s->club, rd32(g_mem, s->slots + 4u * k));
@@ -679,6 +690,293 @@ static uint32_t own_contract_club(uint32_t staff)
     if (c < 0) return 0;
     uint32_t id = rd32(g_mem, table + (uint32_t)c * 0x50u + 4u), count = rd32(g_mem, CLUB_COUNT);
     return id < count ? rd32(g_mem, CLUB_TABLE) + id * CLUB_SIZE : 0;
+}
+
+/* ---- The two pages of the Training and squad numbers screens (review C141, the owner's option A) ----
+ *
+ * Two screens list the club's 50 slots and cannot list more:
+ * - Training: the session's player groups are 50 entries of 5 bytes at the session's +0 (collect_squad_schedules
+ *   0x8b3410 from TRAINING_EDIT_SESSION 0x8b0a00 at 0x8b0a69), and its ten schedules follow at +0xfa (0x8b0a2a).
+ *   training_screens_draw 0x8b5a10 (the build, pushed by training_screens_open 0x8b5930 with the input 0x8b83f0) reads
+ *   them all.
+ * - Squad numbers: the build 0x475520 and its input 0x47a9e0 read the list of 0x541f90 (0x4758ac, 0x47aca2,
+ *   0x47adfb), placed between the two strips of numbers.
+ * So for a club with players in extra slots both screens get a button, "Players 51-75" / "Players 1-50". The second
+ * page puts the players of the extra slots into the 50 slots, in the places of the 50's least weight that no tactic
+ * selects (weight_of), before the screen reads them; the first page is the usual swap (rebalance). A schedule is the
+ * player's own (his entry of the player data, 0x8b39f0) and a number his contract's (0x85a850 writes it at once,
+ * 0x47a9e0), so what the human sets on a page stays when the slots change. The team pick of a match swaps the selected
+ * and best back first (squad_size_pick_before), and so does the next game day. */
+#define PAGE_ID 0x7d3eu             /* the button's widget id, which the original does not use (options_screen.c 0x7d3d) */
+#define SCREENS 0xb74450u
+#define NODE_SLOT 0x7ff010u         /* thiscall on S (slot) */
+#define AREA_CREATE 0x55fba0u       /* thiscall on a Display, 11 args */
+#define CELL_BUTTON 0x8040a0u       /* thiscall on S, 11 args: a button in a cell of an area */
+#define DISPLAYS 0xb74c4cu          /* the Display of a channel, 0x300 bytes apart */
+#define CHANNEL 0xb77c7au           /* s16 */
+#define WIDGETS 0xba95eu            /* Display + this: widget 0, 0x18c bytes each; its id at +8 */
+#define WIDGET_SIZE 0x18cu
+#define BUTTON_COLOUR 0xae317eu
+#define BUTTON_TEXT 0xae3184u
+#define TEXT_BUFFER 0xde1f64u       /* the original's text buffer: a create copies the text */
+#define REBUILD 0xfffffff5u         /* an input's answer: build the screen again (views.c) */
+#define TRAINING 0xde1f44u          /* [this] of TRAINING_MANAGER */
+#define COLLECT_SCHEDULES 0x008b3410u   /* thiscall (club, session) ret 8 */
+#define APPLY_SESSION 0x008b0b40u   /* TRAINING_EDIT_SESSION::apply_changes, thiscall */
+#define SESSION_CLUB 0x806u         /* the session's club (0x8b0a57) */
+
+static uint32_t human_club(void);
+static int page_two;                /* the human chose "Players 51-75" */
+static uint32_t second_page[SQUAD_EXTRA];   /* the players of the extra slots when the second page was made */
+
+static uint32_t node_slot(int n)
+{
+    uint32_t a[1] = {(uint32_t)n};
+    return thiscall(SCREENS, NODE_SLOT, 1, a);
+}
+
+static uint32_t display(void)
+{
+    return rd32(g_mem, DISPLAYS + (uint32_t)(int32_t)(int16_t)rd16(g_mem, CHANNEL) * 0x300u);
+}
+
+/* The second page: every player of the extra slots into the 50, each in the place of the 50's least weight that no
+ * tactic selects (an empty slot first). A player who cannot move stays in his extra slot. */
+static void arrange_two(Side *s)
+{
+    int32_t main_w[SQUAD_SLOTS];
+    for (uint32_t i = 0; i < SQUAD_SLOTS; i++) main_w[i] = weight_of(s->club, rd32(g_mem, s->club + CLUB_SQUAD + 4u * i));
+    for (uint32_t k = 0; k < SQUAD_EXTRA; k++) second_page[k] = rd32(g_mem, s->slots + 4u * k);
+    for (uint32_t k = 0; k < SQUAD_EXTRA && !rt_unwinding; k++) {
+        uint32_t staff = rd32(g_mem, s->slots + 4u * k);
+        if (!staff) continue;
+        uint32_t lo = SQUAD_SLOTS;
+        for (uint32_t i = 0; i < SQUAD_SLOTS; i++)
+            if (main_w[i] < 100000 && main_w[i] != INT32_MAX && (lo == SQUAD_SLOTS || main_w[i] < main_w[lo])) lo = i;
+        if (lo == SQUAD_SLOTS) break;
+        uint32_t a = s->club + CLUB_SQUAD + 4u * lo;
+        wr32(g_mem, s->slots + 4u * k, rd32(g_mem, a));
+        wr32(g_mem, a, staff);
+        main_w[lo] = INT32_MAX;             /* a player of the second page: he stays */
+    }
+}
+
+/* Before a screen reads the club's 50 slots: the page the human chose. */
+static void arrange_page(uint32_t club)
+{
+    Side *s = sides ? find(club) : NULL;
+    if (!s) return;
+    if (page_two) arrange_two(s);
+    else rebalance(s);
+    arranged_two = page_two;
+}
+
+static void page_button(int x1, int y1, int x2, int y2)
+{
+    uint32_t a[11] = {(uint32_t)x1, (uint32_t)y1, (uint32_t)x2, (uint32_t)y2, 1, 0, 1, 0, 1, 0, 0xffffffffu};
+    uint32_t area = (uint32_t)(int32_t)(int16_t)thiscall(display(), AREA_CREATE, 11, a);
+    if (rt_unwinding) return;
+    win_put_str(TEXT_BUFFER, page_two ? "Players 1-50" : "Players 51-75", 0x40);
+    uint32_t b[11] = {area, 0, 0, 0x30, rd16(g_mem, BUTTON_COLOUR), 0xc, 3, rd16(g_mem, BUTTON_TEXT), TEXT_BUFFER,
+                      PAGE_ID, 0};
+    thiscall(SCREENS, CELL_BUTTON, 11, b);
+}
+
+static int is_page_button(int16_t w)
+{
+    return w >= 0 && w < 1200 && rd16(g_mem, display() + WIDGETS + 8u + (uint32_t)w * WIDGET_SIZE) == PAGE_ID;
+}
+
+static uint32_t page_presses = 0xffffffffu;
+
+/* A held button repeats: one press, one change of page. */
+static int new_press(void)
+{
+    if (win_press_count() == page_presses) return 0;
+    page_presses = win_press_count();
+    return 1;
+}
+
+static int shows_button(uint32_t club)
+{
+    return club && is_club(club) && find(club) && squad_size_extra_count(club) > 0;
+}
+
+/* Training: collect_squad_schedules 0x8b3410 fills the session's 50 entries from the club's 50 slots. */
+void o_008b3410(void);
+RT_WRAP(008b3410, collect_squad_schedules)
+{
+    uint32_t club = rt_arg(0);
+    if (sides) arrange_page(club);
+    if (rt_unwinding) return;
+    o_008b3410();
+    Side *s = sides ? find(club) : NULL;
+    if (rt_unwinding || !s || !log_on()) return;
+    int extra = 0;                                      /* players of the second page now in the 50 */
+    for (uint32_t i = 0; page_two && i < SQUAD_SLOTS; i++) {
+        uint32_t staff = rd32(g_mem, club + CLUB_SQUAD + 4u * i);
+        for (uint32_t k = 0; staff && k < SQUAD_EXTRA; k++) extra += staff == second_page[k];
+    }
+    fprintf(stderr, "recomp: squad size: training list of club %u, page %d: %d players of the second page\n",
+            rd32(g_mem, club), page_two + 1, extra);
+}
+
+static uint32_t training_club(void)
+{
+    uint32_t session = node_slot(0);
+    return session && rt_readable(session) ? rd32(g_mem, session + SESSION_CLUB) : 0;
+}
+
+void o_008b5a10(void);
+RT_WRAP(008b5a10, training_build)
+{
+    o_008b5a10();
+    if (rt_unwinding || !sides) return;
+    Cpu saved = cpu;
+    if (shows_button(training_club())) page_button(365, 125, 525, 145);     /* between View and Coaches */
+    if (!rt_unwinding) cpu = saved;
+}
+
+void o_008b83f0(void);
+RT_WRAP(008b83f0, training_input)
+{
+    int16_t w = (int16_t)rt_arg(0);
+    if (!sides || !is_page_button(w)) {
+        o_008b83f0();
+        return;
+    }
+    if (new_press()) {
+        uint32_t session = node_slot(0), club = training_club();
+        Cpu saved = cpu;
+        /* The edits of this page go to the players first, then the list is made again for the other page. */
+        thiscall(session, APPLY_SESSION, 0, NULL);
+        page_two = !page_two;
+        uint32_t a[2] = {club, session};
+        if (!rt_unwinding) thiscall(rd32(g_mem, TRAINING), COLLECT_SCHEDULES, 2, a);
+        if (rt_unwinding) return;
+        cpu = saved;
+        if (log_on()) fprintf(stderr, "recomp: squad size: training screen of club %u shows page %d\n",
+                              rd32(g_mem, club), page_two + 1);
+    }
+    rt_ret_cdecl(REBUILD);
+}
+
+/* Squad numbers: the build 0x475520 reads the human's club through 0x541f90, and so does its input. */
+void o_00475520(void);
+RT_WRAP(00475520, squad_numbers_build)
+{
+    uint32_t club = sides ? human_club() : 0;
+    if (club) arrange_page(club);
+    if (rt_unwinding) return;
+    o_00475520();
+    if (rt_unwinding || !club) return;
+    Cpu saved = cpu;
+    if (shows_button(club)) page_button(365, 145, 525, 165);                /* between Sort By and Auto */
+    if (!rt_unwinding) cpu = saved;
+}
+
+void o_0047a9e0(void);
+RT_WRAP(0047a9e0, squad_numbers_input)
+{
+    int16_t w = (int16_t)rt_arg(0);
+    if (!sides || !is_page_button(w)) {
+        o_0047a9e0();
+        return;
+    }
+    if (new_press()) {
+        page_two = !page_two;
+        if (log_on()) fprintf(stderr, "recomp: squad size: squad numbers screen shows page %d\n", page_two + 1);
+    }
+    rt_ret_cdecl(REBUILD);
+}
+
+/* assign_club_squad_numbers 0x859fe0, thiscall (club, keep) ret 8 (the screen's Auto, and the original's own
+ * numbering): it numbers the 50 slots. On the second page it numbers the first page's 50 instead, so a player of the
+ * other page never gets a number that one of this page holds; the second page comes back after it. */
+void o_00859fe0(void);
+RT_WRAP(00859fe0, assign_club_squad_numbers)
+{
+    uint32_t club = rt_arg(0);
+    Side *s = sides ? find(club) : NULL;
+    int two = s && arranged_two;
+    if (two) rebalance(s);
+    if (rt_unwinding) return;
+    o_00859fe0();
+    if (!rt_unwinding && two) {
+        Cpu saved = cpu;
+        arrange_two(s);
+        arranged_two = 1;
+        if (!rt_unwinding) cpu = saved;
+    }
+}
+
+/* The test of review C141 (RECOMP_TEST_SQUAD_SIZE, once, at a human turn when the human's club has extra slots): the
+ * youngest player of the extra slots is set up on the second page as the two screens do it. A Training session
+ * (TRAINING_EDIT_SESSION 0x8b0a00, as training_screens_open 0x8b598f makes it) lists him; his entry's schedule (+4)
+ * changes and apply_changes 0x8b0b40 stores it (the screen's Ok, 0x8b968c). Then set_squad_number 0x85a850 gives him
+ * 77, as the squad numbers input does (0x47a9e0). Back on the first page he is in an extra slot again and keeps both;
+ * the second page stays chosen, so the next team pick must still follow the tactics (squad_size_pick_before). */
+#define SESSION_SIZE 0x819u         /* the allocation of training_screens_open (0x8b596b) */
+#define SESSION_MAKE 0x008b0a00u    /* thiscall (club) ret 4 */
+#define TRAINING_ENTRIES 0x651du    /* [TRAINING + this]: 6 bytes for each player data id, +0 the schedule (0x8b358d) */
+#define STAFF_AGE 0x18u             /* the age byte (0x8cf9a8) */
+
+static int session_schedule(uint32_t session, uint32_t staff)
+{
+    for (uint32_t i = 0; i < SQUAD_SLOTS; i++)
+        if (rd32(g_mem, session + 5u * i) == staff) return g_mem[session + 5u * i + 4u];
+    return -1;
+}
+
+static int own_schedule(uint32_t staff)
+{
+    uint32_t data = rd32(g_mem, staff + STAFF_PLAYER), entries = rd32(g_mem, rd32(g_mem, TRAINING) + TRAINING_ENTRIES);
+    return data && entries ? g_mem[entries + rd32(g_mem, data) * 6u] : -1;
+}
+
+static void page_test_turn(void)
+{
+    static int done;
+    uint32_t club = log_on() && !done && sides ? human_club() : 0;
+    Side *s = club ? find(club) : NULL;
+    if (!s || squad_size_extra_count(club) < 2) return;
+    done = 1;
+    uint32_t young = 0;
+    for (uint32_t k = 0; k < SQUAD_EXTRA; k++) {
+        uint32_t p = rd32(g_mem, s->slots + 4u * k);
+        if (p && rd32(g_mem, p + STAFF_PLAYER) && rd32(g_mem, p + STAFF_CLUB) == club &&
+            (!young || g_mem[p + STAFF_AGE] < g_mem[young + STAFF_AGE])) young = p;
+    }
+    if (!young) return;
+    Cpu saved = cpu;
+    uint32_t make[1] = {club};
+    page_two = 0;
+    uint32_t first = rt_alloc(SESSION_SIZE);
+    thiscall(first, SESSION_MAKE, 1, make);
+    if (rt_unwinding) return;
+    int on_first = session_schedule(first, young) >= 0;
+    page_two = 1;
+    uint32_t second = rt_alloc(SESSION_SIZE);
+    thiscall(second, SESSION_MAKE, 1, make);
+    if (rt_unwinding) return;
+    int was = session_schedule(second, young), want = was == 2 ? 3 : 2;
+    for (uint32_t i = 0; was >= 0 && i < SQUAD_SLOTS; i++)
+        if (rd32(g_mem, second + 5u * i) == young) g_mem[second + 5u * i + 4u] = (uint8_t)want;
+    thiscall(second, APPLY_SESSION, 0, NULL);
+    uint32_t number[3] = {young, club, 77};
+    if (!rt_unwinding) thiscall(rd32(g_mem, SQUAD_MANAGER), SET_NUMBER, 3, number);
+    if (rt_unwinding) return;
+    page_two = 0;
+    rebalance(s);                                       /* the first page, as the next game day makes it */
+    if (rt_unwinding) return;
+    page_two = 1;                                       /* left chosen, as a human may leave it */
+    cpu = saved;
+    uint32_t rows = rd32(g_mem, STAFF_ROWS), table = rd32(g_mem, rd32(g_mem, CONTRACTS));
+    int32_t c = number_contract(club, young, rows, table);
+    fprintf(stderr, "recomp: squad size test: pages: staff %u (age %u) on the first page %d, on the second %d; schedule "
+            "%d set to %d, now %d; number now %d; back in an extra slot %u\n", rd32(g_mem, young),
+            g_mem[young + STAFF_AGE], on_first, was >= 0, was, want, own_schedule(young),
+            c >= 0 ? abs((int8_t)g_mem[table + (uint32_t)c * 0x50u + 0x3au]) : 0, rt_squad_find(club, young) ? 1u : 0u);
 }
 
 /* ---- The human turn (testrun.c) ---- */
@@ -900,10 +1198,18 @@ static void test_fill(void)
     loan_in_test(club);
 }
 
+/* The human turn runs many times in a game day (testrun.c, as checks.c counts its day): the tidy, the swap and the
+ * numbers run once a day, so a page of the screens below stays while the human works on it. */
 void squad_size_turn(void)
 {
-    squad_size_tidy();
-    for (int i = 0; i < sides && !rt_unwinding; i++) rebalance(&side[i]);
+    static int last_day = -1;
+    int day = (int16_t)rd16(g_mem, GAME_DATE + 2u) * 366 + (int16_t)rd16(g_mem, GAME_DATE);
+    if (day != last_day) {
+        last_day = day;
+        squad_size_tidy();
+        for (int i = 0; i < sides && !rt_unwinding; i++) rebalance(&side[i]);
+    }
     test_fill();
     for (int i = 0; i < sides && !rt_unwinding; i++) give_numbers(&side[i]);
+    page_test_turn();
 }
