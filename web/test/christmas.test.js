@@ -393,3 +393,17 @@ test('a draw prize under the rules of its draw (terms original): the Christmas r
     assert.ok(!s.mails.some((m) => m.to === '5@example.com'));
   } finally { await s.close(); }
 });
+
+test('C124: a draw prize drawn before the cut-off and not decided yet: the Christmas rule leaves it alone', async () => {
+  const s = await endSetUp();
+  try {
+    s.at('2026-12-23T06:00:00Z');
+    await s.xmas.tick();
+    s.put('saves/5/a.gz', '2026-12-26T10:00:00.000Z');
+    await s.store.put('prizes/5.json', Buffer.from(JSON.stringify({ sub: '5', month: '2026-11', from: '2026-12-01T00:06:00.000Z', until: '2026-12-31T00:06:00.000Z' })),
+      { type: 'application/json' });
+    for (const t of ['2027-01-02T00:30:00Z', '2027-01-03T00:30:00Z', '2027-01-20T00:30:00Z']) { s.at(t); await s.xmas.tick(); }
+    assert.equal(await rec(s, '5'), null, 'no Christmas record');
+    assert.ok(!s.dropped.includes('5'));
+  } finally { await s.close(); }
+});

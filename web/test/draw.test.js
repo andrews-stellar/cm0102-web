@@ -684,3 +684,22 @@ test('a draw after the cut-off (1 January 2027) gets the new rule, whatever save
     assert.match(reminderOf(s).text, /then they are deleted for good/);
   } finally { await s.close(); }
 });
+
+test('C124: a December award whose reminder is never accepted still keeps the original rules when the prize ends', async () => {
+  const s = await setUp();
+  try {
+    const p = await decemberAward(s, '2026-11-25T10:00:00.000Z');
+    s.mail.fail = true;                                          // the mail provider refuses every reminder
+    for (let t = Date.parse(p.until) - 5 * 86400000 + 3600000; t < Date.parse(p.until); t += 12 * 3600000) { s.at(new Date(t).toISOString()); await s.draw.tick(); }
+    assert.equal((await prizeAt(s, '1')).reminded, undefined, 'never told');
+    s.at(new Date(Date.parse(p.until) + 3600000).toISOString());
+    await s.draw.tick();
+    const r = await prizeAt(s, '1');
+    assert.equal(r.terms, 'original', 'the rules of its draw, without the email');
+    assert.equal(r.keepUntil, '2027-12-31T00:06:00.000Z');
+    assert.equal(r.deleteAfter, null);
+    s.at('2027-02-01T00:00:00Z');
+    await s.draw.tick();
+    assert.deepEqual(s.dropped, []);
+  } finally { await s.close(); }
+});

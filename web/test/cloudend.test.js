@@ -157,3 +157,14 @@ test('a prize under the rules of its draw (terms original): its cloud saves are 
     assert.ok(!s.dropped.includes('4'), 'and still nothing deleted the same day');
   } finally { await s.close(); }
 });
+
+test('C124: a prize drawn before the cut-off that the draw has not decided yet (no date, no terms, not handed over): left alone', async () => {
+  const s = await setUp();
+  try {
+    await s.s3.put('prizes/4.json', Buffer.from(JSON.stringify({ sub: '4', month: '2026-11', from: '2026-12-01T00:06:00.000Z', until: '2026-12-31T00:06:00.000Z' })),
+      { type: 'application/json' });
+    for (let d = 0; d < 21; d++) for (const h of ['00:10', '01:20']) { s.at(new Date(Date.parse(`2026-12-31T${h}:00Z`) + d * 86400000).toISOString()); await s.end.tick(); }
+    assert.ok(!s.mails.some((m) => m.to === '4@example.com'), 'no goodbye');
+    assert.ok(!s.dropped.includes('4'), 'nothing deleted in three weeks');
+  } finally { await s.close(); }
+});
