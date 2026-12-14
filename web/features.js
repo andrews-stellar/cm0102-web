@@ -5,7 +5,7 @@
 // option of the game is a feature too: its own key here, and in settings.js GROUPS. A feature the owner gives every
 // player at once has everyone: true: no day, no gate (early.mjs leaves it out), and a check that shows it as any other.
 // What's new (whatsnew.js) shows a feature to the players it opens to: title (its name for the player), line (one line
-// of what it does) and where (where Show me takes the player: squad-hub, saves, options, patches, colours, backgrounds,
+// of what it does) and where (where Show me takes the player: squad-hub, saves, options, patches, colours, backgrounds, online,
 // pinch). title and line are English texts of the page, translated in the tables (web-languages skill).
 export const FEATURES = [
   { key: 'shortlist', name: 'Scout to shortlist',
@@ -96,5 +96,9 @@ export const FEATURES = [
   { key: 'year-story', name: 'Your 2026 in CM: the year story', everyone: true },   // Help and the note of 24 December: the year story and its card (yearcard.js; the owner, 10 December 2026: a Christmas gift, signed in or not)
   { key: 'year-invite', name: 'Your 2026 in CM: the invite before the game', everyone: true },   // before the game, once, for a player with a save, then the pill (loader.js yearInvite, yearPill; the owner, 12 December 2026)
   // The Club Legends' for good (legends: true): no day, never opens to everyone (the owner, 7 December 2026).
+  { key: 'online-play', name: 'Online play: host a game',
+    title: 'Online play', where: 'online',
+    line: "Host a network game in your browser and invite friends: they join free." },   // Settings, Online: the invite link, and the game's Start Network Game (onlineui.js; hosting stays for members after the early days)
+  { key: 'online-plain-pc', name: 'Online play: friends on the PC game' },   // Settings, Online: "Friends on the PC game may join" (CM01/02.app Link; untested with real 3.9.68)
   { key: 'preview', name: 'Preview of the next update', legends: true },   // Settings, Account: Open the preview (preview.js); the preview site itself (preview.mjs)
 ];
