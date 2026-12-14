@@ -61,6 +61,16 @@ EM_JS(int, js_net_on, (void), {
     const o = Module['cmOnline'];
     return o && o.enabled() ? 1 : 0;
 });
+/* Hosting (a listen socket of the game on the tab's adapter): only for a player the page lets host (Module.cmOnline
+ * canHost: a member, or a Club Legend while it is early). Joining stays free. */
+EM_JS(int, js_host_on, (void), {
+    const o = Module['cmOnline'];
+    return o && o.canHost() ? 1 : 0;
+});
+EM_JS(void, js_host_refused, (void), {
+    const o = Module['cmOnline'];
+    if (o) o.hostRefused();
+});
 EM_JS(void, js_version, (char *out, int room), {
     const o = Module['cmOnline'];
     stringToUTF8(o ? String(o.version() || '') : '', out, room);
@@ -163,7 +173,14 @@ int hn_bind(hn_sock s, uint32_t addr, uint16_t port)
     Vs *v = get(s);
     if (!v) return fail(HN_NOTSOCK);
     if (!js_net_on()) return fail(HN_NETDOWN);         /* online play is off for this page (C144) */
-    if (addr && addr != LOOPBACK && addr != ADAPTER) return fail(10049);    /* WSAEADDRNOTAVAIL */
+    if (addr && addr != LOOPBACK && addr != ADAPTER) return fail(10049);
+    /* Start Network Game by a player who may not host: WSAEACCES (10013), its own code, so the game's box says hosting is
+     * for members (net_lobby.c); 10050 above stays "online play is off" (review C151). */
+    if (v->stream && addr == ADAPTER && !js_host_on()) {
+        js_host_refused();
+        fprintf(stderr, "recomp: net: this player may not host (10013)\n");
+        return fail(10013);
+    }    /* WSAEADDRNOTAVAIL */
     if (v->stream && port && port_taken(addr, port, 1)) return fail(10048); /* WSAEADDRINUSE */
     v->addr = addr;
     v->port = port ? port : next_port++;

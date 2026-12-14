@@ -288,6 +288,12 @@
     background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); vertical-align: 1px; white-space: nowrap; }
   #sets-lib tr.lib-locked .lib-card, #sets-lib tr.lib-locked [data-raw], #sets-lib tr.lib-locked td:not(:first-child) { opacity: .55; }
   .early-locked { margin-top: 4px; }
+  /* A friend's invite (onlineui.js): how to join from the standard PC game instead. */
+  #online-invite { position: fixed; right: 16px; top: 56px; z-index: 30; max-width: min(420px, calc(100vw - 32px));
+    background: var(--panel, #161b22); color: var(--text, #e6edf3); border: 1px solid var(--line, #30363d); border-radius: 12px;
+    padding: 12px 36px 4px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  #online-invite .x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; }
+  #settings-online-body input[readonly] { flex: 1; min-width: 0; }
   .early-links { display: inline-flex; gap: 8px; align-items: center; margin-left: 4px; white-space: nowrap; }
   #sets-lib .lib-card { flex: none; width: 64px; height: 48px; border-radius: var(--r-sm); border: 1px solid var(--line);
     background: var(--raised); object-fit: cover; }
@@ -1160,6 +1166,7 @@
 
   <!-- Settings (settings.js): the Account tab (account.js, as the Account dialog was) and the Options tab (the page's
        settings, moved from Help with their ids, and the game's options). -->
+  <div id="online-invite" role="status" hidden></div>
   <dialog id="account" aria-labelledby="account-title">
     <h2 id="account-title" data-t>Settings</h2>
     <div id="settings-tabs" class="ed-tabs" role="tablist">
@@ -1167,6 +1174,8 @@
       <button type="button" role="tab" id="settings-tab-options" data-tab="options" aria-selected="false" aria-controls="settings-options" tabindex="-1" data-t>Options</button>
       <button type="button" role="tab" id="settings-tab-patches" data-tab="patches" aria-selected="false" aria-controls="settings-patches-panel" tabindex="-1" data-t>Patches</button>
       <button type="button" role="tab" id="settings-tab-backgrounds" data-tab="backgrounds" aria-selected="false" aria-controls="settings-backgrounds-panel" tabindex="-1" data-t>Backgrounds</button>
+      <!-- Online play (onlineui.js): only where the server names a lobby. -->
+      <button type="button" role="tab" id="settings-tab-online" data-tab="online" aria-selected="false" aria-controls="settings-online-panel" tabindex="-1" hidden data-t>Online</button>
     </div>
     <div class="dlg-body">
     <div id="account-panel" role="tabpanel" aria-labelledby="settings-tab-account">
@@ -1175,6 +1184,7 @@
     <div id="account-draw"></div>
     <p id="account-note" class="small" role="status"></p>
     </div>
+    <div id="settings-online-panel" role="tabpanel" aria-labelledby="settings-tab-online" hidden><div id="settings-online-body"></div></div>
     <div id="settings-options" role="tabpanel" aria-labelledby="settings-tab-options" hidden>
     <h3 data-t>This page</h3>
     <p class="row lang-row"><label for="help-lang" data-t>Language</label> <select id="help-lang"></select></p>

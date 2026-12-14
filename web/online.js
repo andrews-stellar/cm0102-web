@@ -27,7 +27,7 @@ const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 export function createOnline({ base = '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
   WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
   log = () => {} } = {}) {
-  const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '' };
+  const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {} };
   const wsBase = () => cfg.base.replace(/^http/, 'ws').replace(/\/+$/, '');
   const api = (path) => `${cfg.base.replace(/\/+$/, '')}${path}`;
 
@@ -337,6 +337,10 @@ export function createOnline({ base = '', hostPass = async () => null, version =
 
     // ---- the engine (Module.cmOnline) ----
     enabled: () => cfg.enabled && Boolean(cfg.base) && (cfg.allowed ? Boolean(cfg.allowed()) : true),
+    // Hosting: a member (Squad Player and up), or a Club Legend while online-play is early (onlineui.js). The engine's
+    // Start Network Game is refused without it (host/net_web.c), and the page says why.
+    canHost: () => self.enabled() && Boolean(cfg.host()),
+    hostRefused: () => { try { cfg.onHostRefused(); } catch { /* the page's own */ } },
     version: () => cfg.version,
     takeLink() { if (!self.enabled()) return ''; const l = cfg.pendingLink; cfg.pendingLink = ''; return l; },   // waits for the account
 

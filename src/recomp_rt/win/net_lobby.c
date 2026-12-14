@@ -373,6 +373,9 @@ RT_WRAP(00591840, confirm_push)
         nc_bind_error_clear();
         if (!nc_adapters(ad, bc, 8)) refuse_for(NE_NO_NETWORK, NULL, 0);
         else if (bind == 10048) refuse_for(NE_CREATE_PORT, NULL, 0);          /* WSAEADDRINUSE */
+#ifdef __EMSCRIPTEN__
+        else if (bind == 10013) refuse_for(NE_HOST_MEMBERS, NULL, 0);         /* host/net_web.c: this player may not host (C151) */
+#endif
         else refuse_for(NE_CREATE_OTHER, NULL, bind);
     } else if (join) {
         char host_version[32];

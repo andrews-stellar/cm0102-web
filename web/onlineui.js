@@ -1,0 +1,160 @@
+// Online play's page (docs/specs/2026-12-14-browser-online-play-spec.md, slice 3): Settings, Online.
+//
+// Host a game (features.js online-play, Club Legends first): the host starts a network game in the game itself (Network
+// Play, Start Network Game); this tab shows its invite link and code while the game is open online. Hosting is for
+// members (Squad Player and higher) for good, and for a Club Legend while it is early: everyone else sees the locked
+// line, and after the early days "Hosting is for members · joining is free" (review C131). The game's own Start Network
+// Game is refused for them too (host/net_web.c), and the page says why.
+// Friends on the PC game (features.js online-plain-pc, the same rules): the host lets friends who play the standard PC
+// game join through CM01/02.app Link. Untested with real 3.9.68 until a real player has played it.
+// Join a friend's game: free for everyone, signed in or not. The page loads again with ?join=<code>, and the game walks
+// its own screens to the game (win/invite.c).
+// On ?join=<code>, a card says how a friend on the standard PC game joins instead (CM01/02.app Link, Windows), with what
+// Windows shows for an app that is not signed yet (SmartScreen: More info, then Run anyway).
+// A friend whose host switched apps (a phone) sees "The host has paused the game" until the host is back.
+import { onLanguage, t } from './i18n.js';
+import { badgeHtml, earlyState, lockedHtml } from './early.js';
+
+export const KEY = 'online-play';
+export const PLAIN_KEY = 'online-plain-pc';
+export const LINK_DOWNLOAD = 'https://github.com/mikepenzin/cm0102-web/releases/latest';
+const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
+const LEVELS = ['free', 'supporter', 'squad', 'legend'];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const PLAIN_STORE = 'cm0102-online-plain-pc';
+
+// Whether this player may host, and why not: 'ok', 'locked' (early, not a Club Legend), or 'members' (after the early
+// days, below Squad Player). The server's host pass makes the same check (onlinepass.mjs).
+export function hostAccess(me, key = KEY) {
+  const state = earlyState(me, key);
+  if (state === 'locked') return 'locked';
+  if (state === 'early') return 'ok';                     // a Club Legend (or an admin) while it is early
+  return LEVELS.indexOf(me?.user?.level ?? 'free') >= LEVELS.indexOf('squad') ? 'ok' : 'members';
+}
+
+// online: online.js's (Module.cmOnline). account: account.js's. base(): the site's address for the invite link.
+// restartTo(url): the page stores the saves, then loads url (loader.js).
+export function mountOnlineUi({ online, account, joinCode = '', base = () => location.origin, restartTo = (url) => { location.href = url; },
+  isRunning = () => false, confirmFn = (text) => globalThis.confirm(text),
+  toast = () => {}, storage = globalThis.localStorage }) {
+  const $ = (id) => document.getElementById(id);
+  const panel = $('settings-online-body');
+  const me = () => account.me;
+  let plainPc = false;
+  try { plainPc = storage?.getItem(PLAIN_STORE) === '1'; } catch { /* no storage */ }
+
+  const plainAllowed = () => hostAccess(me(), PLAIN_KEY) === 'ok';
+  const apply = () => online.configure({ plainPc: plainPc && plainAllowed() });
+  online.configure({ host: () => hostAccess(me()) === 'ok', onHostRefused: () => toast(refusedText()) });
+  apply();
+
+  function refusedText() {
+    return hostAccess(me()) === 'members'
+      ? t('Hosting is for members · joining is free')
+      : t('Club Legends host online games now; members later.');
+  }
+  const lockedLine = (key) => (hostAccess(me(), key) === 'locked'
+    ? lockedHtml(me()?.early?.features?.[key], { signedIn: Boolean(me()?.user), offer: me()?.offer ?? null })
+    : `<p class="small early-locked">${esc(t('Hosting is for members · joining is free'))}</p>`);
+
+  function inviteUrl(code) { return `${base().replace(/\/+$/, '')}/?join=${code}`; }
+
+  function hostHtml() {
+    const access = hostAccess(me());
+    if (access !== 'ok') return lockedLine(KEY);
+    const early = earlyState(me(), KEY) === 'early' ? ` ${badgeHtml()}` : '';
+    const info = online.hostInfo();
+    let status;
+    if (info.state === 2 && info.code) {
+      status = `<p class="small">${esc(t('Your game is open online. Send your friends this link:'))}</p>
+        <p class="row"><input id="online-link" readonly value="${esc(inviteUrl(info.code))}" data-raw>
+        <button type="button" id="online-copy">${esc(t('Copy link'))}</button></p>
+        <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
+        <p class="small"><b>${esc(t('Keep this page open while your friends play: closing it ends the game for them.'))}</b></p>`;
+    } else if (info.state === 1) status = `<p class="small">${esc(t('Opening your game online…'))}</p>`;
+    else if (info.state === 3) status = `<p class="small bad">${esc(info.refusal === 'no_pass' ? refusedText() : t('The online list did not take your game ({why}).', { why: info.refusal || '?' }))}</p>`;
+    else if (info.state === 4 || info.state === 5) status = `<p class="small bad">${esc(t('Online games are not available now, try again later.'))}</p>`;
+    else status = `<p class="small">${esc(t('In the game, click Network Play, then Start Network Game. Your invite link shows here.'))}</p>`;
+    const plain = plainAllowed()
+      ? `<p class="row"><label class="check"><input type="checkbox" id="online-plain"${plainPc ? ' checked' : ''}> <span>${esc(t('Friends on the PC game may join'))}</span></label>
+          ${earlyState(me(), PLAIN_KEY) === 'early' ? badgeHtml() : ''}</p>
+         <p class="small">${esc(t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>`
+      : '';
+    return `<h3>${esc(t('Host a game'))}${early}</h3>${status}
+      <p class="small">${esc(t('A game password is set in the game: Bosman Edition Options, Network tab.'))}</p>${plain}`;
+  }
+
+  function joinHtml() {
+    return `<h3>${esc(t('Join a friend\'s game'))}</h3>
+      <p class="small">${esc(t('Free, no account needed. Type the code from your friend\'s invite.'))}</p>
+      <p class="row"><input id="online-code" maxlength="8" autocomplete="off" spellcheck="false" placeholder="K7M2Q9RT" data-raw>
+      <button type="button" id="online-join">${esc(t('Join'))}</button></p>
+      <p class="small bad" id="online-join-error" hidden></p>`;
+  }
+
+  function draw() {
+    if (!panel) return;
+    panel.innerHTML = `${hostHtml()}${joinHtml()}`;
+    $('online-copy')?.addEventListener('click', () => {
+      const f = $('online-link');
+      navigator.clipboard?.writeText(f.value).then(() => toast(t('Link copied')), () => { f.select(); });
+    });
+    $('online-plain')?.addEventListener('change', (e) => {
+      plainPc = e.target.checked;
+      try { storage?.setItem(PLAIN_STORE, plainPc ? '1' : '0'); } catch { /* no storage */ }
+      apply();
+    });
+    const go = () => {
+      const code = String($('online-code').value).trim().toUpperCase();
+      if (!CODE_RE.test(code)) {
+        $('online-join-error').hidden = false;
+        $('online-join-error').textContent = t('That is not a game code: 8 letters and digits, as in the invite.');
+        return;
+      }
+      // The page loads again: a running game loses what is not saved (review C152). The player says yes first.
+      if (isRunning() && !confirmFn(t('Joining loads the page again: anything not saved since your last save is lost. Join now?'))) return;
+      restartTo(`/?join=${code}`);
+    };
+    $('online-join')?.addEventListener('click', go);
+    $('online-code')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  }
+
+  // The invite card of a friend's link: how a friend on the standard PC game joins.
+  function inviteCard() {
+    const card = $('online-invite');
+    if (!card || !CODE_RE.test(joinCode)) return;
+    card.hidden = false;
+    card.innerHTML = `<button type="button" class="x" id="online-invite-close" aria-label="${esc(t('Close'))}">×</button>
+      <p><b>${esc(t('You are joining a friend\'s online game ({code}).', { code: joinCode }))}</b></p>
+      <p class="small">${esc(t('The game goes to it by itself once it has started here.'))}</p>
+      <p class="small">${esc(t('Playing the standard PC game (3.9.68) instead? Get CM01/02.app Link for Windows:'))}
+        <a href="${LINK_DOWNLOAD}" target="_blank" rel="noopener">${esc(t('Download CM01/02.app Link'))}</a></p>
+      <p class="small">${esc(t('Windows may say "Windows protected your PC": click More info, then Run anyway.'))}</p>
+      <p class="small">${esc(t('Untested with real 3.9.68.'))}</p>`;
+    $('online-invite-close').onclick = () => { card.hidden = true; };
+    // It sits over the game: it goes by itself after a while (the game goes to the friend's game on its own).
+    clearTimeout(inviteCard.timer);
+    inviteCard.timer = setTimeout(() => { card.hidden = true; }, 30000);
+  }
+
+  // A friend: the host switched apps (a phone) and comes back.
+  let away = false;
+  setInterval(() => {
+    const now = online.hostAway();
+    if (now !== away) toast(now ? t('The host has paused the game. It goes on when they are back.') : t('The host is back.'));
+    away = now;
+  }, 1000);
+
+  // A host with an open game: closing the page ends it for the friends; the browser asks first.
+  addEventListener('beforeunload', (e) => {
+    if (online.hostInfo().state === 2) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  let lastState = -1;
+  setInterval(() => { const s = online.hostInfo().state; if (s !== lastState) { lastState = s; if (!panel?.closest('[hidden]')) draw(); } }, 1000);
+  account.onAccountChange?.(() => { apply(); draw(); });
+  onLanguage(() => { draw(); inviteCard(); });
+  draw();
+  inviteCard();
+  return { draw, hostAccess: () => hostAccess(me()) };
+}

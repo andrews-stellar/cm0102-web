@@ -20,8 +20,9 @@ import { mountTacticsPanel } from './tactics.js';
 import { createSetSync, listDataSets } from './datasets.js';
 import { createCloudSync, downloadCloudSave, keepInCloud, legalLinks, mountAccount, plansHtml, tidyCopies } from './account.js';
 import { inviteKind, keptAccess, scoutAccess } from './scout.js';
-import { badgeHtml, earlyState, legendState, lockedHtml } from './early.js';
+import { badgeHtml, earlyState, lockedHtml } from './early.js';
 import { createOnline } from './online.js';
+import { mountOnlineUi } from './onlineui.js';
 import { mountGameColours } from './gamecolours.js';
 import { mountSettings } from './settings.js';
 import { createOptionStore, optionsOfText, withOptions } from './gameoptions.js';
@@ -706,7 +707,8 @@ function restartForPictures() {
 }
 const settings = mountSettings({ module: () => window.Module, running: () => running, log, onPageKey, onAccount: () => account.refresh(),
   access: (key = 'game-options') => featureAccess(key), joining: () => account.waitForLegend(),
-  onOption: (name, value) => optionStore.keep({ [name]: value }), onBackgrounds: () => backgrounds.show() });
+  onOption: (name, value) => optionStore.keep({ [name]: value }), onBackgrounds: () => backgrounds.show(), onOnline: () => onlineUi?.draw() });
+let onlineUi = null;                                  // Settings, Online (onlineui.js), once the server names a lobby
 account.onAccountChange(() => settings.refresh());
 // Help's row of the pinch (index.html #help-pinch) and its option in Settings, Options (#pinch-option, a touch screen
 // only): the gesture, its badge, or the locked line in its place.
@@ -1046,7 +1048,7 @@ const whatsNew = mountWhatsNew({ account, log, onPageKey, replay: () => replay, 
     const help = (id) => { openModal($('help')); $(id)?.scrollIntoView({ block: 'center' }); };
     ({ 'squad-hub': () => $('editor-open').click(), saves: () => $('saves-open').click(), options: () => settings.open('options'),
       patches: () => settings.open('patches'), colours: () => settings.openColours(), backgrounds: () => settings.open('backgrounds'),
-      pinch: () => help('help-pinch'), yearcard: openYearCard })[where]?.();
+      online: () => settings.open('online'), pinch: () => help('help-pinch'), yearcard: openYearCard })[where]?.();
   } });
 // "Your 2026 in CM" (yearcard.js, Christmas 2026): from Help while it is on (christmas.js cardOn, the page's clock), from
 // the note of 24 December in What's new, and from the invite before the game. It reads the saves: the game's user
@@ -1979,25 +1981,9 @@ function runEngine(files, info) {
   const jspi = info.chosen.suspend === 'jspi' && typeof WebAssembly.Suspending === 'function';
   const unwatch = jspi ? watchSuspending() : () => {};
   if (jspi && !/[?&]soundrest=0\b/.test(location.search)) quietSound();      // ui.js: no sound events while nothing sounds
-  // Online play in the browser (online.js; docs/specs/2026-12-14-browser-online-play-spec.md): the engine's network goes
-  // through this. It is on only where the server names a lobby (CM_ONLINE_URL) and, until its page (slice 3) and its
-  // line in features.js come, for a Club Legend or an admin: the server's host pass says the same. ?join=<code> opens a
-  // friend's invite: the game walks its own screens to the game (win/invite.c).
-  const online = createOnline({ base: info.online ?? '', version: info.release ?? '', log,
-    hostPass: async () => {
-      const r = await fetch('/api/online/host-pass', { method: 'POST', headers: { 'x-cm': '1' } });
-      return r.ok ? (await r.json()).pass ?? null : null;
-    } });
-  online.configure({ enabled: Boolean(info.online), allowed: () => legendState(account.me) === 'early' });
-  // A host who closes the tab or leaves the page ends the game at once (review C145): the lobby entry goes (a DELETE with
-  // keepalive) and the relay connection closes normally, so the friends get "the host left" and not ten minutes of the
-  // host away. A phone that switches apps fires no pagehide: its game waits for it (the relay's host away).
-  addEventListener('pagehide', () => online.stop());
-  const joinCode = new URLSearchParams(location.search).get('join');
-  if (joinCode && online.invite(joinCode)) log(`page: online: the invite ${joinCode.toUpperCase()}`);
   window.Module = {
     canvas,
-    cmOnline: online,
+    cmOnline: online ?? undefined,
     ...(jspi ? { instantiateWasm: (imports, receive) => {
       if (!stoppableSleep(imports, unwatch)) log('page: this engine\'s sleep cannot be ended: a reload of the page keeps its memory');
       hooked = vault && lazy ? vault.instantiate(imports, receive, wasmUrl, { failed: engineFailed, waiting }) : false;
@@ -2710,6 +2696,31 @@ function showRelease(game, preview) {
   if (!el.hidden) { draw(); onLanguage(draw); }
 }
 
+// Online play: made once files.json is read, so Settings has its Online tab before the game starts.
+let online = null;
+function mountOnline(info) {
+  // Online play in the browser (online.js; docs/specs/2026-12-14-browser-online-play-spec.md): the engine's network goes
+  // through this. It is on where the server names a lobby (CM_ONLINE_URL). Joining a friend's game is free for every
+  // player; hosting is for members, and for Club Legends while it is early (onlineui.js hostAccess; the server's host
+  // pass says the same). ?join=<code> opens a friend's invite: the game walks its own screens to the game (win/invite.c).
+  online = createOnline({ base: info.online ?? '', version: info.release ?? '', log,
+    hostPass: async () => {
+      const r = await fetch('/api/online/host-pass', { method: 'POST', headers: { 'x-cm': '1' } });
+      return r.ok ? (await r.json()).pass ?? null : null;
+    } });
+  online.configure({ enabled: Boolean(info.online) });
+  // A host who closes the tab or leaves the page ends the game at once (review C145): the lobby entry goes (a DELETE with
+  // keepalive) and the relay connection closes normally, so the friends get "the host left" and not ten minutes of the
+  // host away. A phone that switches apps fires no pagehide: its game waits for it (the relay's host away).
+  addEventListener('pagehide', () => online.stop());
+  const joinCode = String(new URLSearchParams(location.search).get('join') ?? '').toUpperCase();
+  if (joinCode && online.invite(joinCode)) log(`page: online: the invite ${joinCode}`);
+  $('settings-tab-online').hidden = !info.online;
+  if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, toast, isRunning: () => running,
+    // Join from Settings: the saves go to the browser's storage, then the page loads the invite.
+    restartTo: (url) => { running = false; leaving = true; const go = () => { location.href = url; }; storeEverything().then(() => letEngineGo()).then(go, go); setTimeout(go, 15000); } });
+}
+
 async function start() {
   overlay(() => `<div class="row"><i class="spin"></i>${t('Checking the files…')}</div>`);
   status(() => t('Checking the files…'));
@@ -2728,6 +2739,7 @@ async function start() {
   }
   catch (e) { tabGameSet(null); fail({ key: 'The server does not answer' }, String(e)); return; }
   hopBase = typeof info.hop === 'string' && /^https?:\/\//.test(info.hop) ? info.hop : null;
+  mountOnline(info);
   info.chosen = pickEngine(info);
   await copyStep(info);
   if (!info.chosen) { fail({ key: 'The engine is not built' }, { key: 'Build it first: web/README.md, step 4.' }); return; }

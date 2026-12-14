@@ -1,0 +1,124 @@
+// Online play's page in a browser (onlineui.js; docs/specs/2026-12-14-browser-online-play-spec.md, slice 3): Settings,
+// Online. Early access (features.js online-play and online-plain-pc, Club Legends first) and the members' gate that
+// stays after it (review C131): a Club Legend hosts with the badge; a member, a free player and a signed-out player see
+// the locked line while it is early; after the early days a member hosts with no badge and a free player sees "Hosting
+// is for members · joining is free". Joining is everyone's. A friend's invite (?join=<code>) shows the card with
+// CM01/02.app Link's download and what Windows says. Where the server names no lobby, the tab is not there.
+// Needs Playwright: NODE_PATH=$(npm root -g) node web/test/online-check.mjs [screenshot folder]
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { startDemoSite } from './demo-site.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const SHOTS = process.argv[2] ? resolve(process.argv[2]) : null;
+let ok = true;
+const check = (what, cond, detail = '') => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`); ok &&= Boolean(cond); };
+
+const LATER = new Date(Date.now() + 5 * 86400e3).toISOString().slice(0, 10);
+const EARLY = { 'online-play': LATER, 'online-plain-pc': LATER };
+const offer = { price: '$5 a month', free: false, coffee: true, url: 'https://example.com/coffee' };
+const who = (level, early, legend = false) => ({ auth: true, user: { email: `${level}@example.com`, level, cloud: level !== 'free' }, offer, maxSaves: 30,
+  early: { legend, features: early, opened: {} } });
+const ME = {
+  legend: who('legend', EARLY, true),
+  squadEarly: who('squad', EARLY),
+  freeEarly: who('free', EARLY),
+  out: { auth: true, user: null, offer, early: { legend: false, features: EARLY, opened: {} } },
+  squadOpen: who('squad', {}),
+  freeOpen: who('free', {}),
+};
+
+const site = await startDemoSite({ online: 'https://online.example.com' });
+const bare = await startDemoSite();
+const browser = await chromium.launch();
+async function onlineTab(base, me, { path = '/', shotName = null } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+  await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(me) }));
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto(`${base}${path}`);
+  await p.evaluate(() => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); });
+  await p.reload();
+  await p.waitForSelector('#settings-open');
+  await p.waitForTimeout(800);
+  await p.evaluate(() => document.getElementById('whatsnew')?.close?.());   // What's new may list the feature: closed here
+  const invite = await p.isVisible('#online-invite') ? await p.locator('#online-invite').innerText() : '';
+  await p.click('#settings-open');
+  await p.waitForSelector('#account[open]');
+  const tab = await p.isVisible('#settings-tab-online');
+  let text = '', badge = false, plain = false;
+  if (tab) {
+    await p.click('#settings-tab-online');
+    await p.waitForTimeout(300);
+    text = await p.locator('#settings-online-body').innerText();
+    badge = await p.locator('#settings-online-body .early-badge').count() > 0;
+    plain = await p.locator('#online-plain').count() > 0;
+    if (SHOTS && shotName) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `online-${shotName}.png`) }); }
+  }
+  await ctx.close();
+  return { tab, text, badge, plain, invite, errors };
+}
+
+try {
+  const host = /Host a game/i, join = /Join a friend's game/i, locked = /Club Legends have it now/, members = /Hosting is for members · joining is free/;
+  const legend = await onlineTab(site.BASE, ME.legend, { shotName: 'legend' });
+  check('a Club Legend: the Online tab', legend.tab);
+  check('a Club Legend: Host a game, with the Early access badge', host.test(legend.text) && legend.badge, legend.text.slice(0, 120));
+  check('a Club Legend: how to start (Network Play, Start Network Game)', /Network Play, then Start Network Game/.test(legend.text));
+  check('a Club Legend: the option for friends on the PC game, marked untested', legend.plain && /Untested with real 3\.9\.68/.test(legend.text));
+  check('a Club Legend: Join a friend\'s game', join.test(legend.text));
+  for (const [name, me] of [['a member while early', ME.squadEarly], ['a free player while early', ME.freeEarly], ['signed out while early', ME.out]]) {
+    const r = await onlineTab(site.BASE, me, { shotName: name.replace(/ /g, '-') });
+    check(`${name}: the locked line, no hosting, no PC option`, locked.test(r.text) && !host.test(r.text) && !r.plain, r.text.slice(0, 120));
+    check(`${name}: joining is there`, join.test(r.text));
+  }
+  const signedOut = await onlineTab(site.BASE, ME.out);
+  check('signed out: the locked line has Sign in', /Sign in/.test(signedOut.text));
+  const squadOpen = await onlineTab(site.BASE, ME.squadOpen, { shotName: 'member-open' });
+  check('after the early days, a member hosts, with no badge', host.test(squadOpen.text) && !squadOpen.badge && squadOpen.plain);
+  const freeOpen = await onlineTab(site.BASE, ME.freeOpen, { shotName: 'free-open' });
+  check('after the early days, a free player: "Hosting is for members · joining is free" for good', members.test(freeOpen.text) && !host.test(freeOpen.text) && !locked.test(freeOpen.text), freeOpen.text.slice(0, 120));
+  check('after the early days, a free player joins', join.test(freeOpen.text));
+  const invited = await onlineTab(site.BASE, ME.freeOpen, { path: '/?join=K7M2Q9RT' });
+  check('a friend\'s invite: the card with CM01/02.app Link and what Windows says', /K7M2Q9RT/.test(invited.invite) && /Download CM01\/02\.app Link/.test(invited.invite)
+    && /More info, then Run anyway/.test(invited.invite) && /Untested with real 3\.9\.68/.test(invited.invite), invited.invite.slice(0, 160));
+  // C152: Join in Settings while a game runs asks first (the page loads again: what is not saved is lost); No keeps it.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+    await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ME.freeOpen) }));
+    const p = await ctx.newPage();
+    await p.goto(site.BASE);
+    await p.evaluate(() => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); });
+    await p.reload();
+    // Signed in, What's new waits for Got it before the start (the account keeps what it saw).
+    await p.getByRole('button', { name: 'Got it' }).click({ timeout: 8000 }).catch(() => {});
+    await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+    if (await p.locator('#go').isVisible().catch(() => false)) await p.click('#go');
+    await p.waitForFunction(() => window.__fake, null, { timeout: 30000 });
+    await p.waitForTimeout(800);
+    await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
+    await p.click('#settings-open');
+    await p.click('#settings-tab-online');
+    await p.fill('#online-code', 'K7M2Q9RT');
+    let asked = '';
+    p.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
+    const before = p.url();
+    await p.click('#online-join');
+    await p.waitForTimeout(1500);
+    check('a running game: Join asks first (what is not saved is lost)', /not saved|last save/i.test(asked), asked);
+    check('a running game: No keeps the page and its game', p.url() === before && await p.evaluate(() => Boolean(window.__fake)));
+    await ctx.close();
+  }
+  const none = await onlineTab(bare.BASE, ME.legend);
+  check('a site with no lobby: no Online tab, no card', !none.tab && !none.invite);
+  check('no page errors', [legend, squadOpen, freeOpen, invited, none].every((r) => !r.errors.length), [legend, freeOpen, invited].flatMap((r) => r.errors).join('; '));
+} finally {
+  await browser.close();
+  await site.close();
+  await bare.close();
+}
+console.log(ok ? 'online check: all ok' : 'online check: FAILED');
+process.exit(ok ? 0 : 1);

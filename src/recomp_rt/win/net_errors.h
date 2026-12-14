@@ -37,6 +37,7 @@ typedef enum {
     /* Hosting (the "Unable To Create" box) */
     NE_CREATE_PORT,         /* another program holds port 6667 */
     NE_CREATE_OTHER,        /* the listen socket did not open for another reason: the text names the error code */
+    NE_HOST_MEMBERS,        /* the browser: hosting is for members, joining is free (online play in the browser, slice 3) */
     NE_COUNT
 } NetError;
 

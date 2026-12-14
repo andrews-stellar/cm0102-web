@@ -31,7 +31,7 @@ const EXAMPLE_JPEGS = [
 // backgroundSet: true: a published set of the backgrounds, "Example grounds", of two pictures (EXAMPLE_JPEGS) with their
 // thumbnails; its id is 00000000000000b0, the pictures' 00000000000000c0 and 00000000000000c1.
 // yearInvite: the year story's invite before the game (loader.js); off unless a check asks for it (christmas-check).
-export async function startDemoSite({ yearInvite = false, adminToken, withLibrary = true, features = [], move = null, draw: withDraw = false, statsMode, backgroundSet = false } = {}) {   // withLibrary false: a server with no library
+export async function startDemoSite({ yearInvite = false, adminToken, withLibrary = true, features = [], move = null, draw: withDraw = false, statsMode, backgroundSet = false, online = null } = {}) {   // online: the lobby's address (CM_ONLINE_URL), or null   // withLibrary false: a server with no library
   // The site, as the checks make it: the game's own database as a small data set, the stand-in engine.
   const tmp = mkdtempSync(join(tmpdir(), 'cm0102-videos-'));
   const game = join(tmp, 'game'), build = join(tmp, 'build-web');
@@ -95,7 +95,7 @@ export async function startDemoSite({ yearInvite = false, adminToken, withLibrar
     await new Promise((r) => probe.close(r));
   }
   const server = createApp({ yearInvite, draw, move: move ? { to: `http://localhost:${port}`, from: [`http://127.0.0.1:${port}`], start: move.start } : null, gameDir: game, buildDir: build, manifestPath: join(tmp, 'manifest.tsv'), cloud, library: withLibrary ? library : null, backgrounds, shares,
-    stats: createStats({ store: statsStore(null) }), statsMode: statsMode ?? 'optout', adminToken, early,
+    stats: createStats({ store: statsStore(null) }), statsMode: statsMode ?? 'optout', adminToken, early, onlineUrl: online,
     site: { seller: process.env.CM_SELLER || '', price: '$5 a month', coffee, youtube: process.env.CM_YOUTUBE_URL } });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
   const BASE = `http://127.0.0.1:${server.address().port}`;
