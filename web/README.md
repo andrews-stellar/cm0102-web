@@ -363,7 +363,12 @@ copies of saves that are gone (deleted in the game, on another device, or before
 1.3 GB, of saves he had deleted; `removeOrphanCopies`, `saves.js`). A copy belongs to a save by its name (the engine's
 `<save>.1.sav` to `.3.sav`, the editor's `<save> (before edit).sav`); a copy of a save the cloud keeps stays, a copy with
 another name stays, and none goes while a save is in progress (`temp_save_file.sav`: the old save is then a copy and the
-new one not named yet).
+new one not named yet). A save the cloud had and lost (its files dropped, a store wipe or a new store, an error) keeps
+its copies: its name stays in the sync file's `lost` (`account.js` `tidyCopies`). Only the player's own removal of a
+save from the cloud (Saved games, `DELETE /api/saves/<name>`) leaves a marker on the server (`deleted/<account>/<name>.json`,
+its name and time; the saves list's `deleted`), and the account's other browsers then remove the copies of that save
+made before it. A marker goes when a save of that name goes up again, after 40 days (the list and the hourly purge,
+`cloud.mjs` `DELETED_DAYS`), and with Delete Account.
 
 Delete removes a save or an older copy (with Cloud Saves, a save in the cloud goes there too). Download all gives one
 zip of every save, older copy and data set, as the save folder holds them, or, when that is more than a zip holds (4 GB:

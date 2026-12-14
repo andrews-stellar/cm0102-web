@@ -7,7 +7,7 @@
 // has the messages and the small helpers.
 import { openModal } from './modal.js';
 import { zipOfBlobs } from './zip.js';
-import { SAVE_DIR, readBlob, zipParts, backupsOffOnce, backupsOn, listSaves, mountSavesPanel, removeOrphanCopies, ownerOfCopy, useLost, savesSignature, setStorageKept, skipWorkFiles, spaceState, storageWarning, useVault } from './saves.js';
+import { SAVE_DIR, readBlob, zipParts, backupsOffOnce, backupsOn, listSaves, mountSavesPanel, useLost, savesSignature, setStorageKept, skipWorkFiles, spaceState, storageWarning, useVault } from './saves.js';
 import { needsChoice, setAccountStats, setStatsAllowed, startStats, statsCounted } from './stats.js';
 import { OUT_OF_MEMORY, createVault, isAway, makeEngine, savesInStorage, vaultNames } from './vault.js';
 import { namesIn, withoutNames } from './redact.js';
@@ -18,7 +18,7 @@ import { mountReview } from './review.js';
 import { mountSetsPanel } from './setspanel.js';
 import { mountTacticsPanel } from './tactics.js';
 import { createSetSync, listDataSets } from './datasets.js';
-import { createCloudSync, downloadCloudSave, keepInCloud, legalLinks, mountAccount, plansHtml, syncedNames } from './account.js';
+import { createCloudSync, downloadCloudSave, keepInCloud, legalLinks, mountAccount, plansHtml, tidyCopies } from './account.js';
 import { inviteKind, keptAccess, scoutAccess } from './scout.js';
 import { badgeHtml, earlyState, lockedHtml } from './early.js';
 import { mountGameColours } from './gamecolours.js';
@@ -2098,10 +2098,9 @@ function runEngine(files, info) {
           const all = !backupsOn(off.text);
           // A save the cloud had (kept in the sync file, or lost from the cloud since: its files were dropped) keeps its older
           // copies here, also on a visit of an account with no Cloud Saves, which runs no sync: a cloud deletion never removes
-          // the browser's files. Names with no copy left are forgotten.
-          const synced = syncedNames(FS);
-          const gone = removeOrphanCopies(FS, { inCloud: (name) => Boolean(cloud?.keeps(name)) || synced.has(name.toLowerCase()), log, all });
-          cloud?.forgetLost(listSaves(FS).backups.map((f) => ownerOfCopy(f.name)).filter(Boolean));
+          // the browser's files, except the copies made before the player removed that save on purpose on another device (the
+          // list's markers). Names with no copy left are forgotten. tidyCopies never throws (account.js).
+          const gone = tidyCopies(FS, { cloud, log, all });
           if (gone.n) { log(`page: removed ${gone.n} older copies${all ? ' (Save backups is off)' : ' of saves that are gone'} (${gone.bytes} bytes)`); sync(); }
         }
         log(`page: ${userFolderSizes(FS)}`);

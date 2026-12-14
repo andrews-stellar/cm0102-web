@@ -14,11 +14,11 @@ afterEach(() => { globalThis.fetch = realFetch; });
 
 // The server and the store: the list gives version 1 (E1, S1); by the time the save is fetched, another device has sent
 // version 2 (E2, S2), so the link to get it (direct=get, which heads the object then) gives version 2.
-function standIn(list, v2) {
+function standIn(list, v2, more = {}) {
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
   globalThis.fetch = async (url, opts = {}) => {
     const u = new URL(url, 'http://page'), method = opts.method ?? 'GET';
-    if (u.pathname === '/api/saves' && method === 'GET') return json({ saves: list, maxSaves: 30, store: 's1' });
+    if (u.pathname === '/api/saves' && method === 'GET') return json({ saves: list, maxSaves: 30, store: 's1', ...more });
     if (u.searchParams.get('direct') === 'get') return json({ direct: true, url: 'https://store/get', etag: '"E2"', saved: v2.saved, rawSize: v2.bytes.length, sha: S2 });
     if (u.href === 'https://store/get') return new Response(gzipSync(v2.bytes));
     if (u.searchParams.get('direct') === 'put') {
@@ -279,4 +279,51 @@ test('the lost name goes when the save is here again under another case', async 
   const sync = createCloudSync({ FS, sync: () => {}, log: () => {}, toast: () => {}, account: 'a@example.com' });
   await sync.run({ replace: false }).catch(() => {});
   assert.equal(JSON.parse(FS.readFile('/user/.cloud-sync.json', { encoding: 'utf8' })).lost?.['Lost.sav'], undefined);
+});
+
+// Follow-up 2: the start's tidy-up of older copies (loader.js) never throws: an exception there left the game loading for ever.
+test('the tidy-up of older copies reports an error and goes on (a forgetLost or a read that throws)', async () => {
+  const { tidyCopies } = await import('../account.js');
+  const v = fakeSaveBytes(77);
+  const FS = memFS();
+  FS.writeFile('/user/backups/Gone.1.sav', v);
+  const logs = [];
+  const cloud = { keeps: () => false, holds: () => false, forgetLost: () => { throw new Error('boom'); } };
+  const gone = tidyCopies(FS, { cloud, log: (t) => logs.push(t) });
+  assert.equal(gone.n, 1, 'the orphan copy still goes');
+  assert.ok(logs.some((l) => /^page: .*boom/.test(l)), `the error is in the log: ${logs}`);
+  const bad = { keeps: () => { throw new Error('bang'); }, holds: () => false, forgetLost: () => {} };
+  FS.writeFile('/user/backups/Other.1.sav', v);
+  assert.deepEqual(tidyCopies(FS, { cloud: bad, log: (t) => logs.push(t) }), { n: 0, bytes: 0 }, 'nothing removed when the check fails');
+  assert.ok(FS.files.has('/user/backups/Other.1.sav'));
+  assert.ok(logs.some((l) => /bang/.test(l)));
+});
+
+// Follow-up 3: a save the player removed from the cloud on another device (the list's deleted markers) has its older copies
+// made before the removal tidied here; a copy made after it, a save here, a save in the cloud and a drop without a marker keep theirs.
+test('a marker of a removal on purpose: the older copies made before it go at the start; without one they stay', async () => {
+  const { tidyCopies, syncedNames } = await import('../account.js');
+  const v = fakeSaveBytes(78);
+  standIn([{ name: 'Held.sav', etag: '"H1"', rawSize: v.length, saved: 4000, sha: S1 }], { bytes: v, saved: 4000 },
+    { deleted: [{ name: 'gone.sav', at: 5000 }, { name: 'Here.sav', at: 5000 }, { name: 'Held.sav', at: 5000 }] });
+  const FS = memFS();
+  const copy = (n, t) => { FS.writeFile(`/user/backups/${n}`, v); FS.utime(`/user/backups/${n}`, t, t); };
+  copy('Gone.1.sav', 1000); copy('Gone.2.sav', 9000);              // before and after the removal
+  copy('Dropped.1.sav', 1000);                                       // gone from the cloud without a marker
+  copy('Here.1.sav', 1000); FS.writeFile('/user/Here.sav', v); FS.utime('/user/Here.sav', 7000, 7000);
+  copy('Held.1.sav', 1000);
+  FS.writeFile('/user/.cloud-sync.json', JSON.stringify({ account: 'a@example.com', store: 's1', saves: {
+    'Gone.sav': { etag: '"E1"', size: v.length, mtime: 7000 }, 'Dropped.sav': { etag: '"E2"', size: v.length, mtime: 7000 },
+    'Here.sav': { etag: '"E3"', size: v.length, mtime: 7000 }, 'Held.sav': { etag: '"H1"', size: v.length, mtime: 7000 } } }));
+  const sync = createCloudSync({ FS, sync: () => {}, log: () => {}, toast: () => {}, account: 'a@example.com' });
+  await sync.run({ replace: false });
+  const gone = tidyCopies(FS, { cloud: sync });
+  assert.equal(gone.n, 1, 'one copy goes');
+  assert.ok(!FS.files.has('/user/backups/Gone.1.sav'), 'the copy made before the removal');
+  for (const n of ['Gone.2.sav', 'Dropped.1.sav', 'Here.1.sav', 'Held.1.sav']) assert.ok(FS.files.has(`/user/backups/${n}`), `${n} stays`);
+  // The next visit, with no sync (an account without Cloud Saves now): the sync file alone keeps the same rule.
+  copy('Gone.3.sav', 2000);
+  assert.equal(tidyCopies(FS, {}).n, 1);
+  assert.ok(!FS.files.has('/user/backups/Gone.3.sav') && FS.files.has('/user/backups/Gone.2.sav'));
+  assert.ok(syncedNames(FS).has('gone.sav'), 'a copy of it is left, so its name stays known');
 });

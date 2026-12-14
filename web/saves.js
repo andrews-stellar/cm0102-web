@@ -204,7 +204,7 @@ export const heldInCloud = (e) => Boolean(e && !e.removed && e.etag);
 
 // Removes the older copies whose save is gone (deleted here, in the game or on another device), at the start: they took
 // gigabytes nobody used (a player had 18 copies, 1.3 GB, of saves he had deleted). Kept: the copies of a save of the
-// folder or of the cloud (inCloud: a save another device keeps, not here yet), and every copy while a save is in
+// folder or of the cloud (inCloud(owner, copy): a save another device keeps, not here yet), and every copy while a save is in
 // progress (temp_save_file.sav: the game has moved the old save to backups/ and not yet named the new one). { n, bytes }.
 // all: Save backups is off (backupsOn), so every older copy goes, of a save that is here too: the browser makes no
 // more of them, and the ones of earlier visits only took room.
@@ -214,7 +214,7 @@ export function removeOrphanCopies(FS, { inCloud = () => false, log = () => {}, 
   let n = 0, bytes = 0;
   for (const f of backups) {
     const owner = ownerOfCopy(f.name);
-    if (!owner || (!all && (here.has(owner.toLowerCase()) || inCloud(owner)))) continue;
+    if (!owner || (!all && (here.has(owner.toLowerCase()) || inCloud(owner, f)))) continue;
     try { FS.unlink(f.path); n++; bytes += f.size; } catch (err) { log(`page: ${f.path} was not removed: ${err.message}`); }
   }
   return { n, bytes };
