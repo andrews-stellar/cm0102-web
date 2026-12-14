@@ -146,9 +146,16 @@ and Coaches (365, 125)-(525, 145), on Squad Numbers between Sort By and Auto (36
 the game's screens are; the strips themselves are numbers.
 - **The second page** puts every player of the extra slots into the 50, each in the place of the 50's lowest weight
   that no tactic selects. The first page is the usual swap.
-- **When it is arranged.** Before 0x8b3410 fills the Training session, and before the squad numbers build. A click
-  on Training first applies the session's edits (`apply_changes` 0x8b0b40), then fills the list again. Both inputs
-  then answer REBUILD.
+- **When it is arranged.** Before 0x8b3410 fills the Training session, and before the squad numbers build. On
+  Training, a click keeps the schedules set on this page pending, fills the list again for the other page, and shows
+  what is pending for its players. Both inputs then answer REBUILD.
+- **Ok and Cancel across pages** (review C148). Ok (`apply_changes` 0x8b0b40) stores the list as the original does,
+  then the pending schedules of the other page (`set_player_schedule` 0x8b2250). A new session (0x8b0a00: Cancel, or
+  the screen opened again) drops what is pending, so Cancel undoes both pages.
+- **The first page comes back** (review C148) at the input poll (0x55f620, user32.c) once neither paged screen is on
+  top. The poll runs while any screen waits and while the days run. Ok and Cancel end Training themselves
+  (0x8b968c..0x8b96a9) and never reach its leave 0x8b97a0. The day, the chosen page and what is pending reset at a
+  new game and at a load.
 - **What the human sets stays.** A schedule is the player's own (his entry in the training manager's table, 0x8b39f0)
   and a number is his contract's (`set_squad_number` 0x85a850 writes it at once from 0x47a9e0). So both stay when the
   slots change.
@@ -158,8 +165,8 @@ the game's screens are; the strips themselves are numbers.
 - **Squad numbers above 50.** The screen of such a club has the strips of 51 to 99 even with `squad_numbers_99` off
   (`squad_numbers.c` `strips_high`).
 - **The match pick still follows the tactics.** `squad_size_pick_before` swaps the selected and best back into the
-  50 before each team pick, and the day's swap does too. The swap of the human turn runs once a game day (the turn
-  runs many times a day), so a page stays while the human works on it.
+  50 before each team pick, and the day's swap does too. The swap of the human turn runs once a game day, so a page
+  stays while the human works on it.
 
 ## What still reads the 50 only
 

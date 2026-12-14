@@ -168,6 +168,9 @@ def main(argv):
              bool(re.search(r"pages: staff \d+ \(age \d+\) on the first page 0, on the second 1; schedule (\d+) set to "
                             r"(\d+), now \2; number now 77; back in an extra slot 1", r75.stderr)),
              (re.findall(r"squad size test: pages: .*", r75.stderr) or ["no line"])[0]),
+            ("75: Cancel on Training stores nothing set across a page turn, and Ok stores it (review C148)",
+             "Cancel across a page turn stores nothing 1, Ok stores it 1" in r75.stderr,
+             (re.findall(r"squad size test: pages: Cancel.*", r75.stderr) or ["no line"])[0]),
             ("50: the save has no such part",
              bool(save50) and "bosman_squads.dat" not in smoke_run.save_parts(save50), ""),
         ]

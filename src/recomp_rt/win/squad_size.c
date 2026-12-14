@@ -890,44 +890,35 @@ RT_WRAP(008b0b40, training_session_apply)
     if (!rt_unwinding) cpu.eax = result;
 }
 
-/* Leaving a paged screen, the first page comes back (review C148): the day's processing reads the 50 slots. */
+/* Once a paged screen is left, the first page comes back (review C148): the day's processing reads the 50 slots. */
 static void first_page_back(void)
 {
     if (!arranged_two) return;
+    if (log_on()) fprintf(stderr, "recomp: squad size: the first page comes back\n");
     uint32_t club = human_club();
     Side *s = club ? find(club) : NULL;
     if (s) rebalance(s);
     arranged_two = 0;
 }
 
-/* The leave of Training 0x8b97a0 (training_screens_open 0x8b5946) and of Squad Numbers 0x47c070. */
-void o_008b97a0(void);
-RT_WRAP(008b97a0, training_leave)
+/* 1 while Training or Squad Numbers is the screen on top: the current node of the channel (0xb74c26 + 0xc, as
+ * squad_numbers.c reads it) names its build (0x8b5a10 pushed at 0x8b5954, 0x475520). */
+static int paged_screen_open(void)
 {
-    o_008b97a0();
-    pending_count = 0;
-    if (!rt_unwinding && sides) {
-        Cpu saved = cpu;
-        first_page_back();
-        if (!rt_unwinding) cpu = saved;
-    }
+    uint32_t node = rd32(g_mem, 0xb74c32u + (uint32_t)(int32_t)(int16_t)rd16(g_mem, CHANNEL) * 0x300u);
+    uint32_t build = node && rt_readable(node) ? rd32(g_mem, node) : 0;
+    return build == 0x8b5a10u || build == 0x475520u;
 }
 
-void o_0047c070(void);
-RT_WRAP(0047c070, squad_numbers_leave)
+/* The input poll 0x55f620 (user32.c), which runs while any screen waits and while the days run: once neither paged
+ * screen is on top, the first page comes back (review C148). Ok and Cancel of Training end the screen themselves
+ * (0x8b968c..0x8b96a9) and never reach its leave 0x8b97a0, so the poll is where the screen's end is seen. */
+void squad_size_poll(void)
 {
-    o_0047c070();
-    if (!rt_unwinding && sides) {
-        Cpu saved = cpu;
-        first_page_back();
-        if (!rt_unwinding) cpu = saved;
-    }
-}
-
-/* The end of the human turn (testrun.c): the first page before the day's processing, whatever screen was left open. */
-void squad_size_turn_end(void)
-{
-    if (sides) first_page_back();
+    if (!arranged_two || !sides || paged_screen_open()) return;
+    Cpu saved = cpu;
+    first_page_back();
+    if (!rt_unwinding) cpu = saved;
 }
 
 static void pages_reset(void)
@@ -1125,6 +1116,31 @@ static void page_test_turn(void)
             "%d set to %d, now %d; number now %d; back in an extra slot %u\n", rd32(g_mem, young),
             g_mem[young + STAFF_AGE], on_first, was >= 0, was, want, own_schedule(young),
             c >= 0 ? abs((int8_t)g_mem[table + (uint32_t)c * 0x50u + 0x3au]) : 0, rt_squad_find(club, young) ? 1u : 0u);
+    /* Cancel and Ok across a page turn (review C148): a schedule set on the second page waits while the session
+     * shows the first page; Cancel (a new session, 0x8b0a00) stores nothing, Ok (apply_changes) stores it. */
+    int results[2];
+    for (int ok = 0; ok < 2 && !rt_unwinding; ok++) {
+        int before = own_schedule(young), next = before == 4 ? 5 : 4;
+        page_two = 1;
+        uint32_t session = rt_alloc(SESSION_SIZE);
+        thiscall(session, SESSION_MAKE, 1, make);
+        for (uint32_t i = 0; !rt_unwinding && i < SQUAD_SLOTS; i++)
+            if (rd32(g_mem, session + 5u * i) == young) g_mem[session + 5u * i + 4u] = (uint8_t)next;
+        hold_pending(session);                          /* the page turn, as training_input does it */
+        page_two = 0;
+        uint32_t refill[2] = {club, session};
+        if (!rt_unwinding) thiscall(rd32(g_mem, TRAINING), COLLECT_SCHEDULES, 2, refill);
+        if (rt_unwinding) return;
+        show_pending(session);
+        if (ok) thiscall(session, APPLY_SESSION, 0, NULL);
+        else thiscall(rt_alloc(SESSION_SIZE), SESSION_MAKE, 1, make);   /* Cancel: the next session drops it */
+        if (rt_unwinding) return;
+        results[ok] = own_schedule(young) == (ok ? next : before);
+    }
+    if (rt_unwinding) return;
+    page_two = 1;
+    fprintf(stderr, "recomp: squad size test: pages: Cancel across a page turn stores nothing %d, Ok stores it %d\n",
+            results[0], results[1]);
     arrange_page(club);                                 /* the second page left in the 50, as an open screen has it */
     if (!rt_unwinding) cpu = saved;
     c148_watch = 1;
@@ -1359,6 +1375,9 @@ void squad_size_turn(void)
         squad_size_tidy();
         for (int i = 0; i < sides && !rt_unwinding; i++) rebalance(&side[i]);
     }
+    /* The day's processing runs inside the human turn (a holiday's days, Continue): the second page stays only while
+     * its screen is on top (review C148). */
+    if (arranged_two && !paged_screen_open()) first_page_back();
     test_fill();
     for (int i = 0; i < sides && !rt_unwinding; i++) give_numbers(&side[i]);
     page_test_turn();

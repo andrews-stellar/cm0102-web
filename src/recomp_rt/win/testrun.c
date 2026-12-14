@@ -125,7 +125,6 @@ RT_WRAP(005cde40, human_turn)
         }
     }
     o_005cde40();
-    /*C148-OFF*/ if (0 && !rt_unwinding && !cpu.eax) squad_size_turn_end();   /* the turn is over: the 50 slots as the day needs them */
     monkey_turn_end();             /* RECOMP_MONKEY (monkey.c): off holiday until the next turn */
 }
 
