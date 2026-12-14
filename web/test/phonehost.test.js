@@ -224,3 +224,34 @@ test('back on the page: a connection that died while the page was frozen (no pon
     assert.deepEqual(readAll(h, hostLink), [4]);
   } finally { s.stop(); }
 });
+
+// C156 (the owner's finding): a lock the browser grants after hosting ended is let go at once, and nothing is kept.
+test('a wake lock that arrives after the game ended is released at once', async () => {
+  const doc = fakeDoc(), online = fakeOnline();
+  let grant;
+  const released = [];
+  const wakeLock = { request: () => new Promise((r) => { grant = () => r({ addEventListener() {}, release() { released.push(1); } }); }) };
+  const p = createPhoneHost({ online, kind: 'Android', wakeLock, doc });
+  p.tick();                                                  // hosting: the request is pending
+  online.state = 0;                                          // the host ends the game before the browser answers
+  p.tick();
+  grant();
+  await tick();
+  assert.equal(released.length, 1, 'the late lock is released');
+  assert.equal(p.state.lock, null, 'nothing is kept');
+});
+
+test('a wake lock asked again on return, that arrives after the page was hidden again, is released', async () => {
+  const doc = fakeDoc(), online = fakeOnline();
+  let grant;
+  const released = [];
+  const wakeLock = { request: () => new Promise((r) => { grant = () => r({ addEventListener() {}, release() { released.push(1); } }); }) };
+  const p = createPhoneHost({ online, kind: 'Android', wakeLock, doc });
+  doc.set(true);
+  doc.set(false);                                            // back in view: the request is pending
+  doc.set(true);                                             // hidden again before the browser answers
+  grant();
+  await tick();
+  assert.equal(released.length, 1);
+  assert.equal(p.state.lock, null);
+});
