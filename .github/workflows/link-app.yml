@@ -1,0 +1,151 @@
+# CM01/02.app Link, the desktop app for a friend on the standard 3.9.68 game (desktop/README.md;
+# docs/specs/2026-12-14-browser-online-play-spec.md, slice 6).
+#
+# - test: the bridge core's Rust tests and the end-to-end test on Linux (tests/online/link_e2e.mjs: the relay app, a
+#   host, the bridge and a fake 3.9.68 game).
+# - windows: the Windows app and its per-user installer, kept as a build artifact of the run. Nothing is published.
+# - release: only when started by hand on main with "publish" ticked (the orchestrator says when). It builds again with
+#   the update key, makes the GitHub Release link-v<version> and puts latest.json on the release link-updates, where
+#   the app looks for updates. Secrets are read in this job only, which never runs for a pull request.
+name: CM01/02.app Link
+
+on:
+  push:
+    paths:
+      - "desktop/**"
+      - "web/online.mjs"
+      - "web/onlinepass.mjs"
+      - "tests/online/link_e2e.mjs"
+      - ".github/workflows/link-app.yml"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "web/online.mjs"
+      - "tests/online/link_e2e.mjs"
+      - ".github/workflows/link-app.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a release on GitHub Releases (only on main, when the orchestrator says so)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: link-app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: link-linux-${{ hashFiles('desktop/Cargo.lock') }}
+      - name: Rust tests of the bridge core
+        working-directory: desktop
+        run: |
+          cargo test -p link-core
+          cargo build -p link-core --bin link-cli
+      - name: End-to-end test (the relay app, a host, the bridge, a fake 3.9.68 game)
+        run: |
+          (cd web && npm ci --no-audit --no-fund)
+          node tests/online/link_e2e.mjs desktop/target/debug/link-cli
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: link-windows-${{ hashFiles('desktop/Cargo.lock') }}
+      - name: Rust tests of the bridge core on Windows
+        working-directory: desktop
+        run: cargo test -p link-core
+      - name: Build the app and its installer
+        working-directory: desktop
+        run: |
+          npm ci --no-audit --no-fund
+          npx tauri build --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cm0102-link-windows-unsigned
+          path: desktop/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: windows
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      UPDATER_PUBKEY: ${{ vars.LINK_UPDATER_PUBKEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The update key is set (desktop/README.md, "Releases")
+        shell: bash
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$UPDATER_PUBKEY" ]; then
+            echo "::error::Add the secret TAURI_SIGNING_PRIVATE_KEY and the variable LINK_UPDATER_PUBKEY first (desktop/README.md, Releases)."
+            exit 1
+          fi
+          # The public half goes into this build only; the private half stays in the secret.
+          node -e 'require("fs").writeFileSync("desktop/src-tauri/tauri.release.conf.json", JSON.stringify({bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.UPDATER_PUBKEY}}}))'
+      - uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: desktop
+          tauriScript: npx tauri
+          args: --bundles nsis --config src-tauri/tauri.release.conf.json
+          tagName: link-v__VERSION__
+          releaseName: CM01/02.app Link __VERSION__
+          releaseBody: |
+            CM01/02.app Link lets a friend who plays the standard CM 01/02 3.9.68 game join a game hosted on cm0102.app.
+            Not yet tried with a real 3.9.68 game.
+
+            Download the file that ends in `-setup.exe` and open it. It installs for you only and needs no administrator.
+
+            The app is not signed yet, so Windows shows "Windows protected your PC". Click **More info**, then **Run anyway**.
+
+            To remove it: Settings, Apps, Installed apps, CM0102.app Link, Uninstall.
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
+      - name: Put latest.json where the app looks for updates (the release link-updates)
+        shell: bash
+        run: |
+          version=$(node -p 'require("./desktop/src-tauri/tauri.conf.json").version')
+          gh release download "link-v$version" --pattern latest.json --dir "$RUNNER_TEMP"
+          gh release view link-updates >/dev/null 2>&1 || \
+            gh release create link-updates --title "CM01/02.app Link updates" --latest=false \
+              --notes "The update file of CM01/02.app Link. Download the app from the newest link-v release."
+          gh release upload link-updates "$RUNNER_TEMP/latest.json" --clobber

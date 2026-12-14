@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CM01/02.app Link</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>CM01/02.app Link</h1>
+    <p class="muted">Join a game on cm0102.app from CM 01/02 3.9.68.</p>
+    <p class="mark" id="untested">Not yet tried with a real 3.9.68 game</p>
+  </header>
+
+  <div class="update" id="update" hidden>
+    <span id="update-text"></span>
+    <button type="button" id="update-go" class="small">Update</button>
+  </div>
+
+  <main>
+    <!-- 1. The game code -->
+    <section id="v-code">
+      <form id="code-form" class="panel">
+        <label for="code">Game code or invite link</label>
+        <input id="code" autocomplete="off" spellcheck="false" placeholder="K7M2Q9RT">
+        <p class="bad" id="code-error" hidden></p>
+        <button type="submit" id="code-go">Find the game</button>
+      </form>
+      <p class="muted small">The host's invite link opens this app. You can also paste the link or the game code here.</p>
+    </section>
+
+    <!-- 2. The game -->
+    <section id="v-game" hidden>
+      <form id="join-form" class="panel">
+        <h2 id="g-name"></h2>
+        <dl>
+          <dt>Host</dt><dd id="g-host"></dd>
+          <dt>Season</dt><dd id="g-season"></dd>
+          <dt>Game date</dt><dd id="g-day"></dd>
+          <dt>Database</dt><dd id="g-database"></dd>
+          <dt>Human managers</dt><dd id="g-managers"></dd>
+        </dl>
+        <div id="pw-row" hidden>
+          <label for="pw">Game password</label>
+          <input id="pw" type="password" autocomplete="off">
+        </div>
+        <p class="bad" id="join-error" hidden></p>
+        <button type="submit" id="join-go">Join</button>
+        <button type="button" id="back" class="quiet">Another game</button>
+      </form>
+    </section>
+
+    <!-- 3. Waiting for the game, and in the game -->
+    <section id="v-play" hidden>
+      <div class="panel">
+        <p class="status" id="status"></p>
+        <p class="bad" id="play-error" hidden></p>
+        <ol class="steps">
+          <li>Start CM 01/02 in a window, not full screen.</li>
+          <li>Click Network Game, then Join Network Game.</li>
+          <li>Pick <b id="p-name"></b> in the game list.</li>
+        </ol>
+        <p class="muted small" id="p-typed"></p>
+        <p class="muted small">Keep this app open while you play. Tell us how it went on <a href="#" class="site">cm0102.app</a>.</p>
+        <button type="button" id="stop" class="quiet">Leave the game</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="muted small">
+    <a href="#" class="site">cm0102.app</a> · version <span id="version"></span>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>
