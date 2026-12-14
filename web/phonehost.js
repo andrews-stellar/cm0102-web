@@ -14,8 +14,9 @@
 // - The page asks the game to save when the host leaves it (switches apps): the engine saves at its screen loop, as a
 //   host's quit does (win/net_session.c, net_session_screen_idle: save_game_data 0x82e430 with the Auto Save's flags
 //   0x16, at the poll 0x7fcc14 of ScreenManager::monitor 0x7fc7e0; read from cm0102.exe, net_session.c cites the
-//   instructions). A game in the middle of a day cannot save there
-//   before the phone stops the page; then the host is reminded to save often when back.
+//   instructions), only inside the human turn 0x5cde40 (review C154: the same poll also runs in the day's work and on a
+//   match day, where the original never saves). Anywhere else the engine answers that it could not save, and so it is
+//   when the phone stops the page first; then the host is reminded to save often when back.
 // - Back on the page: the relay connection comes back at once (online.js wake: resume=1, the token and the byte counts;
 //   the relay holds the friends' bytes and the page sends again what the relay lacks, up to 256 KB for each manager).
 import { deviceName } from './account.js';

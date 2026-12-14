@@ -109,6 +109,7 @@ int net_lobby_invite(char *code, unsigned code_room, char *link, unsigned link_r
 void net_lobby_test_start(void);        /* the connection test on this game's lobby address (net_test.c) */
 /* net_session.c (0.7.0 slice 6): drop in, drop out and host quit. */
 void net_session_turn(void);            /* at each human turn */
+void net_session_in_turn(int on);       /* 1 while the human turn 0x5cde40 runs (a page's save on leaving: C154) */
 void net_session_game_ends(void);       /* at free_game_data 0x82ff40: the game ends */
 int net_session_joined(void);           /* 1 while this program is the joiner of a network game */
 int net_session_hosting(void);          /* 1 while this game hosts a network game */

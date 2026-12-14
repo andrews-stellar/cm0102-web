@@ -41,6 +41,7 @@
 #include "net_core.h"
 #include "season.h"
 #include "net_errors.h"
+#include "leave_save.h"
 #include "../host_net.h"
 
 #include <stdio.h>
@@ -57,8 +58,10 @@
 #define MESSAGE_BOX 0x005e8290u     /* cdecl (title, text, 0) */
 
 static int turns;                   /* human turns of the game that runs: it has started */
+static int in_turn;                 /* inside the human turn 0x5cde40 (testrun.c's wrap), not the day's work */
 
 void net_session_turn(void) { turns++; }
+void net_session_in_turn(int on) { in_turn = on; }
 
 int net_session_hosting(void)
 {
@@ -103,6 +106,7 @@ static int save_now(const char *why)
 void net_session_game_ends(void)
 {
     turns = 0;
+    in_turn = 0;
     nc_hold_others(NC_INVALID);    /* the hold of the screen loop's reads (below) ends with the game */
 }
 
@@ -133,13 +137,17 @@ int net_session_screen_idle(void)
 #ifdef __EMSCRIPTEN__
     /* A host in a browser that left the page (switched apps on a phone, docs/research/2026-12-14-browser-online-play.md,
      * section 10): the same save as a host's quit, at the same poll, and the game goes on. Single-player never gets
-     * here with an ask: the page asks only while this game hosts, and must_save() checks it again.
+     * here with an ask: the page asks only while this game hosts, and leave_save_may() checks it again. Only inside the
+     * human turn (review C154): monitor 0x7fc7e0 also runs in the day loop 0x5cccd0 (0x5cd2a3) and on a match day
+     * (show_match_day_screen 0x6b433e, play_matches 0x6b481a and 0x6b49c7), where the original never saves.
      * Read from the clean cm0102.exe (3.9.68, manifest SHA-256 0c78e7da…) on 14 December 2026: ScreenManager::monitor
      * 0x7fc7e0 calls the input poll 0x55f620 at 0x7fcc14 (`mov ecx, [ebp+0x7fc]; call 0x55f620`, return 0x7fcc19 =
      * user32.c SCREEN_LOOP_POLL), only when [ebp+0x7ee] is 0; the Auto Save makes its path with `call 0x945b13` at
      * 0x7617c9 (out, drive, [0xae3138]+0xf, [0xae3138]+0x113, ".sav" at 0xa5aab8), then `push 0x16; push path;
      * call 0x82e430` at 0x7617d5..0x7617d8, cdecl (`add esp, 0x1c` at 0x7617dd pops both calls' arguments). */
-    if (!quit_asked && net_web_save_asked()) net_web_saved(must_save() && save_now("left the page"));
+    if (!quit_asked && net_web_save_asked())
+        net_web_saved(leave_save_may(net_session_hosting(), turns, season_game_on() && !rt_unwinding, in_turn) &&
+                      save_now("left the page"));
 #endif
     if (!quit_asked) return 0;
     if (must_save()) save_now("quits");

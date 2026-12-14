@@ -124,7 +124,9 @@ RT_WRAP(005cde40, human_turn)
             exit(0);
         }
     }
+    net_session_in_turn(1);        /* the page's save on leaving is taken only here (net_session.c, C154) */
     o_005cde40();
+    net_session_in_turn(0);
     monkey_turn_end();             /* RECOMP_MONKEY (monkey.c): off holiday until the next turn */
 }
 

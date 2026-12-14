@@ -2230,8 +2230,8 @@ them and sends clicks. In the browser the network under it is new:
   Auto-Lock to Never (iPhone: Settings, Display & Brightness). The tab says "Keep this page open; switching apps pauses
   the game for your friends". When the host leaves the page (switches apps), the page asks the game to save, at most
   once in two minutes: the engine saves at its screen loop, as a host's quit does (`win/net_session.c`), and the page
-  stores it at once; a game in the middle of a day does not get there before the phone stops the page, and the host is
-  reminded to save often when back. Back on the page, the relay connection comes back at once (`online.js` `wake`,
+  stores it at once. It saves only at the human turn (between days, review C154): during the day's work or a match
+  day it answers that it could not, and the host is reminded to save often when back. Back on the page, the relay connection comes back at once (`online.js` `wake`,
   `resume=1` with the byte counts; a connection that died while the page was frozen and gives no pong in 5 s is let
   go). Untested on real phones; `test/phonehost-check.mjs` plays it with an emulated iPhone and Android phone.
 - **Checks**: `test/online.test.js`, `test/onlinepage.test.js` and `test/phonehost.test.js` (in `npm test`); `test/online-check.mjs` (the tab and its gates); `test/phonehost-check.mjs` (a phone hosts, leaves the page for a minute and comes back); `tests/online/browser_two_pages.mjs`
