@@ -41,6 +41,7 @@
 #include "options.h"
 #include "rules.h"
 #include "real_players.h"
+#include "squad_size.h"
 #include "player_log.h"
 #include "save_part.h"
 #include "season_shape.h"
@@ -185,16 +186,19 @@ static int part_needed(void)
  * real new players (real_players.c) and the player log (player_log.c). */
 static int parts_needed(void)
 {
-    return part_needed() || rules_part_needed() || real_players_part_needed() || player_log_needed();
+    return part_needed() || rules_part_needed() || real_players_part_needed() || player_log_needed() ||
+           squad_size_part_needed();
 }
 static int add_part(const char *host);
 /* 0 on success, 1 when the season part could not be added, 2 when the rule options part could not, 3 when the part
- * of the real new players could not, 4 when the player log could not. */
+ * of the real new players could not, 4 when the player log could not, 5 when the extra squad slots (squad_size.c)
+ * could not. */
 static int add_parts(const char *host)
 {
     if (part_needed() && add_part(host)) return 1;
     if (rules_part_needed() && rules_write(host)) return 2;
     if (real_players_part_needed() && real_players_write(host)) return 3;
+    if (squad_size_part_needed() && squad_size_write(host)) return 5;
     return player_log_needed() && player_log_write(host) ? 4 : 0;
 }
 
@@ -314,6 +318,7 @@ static void save_game_body(void)
     }
     char path[1024];
     snprintf(path, sizeof path, "%.1023s", win_str(rt_arg(0)));
+    squad_size_tidy();                          /* no player of another club in an extra squad slot */
     saving = 1, part_added = 0;
     season_calendar_log_entry("save");
     season_move_log_entries("save");
@@ -328,8 +333,16 @@ static void save_game_body(void)
     /* A part is not in the file yet: a save that did not reach its last part, or an add that failed. */
     char host[2048];
     int failed = win_existing_file(path, host, sizeof host) ? add_parts(host) : part_needed() ? 1 :
-                 rules_part_needed() ? 2 : real_players_part_needed() ? 3 : 4;
+                 rules_part_needed() ? 2 : real_players_part_needed() ? 3 : squad_size_part_needed() ? 5 : 4;
     if (!failed) return;
+    if (failed == 5) {
+        fprintf(stderr, "cm0102_recomp: the extra squad slots of this game could not be added to the save %s.\n", path);
+        season_box("Save Game", "The game could not write the players of its extra squad slots into the saved game. "
+                   "Do not use this save: they would load outside their squads. Save the game again, perhaps under "
+                   "another name.");
+        if (!rt_unwinding) cpu.eax = 0;
+        return;
+    }
     if (failed == 4) {                          /* only display data: the save is whole without it */
         fprintf(stderr, "cm0102_recomp: the clean sheets and scout ratings could not be added to the save %s.\n", path);
         season_box("Save Game", "The game is saved, but the clean sheets and scout ratings could not be written into it.");
@@ -464,7 +477,7 @@ int season_save_refused(const char *winpath, int full)
     RuleSet set;
     int bad = rules_read(host, &set) < 0;       /* the third refusal of the load wrap */
     free(set.tail);
-    return bad;
+    return bad || squad_size_damaged(host);
 }
 
 void o_0082a9c0(void);
@@ -486,6 +499,7 @@ RT_WRAP(0082a9c0, load_game)
         rules_reset();
         real_players_reset();
         player_log_reset();
+        squad_size_reset();
         o_0082a9c0();
         if (!rt_unwinding && cpu.eax) game_on = 1;
         return;
@@ -542,6 +556,20 @@ RT_WRAP(0082a9c0, load_game)
         if (!rt_unwinding) rt_ret_cdecl(0);
         return;
     }
+    if (found && squad_size_read(host) < 0) {
+        rules_free(&set);
+        real_players_take(&real);
+        real_players_reset();
+        season_change_reset();
+        caps_wide_reset();
+        fprintf(stderr, "cm0102_recomp: the extra squad slots of the save %s are damaged, so the game does not load "
+                "it.\n", path);
+        season_box("Load Game", "This saved game cannot be loaded. Its extra squad slots are damaged, or it comes from "
+                   "a newer version of the Bosman Edition.");
+        if (!rt_unwinding) rt_ret_cdecl(0);
+        return;
+    }
+    if (!found) squad_size_reset();
     rt_season_year = (uint32_t)year;
     rules_now = rules;
     if (found) rules_take(&set);
@@ -559,6 +587,7 @@ RT_WRAP(0082a9c0, load_game)
     if (rt_unwinding) return;
     if (cpu.eax) {
         game_on = 1;
+        squad_size_loaded();                    /* the players of the extra squad slots, by staff id */
         season_shape_load(found ? host : NULL);     /* the format-row check: the notes of the save, by slot */
         season_change_loaded();
         season_calendar_log_entry("load");
@@ -569,6 +598,7 @@ RT_WRAP(0082a9c0, load_game)
         rules_reset();
         real_players_reset();
         player_log_reset();
+        squad_size_reset();
         season_change_reset();
         caps_wide_reset();
     }
@@ -586,6 +616,7 @@ RT_WRAP(00828110, create_game)
     else rules_reset();
     real_players_reset();
     player_log_reset();
+    squad_size_reset();
     season_change_reset();
     caps_wide_reset();
     season_dates_at_create();                   /* slice 11b: the dates of the loaded data fit this year */
@@ -616,6 +647,7 @@ RT_WRAP(0082ff40, free_game)
     rules_reset();
     real_players_reset();
     player_log_reset();
+    squad_size_reset();
     season_change_reset();
     caps_wide_reset();
     o_0082ff40();

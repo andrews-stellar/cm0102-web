@@ -18,6 +18,7 @@
  * that presses something on the screen of the game becomes a click of the left button there
  * (click_for_key), so the game's own input code runs, as for a click with the mouse. */
 #include "win.h"
+#include "squad_size.h"
 #include "host.h"
 #include "options.h"
 #include "winfit.h"
@@ -1686,6 +1687,7 @@ RT_WRAP(0055f620, input_poll)
     if (poll_ret == SCREEN_LOOP_POLL && net_session_screen_idle()) win_quit_now();
     waits_poll();
     squad_numbers_test_poll();
+    squad_size_poll();             /* the squad size limit: the first page back once its screen is left */
     int replay = poll_ret == CLIENT_LOOP_POLL && click_press == press_count && replay_press != press_count &&
                  !(buttons & 1) && !rd32(g_mem, 0xb67a34u) && mouse_x == press_x && mouse_y == press_y &&
                  nc_resets_in() == click_resets;

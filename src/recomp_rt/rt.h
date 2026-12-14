@@ -382,6 +382,16 @@ void rt_squad_allocate_begin(void);
 uint32_t rt_squad_allocate_mark(uint32_t number);
 uint32_t rt_squad_allocate_high(uint32_t club);
 uint32_t rt_squad_carried(uint32_t number);
+/* Squad size limit (win/squad_size.c, tools/recomp/squad_size.py): the extra squad slots of a human's club. */
+uint32_t rt_squad_more(uint32_t end);
+uint32_t rt_squad_slot(uint32_t club, uint32_t i);
+uint32_t rt_squad_slots(uint32_t club);
+uint32_t rt_squad_free_extra(uint32_t club);
+uint32_t rt_squad_limit(uint32_t club);
+uint32_t rt_squad_find(uint32_t club, uint32_t staff);
+uint32_t rt_squad_has_extra(uint32_t club);
+uint32_t rt_squad_room(uint32_t club, uint32_t staff);
+void rt_squad_drop(uint32_t club, uint32_t staff);
 uint32_t rt_squad_screen_strips(uint32_t club, uint32_t list);
 uint32_t rt_squad_screen_list_top(void);
 uint32_t rt_squad_screen_list_bottom(void);
