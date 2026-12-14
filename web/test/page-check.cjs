@@ -298,9 +298,10 @@ const NO_CARD = { timeout: 300 };
         g.after.made === 2 && JSON.stringify(g.after.nudges) === '[65536]'
         && (g.log.match(/the browser refused the engine's memory \(.*\), try \d of 4: a collection asked for \(refused\)/g) ?? []).length === 1
         && /page: the browser collected and still refuses the engine's memory: no more tries/.test(g.log)
-        && /page: this page came by navigate/.test(g.log), `${g.after.made} ${JSON.stringify(g.after.nudges)}`);
+        // The box comes on the page's own reload (memreload.js), which came by reload.
+        && /page: this page came by reload/.test(g.log) && /refused after the automatic reload too/.test(g.log), `${g.after.made} ${JSON.stringify(g.after.nudges)}`);
       check('the log for the developer: the largest memory the browser still gives, and the loads of the page in this tab',
-        /page: out of memory: the largest memory the browser still gives is 128 MB \(asked: 768, 640, 576, 512, 256, 128, 64\); load 1 of the page in this tab/.test(g.after.logNow),
+        /page: out of memory: the largest memory the browser still gives is 128 MB \(asked: 768, 640, 576, 512, 256, 128, 64\); load 2 of the page in this tab/.test(g.after.logNow),
         (g.after.logNow.match(/page: out of memory:.*/) ?? ['no line'])[0]);
       // The owner's screenshots of the box (12 December 2026) could not carry that line: it is logged after the box is
       // drawn. The box is drawn again with it.
@@ -340,6 +341,53 @@ const NO_CARD = { timeout: 300 };
         check('an engine whose memory is refused once: the game starts at the second try, with no box',
           started && /try 1 of 4: a collection asked for/.test(log) && /the engine's memory was given at try 2/.test(log) && !(await pg.locator('.box.error').count()),
           (await pg.textContent('#overlay')).replace(/\s+/g, ' ').slice(0, 160));
+        await c.close();
+      }
+      // The automatic reload (memreload.js; the owner's iPhone, 14 December 2026: a plain reload of the tab started the
+      // game after the tries and the hop had failed). No hop on this site: the first load's engine is refused at every
+      // try, the page loads again by itself once, and the game starts there with no box.
+      {
+        const c = await b.newContext({ viewport: { width: 1100, height: 760 }, ...IPHONE });
+        await c.addInitScript(() => {
+          const n = Number(sessionStorage.getItem('check-loads') || 0) + 1;
+          sessionStorage.setItem('check-loads', String(n));
+          if (n > 1) return;                                   // only the first load is refused
+          const no = () => Promise.reject(new RangeError('Out of memory'));
+          WebAssembly.instantiateStreaming = no; WebAssembly.instantiate = no;
+        });
+        const pg = await c.newPage();
+        await pg.goto(`http://127.0.0.1:${PORT}/`);
+        await pg.click('#consent-no', NO_CARD).catch(() => {});
+        await pg.click('#go');
+        const started = await pg.waitForFunction(() => window.__fake || document.querySelector('.box.error'), null, { timeout: 60000 }).then(() => pg.evaluate(() => Boolean(window.__fake)), () => false);
+        const log = await pg.textContent('#log');
+        const loads = await pg.evaluate(() => sessionStorage.getItem('check-loads'));
+        const note = await pg.evaluate(() => sessionStorage.getItem('cm0102-memory-reload'));
+        check('the engine\'s memory refused at the start, no hop: the page loads again by itself once, and the game starts with no box',
+          started && loads === '2' && note === null && /page: this load is the automatic reload after the engine's memory was refused, \d+ s ago/.test(log)
+          && !(await pg.locator('.box.error').count()), `${started} ${loads} ${note} | ${(await pg.textContent('#overlay')).replace(/\s+/g, ' ').slice(0, 160)}`);
+        await c.close();
+      }
+      // Refused after the automatic reload too: the box, as before, with its buttons; no second reload (no loop).
+      {
+        const c = await b.newContext({ viewport: { width: 1100, height: 760 }, ...IPHONE });
+        await c.addInitScript(() => {
+          sessionStorage.setItem('check-loads', String(Number(sessionStorage.getItem('check-loads') || 0) + 1));
+          const no = () => Promise.reject(new RangeError('Out of memory'));
+          WebAssembly.instantiateStreaming = no; WebAssembly.instantiate = no;
+        });
+        const pg = await c.newPage();
+        await pg.goto(`http://127.0.0.1:${PORT}/`);
+        await pg.click('#consent-no', NO_CARD).catch(() => {});
+        await pg.click('#go');
+        const boxed = await pg.waitForSelector('#fail-again', { timeout: 60000 }).then(() => true, () => false);
+        await pg.waitForTimeout(4000);                       // time for a second reload, which must not come
+        const log = await pg.textContent('#log');
+        const loads = await pg.evaluate(() => sessionStorage.getItem('check-loads'));
+        const buttons = await pg.locator('#overlay button').allTextContents();
+        check('refused after the automatic reload too: the box with Open in a new tab and Start again, one reload only',
+          boxed && loads === '2' && /page: this load is the automatic reload/.test(log) && /refused after the automatic reload too: no more reloads/.test(log)
+          && buttons[0] === 'Open in a new tab' && buttons.includes('Start again') && (await pg.locator('.box.error').count()) === 1, `${boxed} ${loads} ${buttons.join(' | ')}`);
         await c.close();
       }
       // The hop (the owner's iPhone, 12 December 2026: a tab opened by window.open runs in the old process; a page that
@@ -421,8 +469,9 @@ const NO_CARD = { timeout: 300 };
         const after1 = hops.length, log = await pg.textContent('#log');
         await pg.click('#fail-newtab').catch(() => {});
         const opened = await pg.evaluate(() => window.__opened);
-        check('refused again after the hop: the box, no second hop; Open in a new tab opens the hop\'s address',
-          after1 === 1 && /page: this load came back from the hop/.test(log) && /no more hops/.test(log)
+        // The box comes on the automatic reload after the load that came back from the hop (memreload.js).
+        check('refused again after the hop: the reload once, then the box, no second hop; Open in a new tab opens the hop\'s address',
+          after1 === 1 && /page: this load is the automatic reload/.test(log) && /no more hops/.test(log) && /refused after the automatic reload too/.test(log)
           && opened.length === 1 && opened[0][0].startsWith(`http://localhost:${PORT}/hop?`) && /fresh=1/.test(opened[0][0]), `${after1} ${JSON.stringify(opened)}`);
         await c.close();
       }
@@ -450,8 +499,10 @@ const NO_CARD = { timeout: 300 };
       {
         const c = await b.newContext({ viewport: { width: 1100, height: 760 }, ...IPHONE });
         await c.addInitScript(() => {
-          if (localStorage.getItem('check-refused')) return;       // only the first tab is refused
-          localStorage.setItem('check-refused', '1');
+          // Only the first tab is refused: its first load and the page's own reload of it (memreload.js).
+          const n = Number(localStorage.getItem('check-refused') || 0);
+          if (n >= 2) return;
+          localStorage.setItem('check-refused', String(n + 1));
           const no = () => Promise.reject(new RangeError('Out of memory'));
           WebAssembly.instantiateStreaming = no; WebAssembly.instantiate = no;
         });
