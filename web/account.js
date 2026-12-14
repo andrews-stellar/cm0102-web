@@ -60,7 +60,7 @@ export function syncedNames(FS) {
 }
 // The start's tidy-up of older copies (loader.js), after the cloud sync. A copy goes when its save is not here and the cloud
 // does not keep it: neither held nor lost (syncedNames, cloud.keeps). A lost save's copies stay (a store wipe, a drop, an
-// error never counts as a deletion), except those made before a marker of the player's own removal of that save on another
+// error never counts as a deletion), except those made before a marker of the player's own Delete of that save on another
 // device (state.deleted, from the list's deleted; cloud.mjs markDeleted). A save the cloud holds keeps every copy. Never
 // throws: an exception here would leave the game loading for ever; it is logged, and nothing more is removed. { n, bytes }.
 export function tidyCopies(FS, { cloud = null, all = false, log = () => {} } = {}) {
@@ -701,8 +701,10 @@ export function createCloudSync({ FS, sync, log, toast, account, onWrote = () =>
       pruneMarks();
       if (n) keep();
     },
-    async remove(name) {
-      const r = await call(at(name), { method: 'DELETE', headers: CHANGE });
+    // deleted: the player deletes the save (Saved games' Delete), not only takes it out of the cloud: the server keeps a
+    // marker, and the account's other browsers remove its older copies made before it (review C142).
+    async remove(name, { deleted = false } = {}) {
+      const r = await call(`${at(name)}${deleted ? '?deleted=1' : ''}`, { method: 'DELETE', headers: CHANGE });
       if (!r.ok && r.status !== 404) throw fail(`${name} remove`, r);
       const f = listSaves(FS).saves.find((s) => s.name === name);
       state.saves[name] = f ? { etag: null, size: f.size, mtime: +f.mtime, removed: true } : undefined;

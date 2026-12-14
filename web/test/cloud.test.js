@@ -1176,8 +1176,13 @@ test('a deletion on purpose leaves a marker in the list; a drop does not; it goe
   for (const n of ['a.sav', 'b.sav']) assert.equal((await b.send('PUT', `/api/saves/${n}`, gz)).status, 200);
   const list = async () => (await (await b.get('/api/saves')).json());
   assert.deepEqual((await list()).deleted, [], 'none yet');
+  // Review C142: "Remove from the cloud" (it stays in this browser) sends a plain DELETE: no marker. Saved games' Delete of a
+  // save in the cloud says so (?deleted=1).
+  assert.equal((await b.send('DELETE', '/api/saves/b.sav')).status, 204);
+  assert.deepEqual((await list()).deleted, [], 'a removal from the cloud only: no marker');
+  assert.equal((await b.send('PUT', '/api/saves/b.sav', gz)).status, 200);
   const t0 = Date.now();
-  assert.equal((await b.send('DELETE', '/api/saves/a.sav')).status, 204);
+  assert.equal((await b.send('DELETE', '/api/saves/a.sav?deleted=1')).status, 204);
   let l = await list();
   assert.deepEqual(l.deleted.map((d) => d.name), ['a.sav'], 'the removal on purpose');
   assert.ok(l.deleted[0].at >= t0 && l.deleted[0].at <= Date.now(), 'with its time');
@@ -1190,7 +1195,7 @@ test('a deletion on purpose leaves a marker in the list; a drop does not; it goe
   // A marker of 41 days ago is not listed, and is removed.
   const key = `deleted/2000160/${Buffer.from('old.sav').toString('base64url')}.json`;
   s3fake.objects.set(key, { body: Buffer.from(JSON.stringify({ name: 'old.sav', at: Date.now() - 41 * 86400e3 })), etag: '"m"', type: 'application/json', meta: {}, modified: new Date().toISOString() });
-  assert.equal((await b.send('DELETE', '/api/saves/a.sav')).status, 204);
+  assert.equal((await b.send('DELETE', '/api/saves/a.sav?deleted=1')).status, 204);
   assert.deepEqual((await list()).deleted.map((d) => d.name), ['a.sav'], 'the old marker is not listed');
   assert.equal(s3fake.objects.has(key), false, 'and is gone from the store');
   assert.equal((await b.send('DELETE', '/api/account')).status, 204);

@@ -685,7 +685,7 @@ export function mountSavesPanel({ FS, sync, log, cloud = () => null, promo = () 
               : { key: 'Delete {name}? This cannot be undone; Download keeps a copy first.', vars: { name: f.name } };
       if (!confirm(tx(ask))) return;
       try {
-        if (inCloud) await cloud().remove(f.name);
+        if (inCloud) await cloud().remove(f.name, { deleted: true });   // a deletion on purpose: the other browsers tidy its copies
         FS.unlink(f.path);
         for (const c of copies) { try { FS.unlink(c.path); } catch (err) { log(`page: ${c.path} was not removed: ${err.message}`); } }
         sync();

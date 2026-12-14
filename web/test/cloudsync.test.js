@@ -344,3 +344,14 @@ test('another account\'s markers never reach the lost names inherited from the a
   assert.ok(FS.files.has('/user/backups/Arsenal.1.sav'));
   assert.equal(sync.deletedAt('Arsenal.sav'), undefined, 'no marker under B: neither B\'s nor A\'s');
 });
+
+// Review C142: only Saved games' Delete of a save in the cloud asks for a marker (?deleted=1); "Remove from the cloud" (it
+// stays in this browser) does not, so the account's other browsers keep the older copies.
+test('remove(name) sends a plain DELETE; remove(name, { deleted: true }) asks for the marker (C142)', async () => {
+  const sent = [];
+  globalThis.fetch = async (url, opts = {}) => { sent.push(`${opts.method ?? 'GET'} ${url}`); return new Response(null, { status: 204 }); };
+  const sync = createCloudSync({ FS: memFS(), sync: () => {}, log: () => {}, toast: () => {}, account: 'a@example.com' });
+  await sync.remove('A b.sav');
+  await sync.remove('A b.sav', { deleted: true });
+  assert.deepEqual(sent.filter((x) => x.startsWith('DELETE')), ['DELETE /api/saves/A%20b.sav', 'DELETE /api/saves/A%20b.sav?deleted=1']);
+});

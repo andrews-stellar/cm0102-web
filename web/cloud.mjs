@@ -1100,8 +1100,8 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     }
     return out;
   }
-  // The markers of saves the player removed from the cloud on purpose (DELETE /api/saves/<name>, Saved games' "Remove from the
-  // cloud"): { name, at } at deleted/<sub>/<name>.json. The list gives them to the page (deleted), and a browser of the account
+  // The markers of saves the player deleted on purpose (DELETE /api/saves/<name>?deleted=1, Saved games' Delete of a save in
+  // the cloud; not "Remove from the cloud", which keeps it in that browser): { name, at } at deleted/<sub>/<name>.json. The list gives them to the page (deleted), and a browser of the account
   // removes the older copies of that save made before at (account.js tidyCopies). A save gone without one (a store wipe,
   // dropCloudFiles, an upload that was lost) leaves its copies alone. A marker goes when a save of that name goes up again,
   // after DELETED_DAYS (as an ended membership's, billing.mjs), and with the account (eraseDeleted, Delete Account).
@@ -1700,7 +1700,14 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       if (url.searchParams.has('direct')) return directSave(req, res, user, name, url.searchParams.get('direct'), method);
       if (method === 'GET') return getSave(res, user, name, url.searchParams.get('file') === '1');
       if (method === 'PUT') return putSave(req, res, user, name);
-      if (method === 'DELETE') { await s3.delete(saveKey(user.sub, name)); await markDeleted(user.sub, name); send(res, 204); return; }
+      // ?deleted=1: Saved games' Delete (the save goes everywhere), not "Remove from the cloud" (it stays in that browser):
+      // only then a marker (review C142).
+      if (method === 'DELETE') {
+        await s3.delete(saveKey(user.sub, name));
+        if (url.searchParams.get('deleted') === '1') await markDeleted(user.sub, name);
+        send(res, 204);
+        return;
+      }
       send(res, 405, { error: 'GET, PUT or DELETE' });
       return;
     }
