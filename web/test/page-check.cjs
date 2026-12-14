@@ -41,6 +41,16 @@ const NO_CARD = { timeout: 300 };
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((r) => server.stdout.on('data', (d) => { process.stdout.write(`server: ${d}`); if (/open http/.test(d)) r(); }));
+  // Waits until the kept copy (sw.js) is a release (any, or this one): asked from here, as waitForFunction does not
+  // wait for an async answer.
+  const copyKept = async (pg, release = null, ms = 60000) => {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      const now = await pg.evaluate(async () => (await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text()) ?? null).catch(() => null);
+      if (now && (!release || now === release)) return now;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return null;
+  };
   let ok = true;
   const check = (what, cond, detail = '') => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`); ok &&= cond; };
   const b = await chromium.launch();
@@ -2042,12 +2052,15 @@ const NO_CARD = { timeout: 300 };
       await pg.click('#go');
       await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
       await pg.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration())?.active), null, { timeout: 20000 }).catch(() => {});
-      await pg.waitForTimeout(4000);                    // primeOffline: the page's files, files.json and the engine
+      await copyKept(pg);   // the copy: the page's files, files.json and the engine (a while after the start)
+      check('a while after the start the copy is kept: the pointer names its release', await pg.evaluate(async () => Boolean(await (await (await caches.open('cm0102-shell')).match('/__copy/current'))?.text())),
+        `${((await pg.textContent('#log')).match(/page: .*(copy|kept for).*/g) ?? ['no line of the copy in the log']).join(' | ').slice(0, 300)} :: ${JSON.stringify(await pg.evaluate(async () => ({ caches: await caches.keys(), sw: Boolean(navigator.serviceWorker.controller), fake: Boolean(window.__fake) })))} :: ${(await pg.textContent('#log')).split('\n').slice(-3).join(' | ').slice(0, 200)}`);
       // The page from the kept copy, the server up again for the rest (an iPhone, 17 November 2026: the page from the
       // copy while the Fly machine woke, then a newer loader.js from the server, which stopped on a missing element).
       // The copy's loader.js is marked; with the page from the copy, the loader must be the copy's too.
       await pg.evaluate(async () => {
-        const c = await caches.open('cm0102-shell');
+        const release = await (await (await caches.open('cm0102-shell')).match('/__copy/current')).text();
+        const c = await caches.open(`cm0102-shell-r-${release}`);
         const key = (await c.keys()).find((k) => new URL(k.url).pathname === '/loader.js');
         const text = await (await c.match(key)).text();
         await c.put(key, new Response(`window.__fromCopy = true;\n${text}`, { headers: { 'content-type': 'text/javascript' } }));
@@ -2078,6 +2091,197 @@ const NO_CARD = { timeout: 300 };
       check('without a connection (a flight), after one start with one: the game starts from the browser, every file from it',
         startedOffline && /0\.0 MB downloaded/.test(fromBrowser) && /Harbour City/.test(await pg.evaluate(() => window.Module.FS.readdir('/user').join(','))), `${fromBrowser.slice(0, 140)} ${errs.join('; ')}`);
       await ctx.close();
+    }
+
+    // The kept copy and a new release (web/README.md, "As an app"; the year story's author, 12 December 2026). A small
+    // proxy in front of the server plays a release: files.json names it, the page (a meta) and loader.js (a line)
+    // carry it; it can hold one file back, and it can be down.
+    {
+      const http = require('node:http');
+      const mode = { release: null, engine: null, slow: null, slowMs: 0, down: false };   // engine: the engines' version in files.json
+      const proxy = http.createServer((req, res) => {
+        if (mode.down) { req.socket.destroy(); return; }
+        const pathOnly = req.url.split('?')[0];
+        const marked = mode.release && ['/', '/files.json', '/loader.js'].includes(pathOnly) ? mode.release : null;
+        const pass = () => {
+          const headers = { ...req.headers, host: `127.0.0.1:${PORT}` };
+          if (marked) { delete headers['if-none-match']; delete headers['if-modified-since']; headers['accept-encoding'] = 'identity'; }
+          const up = http.request({ host: '127.0.0.1', port: PORT, path: req.url, method: req.method, headers }, (r) => {
+            if (!marked || r.statusCode !== 200) { res.writeHead(r.statusCode, r.headers); r.pipe(res); return; }
+            const chunks = [];
+            r.on('data', (c) => chunks.push(c));
+            r.on('end', () => {
+              let body = Buffer.concat(chunks).toString();
+              if (pathOnly === '/files.json') {
+                const j = { ...JSON.parse(body), release: marked };
+                if (mode.engine) { j.engineVersion = mode.engine; j.engines = (j.engines ?? []).map((e) => ({ ...e, version: mode.engine })); }
+                body = JSON.stringify(j);
+              }
+              else if (pathOnly === '/') body = body.replace('<head>', `<head><meta name="check-release" content="${marked}">`);
+              else body = `window.__loaderOf = ${JSON.stringify(marked)};\n${body}`;
+              const h = { ...r.headers };
+              for (const k of ['content-length', 'etag', 'last-modified']) delete h[k];
+              res.writeHead(200, h);
+              res.end(body);
+            });
+          });
+          up.on('error', () => res.destroy());
+          req.pipe(up);
+        };
+        if (mode.slow?.test(req.url)) setTimeout(pass, mode.slowMs); else pass();
+      });
+      await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+      const home = `http://127.0.0.1:${proxy.address().port}/`;
+      const firstStart = async (ctx) => {
+        const pg = await ctx.newPage();
+        await pg.goto(home);
+        await pg.waitForSelector('#go');
+        await pg.click('#go');
+        await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
+        await pg.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 20000 }).catch(() => {});
+        await copyKept(pg);   // the copy is made (on main: never; 20 s there)
+        await pg.waitForTimeout(500);
+        await pg.close();
+      };
+      const whatRan = (pg) => pg.evaluate(() => ({ page: document.querySelector('meta[name="check-release"]')?.content ?? 'old', loader: window.__loaderOf ?? 'old' })).catch((e) => ({ page: 'none', loader: String(e).slice(0, 60) }));
+      // (a) A new release, and its loader.js comes 8 s late: the page came from the server, so its loader is the
+      // server's, however late; never the copy's old one beside the new page.
+      {
+        const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } });
+        Object.assign(mode, { release: null, slow: null, down: false });
+        await firstStart(ctx);
+        Object.assign(mode, { release: 'release-two', slow: /^\/loader\.js/, slowMs: 8000 });
+        const pg = await ctx.newPage();
+        await pg.goto(home);
+        await pg.waitForFunction(() => window.__fake || document.querySelector('#go, .box.error'), null, { timeout: 40000 }).catch(() => {});
+        const ran = await whatRan(pg);
+        check('a new release whose loader.js comes late: the new page runs the new loader, not the kept copy\'s old one',
+          ran.page === 'release-two' && ran.loader === 'release-two', JSON.stringify(ran));
+        await ctx.close();
+      }
+      // (b) A load that never starts the engine (out of memory) still makes the copy the new release, whole: with no
+      // connection after it, the page, its loader and files.json are all the new release's. (An iPhone: there the page
+      // makes the stand-in engine itself, so a refusal of its memory reaches the page.)
+      {
+        const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
+          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/141.0 Mobile/15E148 Safari/604.1' });
+        Object.assign(mode, { release: null, slow: null, down: false });
+        await firstStart(ctx);
+        Object.assign(mode, { release: 'release-three' });
+        await ctx.addInitScript(() => { const no = () => Promise.reject(new RangeError('Out of memory')); WebAssembly.instantiateStreaming = no; WebAssembly.instantiate = no; });
+        let pg = await ctx.newPage();
+        await pg.goto(home);
+        await pg.waitForSelector('.box.error', { timeout: 60000 }).catch(() => {});
+        const boxed = /memory/.test(await pg.textContent('#overlay').catch(() => ''));
+        await copyKept(pg, 'release-three');
+        await pg.close();
+        mode.down = true;
+        pg = await ctx.newPage();
+        await pg.goto(home).catch(() => {});
+        await pg.waitForSelector('#go, .box.error', { timeout: 40000 }).catch(() => {});
+        const ran = await whatRan(pg);
+        const log = await pg.textContent('#log').catch(() => '');
+        const filesOf = await pg.evaluate(async () => (await (await fetch('/files.json')).json()).release).catch(() => 'none');
+        check('an out-of-memory load of a new release still refreshes the kept copy: with no connection the whole new build comes, and the log says where from',
+          boxed && ran.page === 'release-three' && ran.loader === 'release-three' && filesOf === 'release-three'
+          && /page: this page came from the kept copy \(release release-three\)/.test(log), `${boxed} ${JSON.stringify(ran)} ${filesOf} | ${(log.match(/page: this page came.*/) ?? ['no line'])[0]}`);
+        await ctx.close();
+      }
+      // Review C117: a first visit (no worker controls the tab when it learns its release) whose copy is waiting for
+      // the engine, and the worker tidies meanwhile (another tab's copy moved, or a new worker started): the release's
+      // files must still be there when the pointer names it, and a start with no connection must work.
+      {
+        const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } });
+        Object.assign(mode, { release: 'release-four', slow: null, down: false });
+        const pg = await ctx.newPage();
+        await pg.goto(home);
+        await pg.waitForSelector('#go');
+        await pg.click('#go');
+        await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
+        Object.assign(mode, { slow: /cm0102_recomp\.wasm/, slowMs: 12000 });      // the copy's engine fetch takes a while
+        const filesKept = () => pg.evaluate(async () => ((await caches.has('cm0102-shell-r-release-four')) ? (await (await caches.open('cm0102-shell-r-release-four')).keys()).length : 0));
+        // files.json is the last of the release's files: with it there, the copy is at its engine.
+        const filesDone = () => pg.evaluate(async () => (await caches.has('cm0102-shell-r-release-four')) && Boolean(await (await caches.open('cm0102-shell-r-release-four')).match('/files.json')));
+        for (const end = Date.now() + 40000; Date.now() < end && !(await filesDone()); ) await new Promise((r) => setTimeout(r, 200));
+        await pg.waitForTimeout(1000);                  // the copy now waits for the engine
+        const before = await filesKept();
+        await pg.evaluate(() => navigator.serviceWorker.controller?.postMessage({ type: 'copied' }));
+        const pointed = await copyKept(pg, 'release-four');
+        const after = await filesKept();
+        await pg.close();
+        mode.down = true;
+        const off = await ctx.newPage();
+        await off.goto(home).catch(() => {});
+        await off.waitForSelector('#go, .box.error', { timeout: 30000 }).catch(() => {});
+        const ran = await whatRan(off);
+        check('a tidy of the worker while a first visit\'s copy waits for its engine: the release\'s files are there when the pointer names it, and the page starts with no connection',
+          before > 20 && pointed === 'release-four' && after >= before && ran.page === 'release-four' && ran.loader === 'release-four', `${before} files before, ${after} after, pointer ${pointed}, ${JSON.stringify(ran)}`);
+        await ctx.close();
+      }
+      // Review C118: an error box while the saves are being stored (the engine ended, the user folder is on its way to
+      // the browser's storage): the copy's engine is not fetched beside it; it comes when the store has ended.
+      {
+        const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } });
+        Object.assign(mode, { release: 'release-five', slow: null, down: false });
+        const pg = await ctx.newPage();
+        const engineAsked = [];
+        pg.on('request', (r) => { if (/cm0102_recomp\.wasm/.test(r.url())) engineAsked.push(Date.now()); });
+        await pg.goto(home);
+        await pg.waitForSelector('#go');
+        await pg.click('#go');
+        await pg.waitForFunction(() => window.__fake, null, { timeout: 120000 });
+        // The store takes 6 s; the engine ends with an error meanwhile (the box), 2 s after its start: before the copy's own time.
+        await pg.waitForTimeout(2000);
+        await pg.evaluate(() => { const FS = window.Module.FS, real = FS.syncfs.bind(FS); FS.syncfs = (populate, done) => real(populate, (err) => setTimeout(() => done(err), 6000)); });
+        const mark = Date.now();
+        await pg.evaluate(() => { window.Module.onExit(3); });
+        await pg.waitForSelector('.box.error', { timeout: 10000 }).catch(() => {});
+        const pointed = await copyKept(pg, 'release-five', 40000);
+        const first = engineAsked.find((t) => t >= mark);
+        check('an error box while the saves are stored: the copy\'s engine is asked for only when the store has ended, and the copy is then kept',
+          pointed === 'release-five' && first !== undefined && first - mark >= 5500, `the engine asked ${first === undefined ? 'never' : `${first - mark} ms`} after the box; pointer ${pointed}`);
+        await ctx.close();
+      }
+      // Review C119 (the owner's): a tab still on release A, whose engine is another version than release B's, while a
+      // second tab makes B the copy. A's engine must stay for as long as A's tab is open: with no connection, the game
+      // then starts in tab A, from A's engine. (Tab A is held at the start box: one game file is taken out of the
+      // browser's cache before it loads, and put back while the box waits.)
+      {
+        const ctx = await b.newContext({ viewport: { width: 1000, height: 700 } });
+        Object.assign(mode, { release: 'release-A', engine: null, slow: null, down: false });
+        await firstStart(ctx);                          // the copy is release A, with its engine
+        const helper = await ctx.newPage();
+        await helper.goto(`${home}privacy.html`);
+        await helper.evaluate(async () => {
+          const c = await caches.open('cm0102-game-files');
+          const key = (await c.keys()).find((k) => /changes\.txt/.test(k.url)) ?? (await c.keys())[0];
+          const r = await c.match(key);
+          window.__taken = { url: key.url, body: await r.arrayBuffer(), headers: [...r.headers] };
+          await c.delete(key);
+        });
+        const tabA = await ctx.newPage();
+        await tabA.goto(home);
+        const atBox = await tabA.waitForSelector('#go', { timeout: 30000 }).then(() => true, () => false);
+        await helper.evaluate(async () => { const t = window.__taken; await (await caches.open('cm0102-game-files')).put(t.url, new Response(t.body, { headers: t.headers })); });
+        Object.assign(mode, { release: 'release-B', engine: 'engine-of-B' });
+        const tabB = await ctx.newPage();
+        await tabB.goto(home);
+        await tabB.waitForFunction(() => window.__fake, null, { timeout: 60000 }).catch(() => {});
+        const pointed = await copyKept(tabB, 'release-B');
+        const enginesKept = await tabB.evaluate(async () => (await (await caches.open('cm0102-shell-engines')).keys()).map((k) => new URL(k.url).search).sort().join(' '));
+        await tabB.close();
+        await helper.close();
+        // The browser's own HTTP cache has the engine too (it is sent as never changing) and would hide a removed one:
+        // emptied, so that the worker's kept engine is the only one there is, as on a phone that cleared it.
+        await (await ctx.newCDPSession(tabA)).send('Network.clearBrowserCache').catch(() => {});
+        mode.down = true;
+        await tabA.click('#go').catch(() => {});
+        const started = await tabA.waitForFunction(() => window.__fake || document.querySelector('.box.error'), null, { timeout: 60000 }).then(() => tabA.evaluate(() => Boolean(window.__fake)), () => false);
+        check('a tab of release A stays open while a second tab makes release B the copy: with no connection the game starts in tab A, from A\'s engine',
+          atBox && pointed === 'release-B' && started && /v=engine-of-B/.test(enginesKept) && /v=(?!engine-of-B)\w/.test(enginesKept), `at the box ${atBox}, pointer ${pointed}, engines kept: ${enginesKept}; ${started ? 'started' : (await tabA.textContent('#overlay').catch(() => '')).replace(/\s+/g, ' ').slice(0, 160)}`);
+        await ctx.close();
+      }
+      proxy.close();
     }
 
     // A page from before one tab at a time (it takes no turn) in another tab. The saves' storage is now version 2: a

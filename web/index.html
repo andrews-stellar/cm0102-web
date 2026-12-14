@@ -482,6 +482,11 @@
   @media (hover: hover) and (pointer: fine) { .more .menu button:hover:not(:disabled) { background: var(--raised-hi); } }
   .delete-member button.danger { color: var(--bad); border-color: var(--bad); }
   .more .menu button.danger { color: var(--bad); border-top: 1px solid var(--line); border-radius: 0 0 var(--r-sm) var(--r-sm); }
+  /* Download for the PC game (saves.js pcItem): a long label wraps in a narrow menu; locked, its name dimmed over the line */
+  .more .menu { max-width: min(320px, calc(100vw - 16px)); }
+  .more .menu button[data-pc] { white-space: normal; text-align: left; height: auto; min-height: 34px; }
+  .more .menu .pc-locked { display: block; padding: 6px 10px; white-space: normal; text-align: left; }
+  .more .menu .pc-locked .dim { opacity: .55; }
   .lbl-short { display: none; }
   @media (max-width: 640px) {       /* a phone: the row's four buttons on one line under the name, ⋯ with them; the
                                        short labels (saves.js, twoLabels): "Review", a download arrow */

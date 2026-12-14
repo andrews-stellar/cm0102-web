@@ -24,7 +24,7 @@ import { createReadStream } from 'node:fs';
 import { createGunzip } from 'node:zlib';
 import { spool, unspool } from './spool.mjs';
 import { GOOGLE, SignInError, googleFinish, googleStart, readCookies, sealer, setCookie } from './auth.mjs';
-import { applyMembership, checkCoffeeSignature, memberKey, normalEmail } from './billing.mjs';
+import { applyMembership, checkCoffeeSignature, memberKey, normalEmail, settleMembers } from './billing.mjs';
 import { S3Error, s3FromEnv } from './s3.mjs';
 import { movePhase } from './move.js';
 import { atLeast, higher, levelsFromEnv, paidLevel, rank } from './levels.mjs';
@@ -396,11 +396,11 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
   async function memberAt(key, fresh = false) {
     if (!coffee) return null;
     const c = members.get(key);
-    if (!fresh && c && Date.now() - c.at < 60000) return c.member;
+    if (!fresh && c && Date.now() - c.at < 60000) return settled(c.member);
     const buf = await s3.getBuffer(key);
     const m = buf ? JSON.parse(buf.toString()) : null;
     members.set(key, { member: m, at: Date.now() });
-    return m;
+    return settled(m);
   }
 
   // A membership an admin linked to an account (the admin page, Members): a supporter who pays Buy Me a Coffee with
@@ -460,6 +460,10 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
   const memberLevel = (m) => (coffee ? paidLevel(m, coffee.levels) : { level: 'supporter', known: false });
   const levelGives = (m) => atLeast(memberLevel(m).level, 'squad');
   const memberOn = (m) => running(m) && levelGives(m);
+  // A record of an email's memberships as it stands now: the best running one at the top (billing.mjs, review C120).
+  // Every read of a members/ record goes through it.
+  const rankOf = (m) => rank(memberLevel(m).level);
+  const settled = (m) => settleMembers(m, Date.now(), rankOf);
 
   // An account's level (levels.mjs): the highest of what it pays (a Buy Me a Coffee
   // membership: its level), what an admin gave (grants/), the server's lists (CM_CLOUD_FOR, CM_CLOUD_USERS, a plan set
@@ -555,7 +559,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       account: (sub) => from(acc, accountKey(sub), () => account(sub, true)),
       grant: (sub) => from(gr, grantKey(sub), () => grant(sub, true)),
       memberLink: (sub) => from(li, linkKey(sub), () => memberLink(sub, true)),
-      memberAt: (key) => from(me, key, () => memberAt(key, true)),
+      memberAt: async (key) => settled(await from(me, key, () => memberAt(key, true))),
       prize: async (sub) => (pr.failed.has(`prizes/${sub}.json`) ? prize(sub, true) : prizeNow(pr.records.get(`prizes/${sub}.json`) ?? null)),
     };
     const out = new Map();
@@ -872,11 +876,19 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       send(res, 200, { ignored: 'no email' }); return;
     }
     const had = await member(email, true);
-    const next = applyMembership(had, event);
+    const next = applyMembership(had, event, Date.now(), rankOf);
     if (!next) { await noteLast(type, 'older than the last event of that membership: nothing to do'); send(res, 200, { ignored: 'older than the last event' }); return; }
     await s3.put(memberKey(email), Buffer.from(JSON.stringify(next)), { type: 'application/json' });
     members.set(memberKey(email), { member: next, at: Date.now() });
     const pl = memberLevel(next), label = LEVEL_NAMES[pl.level];
+    // Another membership of the email that does not run (an abandoned attempt, incomplete_expired): the running one
+    // stays the record (applyMembership). Logged and noted, no email.
+    if (next.id !== event.data.id) {
+      const status = String(event.data.status ?? '?');
+      log(`cloud: membership ${event.data.id}: ${type}, ${status}: not running; Cloud Saves stay with membership ${next.id}`);
+      await noteLast(type, `membership ${event.data.id} is ${status}: Cloud Saves stay with membership ${next.id} (${memberOn(next) ? `Membership on (${label})` : `${label}: no Membership at this level`})`);
+      send(res, 200, { ok: true, kept: next.id }); return;
+    }
     if (!pl.known) log(`cloud: membership ${next.id}: the level ${next.level ?? next.levelId ?? '?'} is not in CM_LEVELS: counted as Supporter`);
     log(`cloud: membership ${next.id} (${next.level ?? 'no level'}: ${label}): ${type}, ${next.status}, Cloud Saves ${memberOn(next) ? `on until ${next.until}` : 'off'}`);
     // A membership that starts (or starts again after it ended), or moves up a level: the welcome email (server.mjs).
@@ -944,7 +956,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       let held = null, linked = null, gone = 0, kept = 0;
       for (const key of keys) {
         let got, m;
-        try { got = await s3.getWithEtag(key); m = got ? JSON.parse(got.body.toString()) : null; } catch { continue; }
+        try { got = await s3.getWithEtag(key); m = got ? settled(JSON.parse(got.body.toString())) : null; } catch { continue; }
         if (m && !m.email) {
           // A blank (removeMemberAt on a store that ignores If-Match on DELETE): its key is still a hash of the email,
           // and the privacy page says a membership that is over is deleted (review C58). A day after it was made it
@@ -990,7 +1002,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     // is the membership's.
     const [all, last, links, accountList] = await Promise.all([snapshot('members/'),
       s3.getBuffer(LAST_COFFEE).then((b) => (b ? JSON.parse(b.toString()) : null)).catch(() => null), allLinks().catch(() => []), allAccounts().catch(() => [])]);
-    const list = [...all.records.values()].map((m) => (m?.email ? m : null));
+    const list = [...all.records.values()].map((m) => (m?.email ? settled(m) : null));
     const linkedTo = new Map(links.map((l) => [l.member, `g:${l.sub}`]));
     const byEmail = new Map(accountList.map((a) => [normalEmail(a.email), `g:${a.sub}`]));
     return { on: true, levels: coffee.levels, last,
@@ -1088,6 +1100,32 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     }
     return out;
   }
+  // The markers of saves the player deleted on purpose (DELETE /api/saves/<name>?deleted=1, Saved games' Delete of a save in
+  // the cloud; not "Remove from the cloud", which keeps it in that browser): { name, at } at deleted/<sub>/<name>.json. The list gives them to the page (deleted), and a browser of the account
+  // removes the older copies of that save made before at (account.js tidyCopies). A save gone without one (a store wipe,
+  // dropCloudFiles, an upload that was lost) leaves its copies alone. A marker goes when a save of that name goes up again,
+  // after DELETED_DAYS (as an ended membership's, billing.mjs), and with the account (eraseDeleted, Delete Account).
+  const DELETED_DAYS = 40;
+  const deletedKey = (sub, name) => `deleted/${sub}/${b64u(name)}.json`;
+  async function markDeleted(sub, name) {
+    await s3.put(deletedKey(sub, name), Buffer.from(JSON.stringify({ name, at: Date.now() })), { type: 'application/json' })
+      .catch((err) => log(`cloud: the deletion of a save not marked (${err.message}): the other browsers keep its older copies`));
+  }
+  const unmarkDeleted = (sub, name) => s3.delete(deletedKey(sub, name)).catch(() => {});
+  async function listDeleted(sub) {
+    const out = [];
+    for (const o of (await s3.list(`deleted/${sub}/`).catch(() => [])).slice(0, 200)) {
+      let m = null;
+      try { m = JSON.parse((await s3.getBuffer(o.key)).toString()); } catch { continue; }     // unreadable: not listed, kept
+      if (!validSaveName(m?.name) || !Number.isFinite(m?.at)) continue;
+      if (!(m.at > Date.now() - DELETED_DAYS * 86400e3)) { await s3.delete(o.key).catch(() => {}); continue; }
+      out.push({ name: m.name, at: m.at });
+    }
+    return out;
+  }
+  async function eraseDeleted(sub) {
+    for (const o of await s3.list(`deleted/${sub}/`)) await s3.delete(o.key);
+  }
   // A version of a save reached the cloud: the notes of that version, or of an older one, go.
   async function clearNotes(sub, name, saved) {
     for (const n of await notesOf(sub, `unsent/${sub}/${b64u(name)}.`)) if (!(n.saved > saved)) await s3.delete(n.key).catch(() => {});
@@ -1135,6 +1173,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     const sha = shaOf(req.headers['x-save-sha256']);
     const etag = await s3.putFile(key, file, { type: 'application/gzip', metadata: { 'raw-size': total, saved, ...(sha ? { sha256: sha } : {}), ...stampOf(req) } });
     await clearNotes(user.sub, name, saved).catch((err) => log(`cloud: the notes of ${name} not cleared: ${err.message}`));
+    await unmarkDeleted(user.sub, name);
     send(res, 200, { name, etag, size: file.size, rawSize: total, saved, sha });
   }
 
@@ -1197,6 +1236,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       await s3.delete(upload);
       const now = await s3.head(key);
       await clearNotes(user.sub, name, saved).catch((err) => log(`cloud: the notes of ${name} not cleared: ${err.message}`));
+      await unmarkDeleted(user.sub, name);
       send(res, 200, { name, etag: now.etag, size: now.size, rawSize: total, saved, sha: shaOf(h.metadata.sha256) });
       return;
     }
@@ -1407,15 +1447,102 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
 
   // An account's files in the cloud: its saves (and their notes), data sets, tactics, background pictures (backgrounds.mjs) and unfinished
   // uploads (the account stays). The draw calls it two weeks after a prize that brought them (draw.mjs).
-  async function dropCloudFiles(sub) {
-    for (const o of await s3.list(`saves/${sub}/`)) await s3.delete(o.key);
-    for (const o of await s3.list(`sets/${sub}/`)) await s3.delete(o.key);
-    for (const o of await s3.list(`backgrounds/users/${sub}/`)) await s3.delete(o.key);
-    for (const o of await s3.list(`incoming/${sub}/`)) await s3.delete(o.key);
+  // A 30-day backup of every deletion of an account's cloud files (the owner, 13 December 2026): the files are copied on the
+  // store (the bytes do not come here) to backup/<id>/<deleted at>/<their own keys>, then deleted. Nothing of the page, the sync
+  // or the account's API lists backup/. purgeBackups (hourly, server.mjs) removes a backup 30 days after it was made; an admin
+  // lists and restores them (backupsOf, restoreBackup; the admin page). The account's own deletion (backup: false) is immediate.
+  const BACKUP_DAYS = 30;
+  const bkStamp = (t) => new Date(t).toISOString().replace(/[:.]/g, '-');
+  const bkTime = (stamp) => Date.parse(stamp.replace(/^(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, '$1:$2:$3.$4Z'));
+  async function dropCloudFiles(sub, { backup = true } = {}) {
+    if (backup) {
+      const keep = [];
+      for (const p of [`saves/${sub}/`, `sets/${sub}/`, `backgrounds/users/${sub}/`]) for (const o of await s3.list(p)) keep.push(o.key);
+      for (const k of [tacticsKey(sub), ledgerKey(sub)]) if (await s3.head(k).catch(() => null)) keep.push(k);
+      const stamp = bkStamp(Date.now());
+      for (const k of keep) await s3.copy(k, `backup/${sub}/${stamp}/${k}`);     // all copied before any is deleted
+      for (const k of keep) await s3.delete(k);
+    } else {
+      for (const o of await s3.list(`saves/${sub}/`)) await s3.delete(o.key);
+      for (const o of await s3.list(`sets/${sub}/`)) await s3.delete(o.key);
+      for (const o of await s3.list(`backgrounds/users/${sub}/`)) await s3.delete(o.key);
+      await s3.delete(tacticsKey(sub));
+      await s3.delete(ledgerKey(sub));
+    }
+    for (const o of await s3.list(`incoming/${sub}/`)) await s3.delete(o.key);      // temporary uploads: no backup
     for (const o of await s3.list(`unsent/${sub}/`)) await s3.delete(o.key);
-    await s3.delete(tacticsKey(sub));
-    await s3.delete(ledgerKey(sub));
-    log(`cloud: account ${sub}: its cloud files deleted`);
+    log(`cloud: account ${sub}: its cloud files deleted${backup ? ' (kept 30 days in the backup)' : ''}`);
+  }
+  // Every backup of an account goes (Delete Account: a real erasure, so the backups of earlier deletions go with the account).
+  // The prefix ends in a slash: backup/7/ is not backup/70/. A failed delete throws: the account is not reported deleted.
+  async function eraseBackups(sub) {
+    for (const o of await s3.list(`backup/${sub}/`)) await s3.delete(o.key);
+  }
+  // The backups of an account, newest first: [{ at, files, bytes }] (at: the stamp of the move).
+  async function backupsOf(sub) {
+    const by = new Map();
+    for (const o of await s3.list(`backup/${sub}/`)) {
+      const stamp = o.key.slice(`backup/${sub}/`.length).split('/')[0];
+      const e = by.get(stamp) ?? { at: stamp, files: 0, bytes: 0 };
+      e.files++; e.bytes += o.size;
+      by.set(stamp, e);
+    }
+    return [...by.values()].sort((x, y) => (x.at < y.at ? 1 : -1));
+  }
+  // Back to the account, each under its own key; one that exists again is not overwritten. The files restored leave the backup.
+  async function restoreBackup(sub, at) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/.test(String(at ?? ''))) throw Object.assign(new Error('no such backup'), { status: 404 });
+    // An account that is gone (Delete Account erased it): nothing is written back for it (review C123).
+    if (!(await s3.head(accountKey(sub)).catch(() => null))) throw Object.assign(new Error('no such account'), { status: 404 });
+    const prefix = `backup/${sub}/${at}/`, objs = await s3.list(prefix);
+    if (!objs.length) throw Object.assign(new Error('no such backup'), { status: 404 });
+    let restored = 0, skipped = 0;
+    for (const o of objs) {
+      const key = o.key.slice(prefix.length);
+      if (await s3.head(key).catch(() => null)) { skipped++; continue; }
+      await s3.copy(o.key, key);
+      await s3.delete(o.key);
+      restored++;
+    }
+    log(`cloud: account ${sub}: ${restored} files restored from the backup of ${at}${skipped ? ` (${skipped} left: they exist again)` : ''}`);
+    return { restored, skipped };
+  }
+  // Each hour: a backup 30 days old goes, and every backup of an account that is gone (a deletion made before Delete Account
+  // erased them, review C123). The log has the account and a count, no names.
+  async function purgeBackups({ now = Date.now() } = {}) {
+    const old = new Map(), all = new Map();
+    for (const o of await s3.list('backup/')) {
+      const [sub, stamp] = o.key.slice('backup/'.length).split('/');
+      if (!sub) continue;
+      (all.get(sub) ?? all.set(sub, []).get(sub)).push(o.key);
+      const t = bkTime(stamp ?? '');
+      if (!(now - t >= BACKUP_DAYS * 86400000)) continue;                       // not a date: kept (fail-safe)
+      (old.get(sub) ?? old.set(sub, []).get(sub)).push(o.key);
+    }
+    let purged = 0;
+    for (const [sub, list] of all) {
+      // The account record is read now; a read that fails keeps the backups (fail-safe), only an absent record erases them.
+      const there = await s3.getBuffer(accountKey(sub)).then((b) => Boolean(b), () => true);
+      if (there) continue;
+      for (const k of list) await s3.delete(k);
+      purged += list.length;
+      old.delete(sub);
+      log(`cloud: backup of ${sub}: ${list.length} files erased (the account is gone)`);
+    }
+    for (const [sub, list] of old) {
+      for (const k of list) await s3.delete(k);
+      purged += list.length;
+      log(`cloud: backup of ${sub}: ${list.length} files purged (30 days)`);
+    }
+    // The markers of saves removed on purpose, DELETED_DAYS after they were written (the list's time: one write each).
+    let markers = 0;
+    for (const o of await s3.list('deleted/')) {
+      if (!(now - Date.parse(o.modified) >= DELETED_DAYS * 86400000)) continue;     // not a date: kept
+      await s3.delete(o.key).catch(() => {});
+      markers++;
+    }
+    if (markers) log(`cloud: ${markers} markers of deleted saves purged (${DELETED_DAYS} days)`);
+    return { purged, markers };
   }
 
   async function deleteAccount(req, res, user) {
@@ -1429,11 +1556,12 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     // one that runs) is read again and checked again, before anything of the account goes: a renewal that makes it
     // renew again stops the deletion with the 409.
     const key = memberKey(user.email);
-    const renews = (m) => Boolean(m?.on && !m.cancelAt && m.status === 'active');
+    // Any membership of the email that renews: the top or one beside it (review C120).
+    const renews = (m) => [m, ...Object.values(m?.others ?? {})].some((x) => Boolean(x?.on && !x.cancelAt && x.status === 'active'));
     const read = async () => {
       const got = await s3.getWithEtag(key);
       let m = null;
-      try { m = got ? JSON.parse(got.body.toString()) : null; } catch { m = null; }
+      try { m = got ? settled(JSON.parse(got.body.toString())) : null; } catch { m = null; }
       return { m: m?.email ? m : null, etag: got?.etag ?? null };   // a blank record (no email) is none
     };
     // A record that cannot be read is no "none" (review C57): a membership that renews would be missed, and the account
@@ -1479,7 +1607,9 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       if (removed) { members.delete(key); break; }
       try { cur = await read(); } catch (err) { unread(err); return; }   // written meanwhile: read again, check again
     }
-    await dropCloudFiles(user.sub);
+    await dropCloudFiles(user.sub, { backup: false });        // the player's own request: erased at once, no backup
+    await eraseBackups(user.sub);                             // and the backups of earlier deletions (a prize end, cloudend)
+    await eraseDeleted(user.sub);                             // and the markers of saves removed on purpose
     await s3.delete(grantKey(user.sub));
     await s3.delete(linkKey(user.sub));
     memberLinks.delete(user.sub);
@@ -1560,7 +1690,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       if (path === '/api/saves') {
         if (method !== 'GET') { send(res, 405, { error: 'GET only' }); return; }
         const saves = await listSaves(user);
-        send(res, 200, { saves, unsent: await listNotes(user, saves), maxSaves, maxPacked, maxRaw, store: await theStore() });
+        send(res, 200, { saves, unsent: await listNotes(user, saves), deleted: await listDeleted(user.sub), maxSaves, maxPacked, maxRaw, store: await theStore() });
         return;
       }
       let name;
@@ -1570,7 +1700,14 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       if (url.searchParams.has('direct')) return directSave(req, res, user, name, url.searchParams.get('direct'), method);
       if (method === 'GET') return getSave(res, user, name, url.searchParams.get('file') === '1');
       if (method === 'PUT') return putSave(req, res, user, name);
-      if (method === 'DELETE') { await s3.delete(saveKey(user.sub, name)); send(res, 204); return; }
+      // ?deleted=1: Saved games' Delete (the save goes everywhere), not "Remove from the cloud" (it stays in that browser):
+      // only then a marker (review C142).
+      if (method === 'DELETE') {
+        await s3.delete(saveKey(user.sub, name));
+        if (url.searchParams.get('deleted') === '1') await markDeleted(user.sub, name);
+        send(res, 204);
+        return;
+      }
       send(res, 405, { error: 'GET, PUT or DELETE' });
       return;
     }
@@ -1601,7 +1738,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     accounts: allAccounts,
     sweepMembers,                                  // review C52 (tests)
     deleteHonoursIfMatch,                          // tests
-    dropCloudFiles,
+    dropCloudFiles, backupsOf, restoreBackup, purgeBackups, eraseBackups, eraseDeleted,
     statsOf,
     memberships,
     async handle(req, res, url) {

@@ -153,6 +153,19 @@ file), a data set or one of its files (Data sets below), a picture, a text, an e
 save container of CM 01/02), and a name that is taken gets a number. The saves use the format of the desktop game, so a
 save should move between this page and the Bosman Edition both ways.
 
+**Download for the PC game (without the Bosman Edition)** (a save's ⋯ menu; `pcsave.js`; features.js
+`plain-pc-download`, Club Legends first). Since 0.6.2 a save keeps the temporary files of one type in one merged part
+(`fixtures_#.tmp.parts`, `src/recomp_rt/win/save_parts.c`), which CM 01/02 3.9.68 without the Bosman Edition leaves
+alone: its fixtures, results and Last Match are empty there ("No recent matches have been played"). This item
+downloads a copy, `<save> PC.sav`, with each merged part split back into the parts the original writes (one a file,
+as `RECOMP_SAVE_PARTS=keep`), in the merged part's place; every other part, the Bosman Edition's own among them
+(`bosman_season.dat`, ...), stays byte for byte, since the original never reads them. Made in the page at download
+time from the save's bytes (the parts that do not change go as slices of the stored file); the save here and Download
+stay as they are. A damaged merged part, or a copy of more than 999 parts (the original's limit), is refused with
+its reason. The reads behind it: docs/research/2026-12-14-plain-pc-download.md. Tests: `test/pcsave.test.js` (with
+`CM_SAVE_MERGED` and `CM_SAVE_KEEP`, two real saves of the same game, the per-year fixtures files byte for byte),
+review-check.mjs ("open: the copy has a fixtures part a year and no merged part").
+
 The game's own **Open folder** button (Load Game, and the Save folder row of the options box) cannot open a folder in a
 browser: the engine logs `recomp: open folder …: failed`, and the page opens Saved games on its Saves tab in its place
 (`loader.js` OPEN_FOLDER; `test/openfolder.test.js` keeps the line and the pattern in step;
@@ -350,7 +363,13 @@ copies of saves that are gone (deleted in the game, on another device, or before
 1.3 GB, of saves he had deleted; `removeOrphanCopies`, `saves.js`). A copy belongs to a save by its name (the engine's
 `<save>.1.sav` to `.3.sav`, the editor's `<save> (before edit).sav`); a copy of a save the cloud keeps stays, a copy with
 another name stays, and none goes while a save is in progress (`temp_save_file.sav`: the old save is then a copy and the
-new one not named yet).
+new one not named yet). A save the cloud had and lost (its files dropped, a store wipe or a new store, an error) keeps
+its copies: its name stays in the sync file's `lost` (`account.js` `tidyCopies`). Only the player's Delete of a save in
+the cloud (Saved games, `DELETE /api/saves/<name>?deleted=1`; not "Remove from the cloud", which keeps the save in that
+browser) leaves a marker on the server (`deleted/<account>/<name>.json`,
+its name and time; the saves list's `deleted`), and the account's other browsers then remove the copies of that save
+made before it. A marker goes when a save of that name goes up again, after 40 days (the list and the hourly purge,
+`cloud.mjs` `DELETED_DAYS`), and with Delete Account.
 
 Delete removes a save or an older copy (with Cloud Saves, a save in the cloud goes there too). Download all gives one
 zip of every save, older copy and data set, as the save folder holds them, or, when that is more than a zip holds (4 GB:
@@ -981,6 +1000,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `game-colours` | Settings, Options: Colours, and the game's attribute numbers | CI; by hand | `test/scout-check.mjs` ("colours: Settings shows the choice"); the game's red: `test/colours-check.mjs` ("the first start: the game paints red") |
 | `game-options` | Settings, Options: the game's options | CI | `test/settings-check.mjs` ("the game's options, in the game box's groups and words") |
 | `season-review` | Saved games: Season review on a save's row, a season's review | CI | `test/review-check.mjs` ("a save's row is Play, Season review, Download and ⋯", "the review: club, trophy, table") |
+| `plain-pc-download` | Saved games: a save's ⋯ menu, Download for the PC game (without the Bosman Edition) | CI | `test/review-check.mjs` ("open: a save's ⋯ has Download for the PC game, no badge", "open: the copy has a fixtures part a year and no merged part") |
 | `uncapped-attributes` | Settings, Patches row; the game: a player's profile shows values above 20 | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/uncap_run.py` ("on: values above 20, each in blue"; prematch.sav) |
 | `school-wonderkids` | Settings, Patches row; the game: Find, Player, "School" lists the wonderkids only | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/patch_options_run.py --cases school` (start.sav) |
 | `any-club-finances` | Settings, Patches row; the game: a club's View menu has Finances, Income and Expenditure | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/patch_options_run.py --cases finances` (prematch.sav) |
@@ -991,6 +1011,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `history-appearances` | Settings, Patches row; the game: Player History's career list shows appearances as one number, or league only | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/patch_options_run.py --cases history` (start.sav after a holiday) |
 | `board-allows-any-fee` | Settings, Patches row; the game: a deal above what the board allows goes through | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/board_veto_run.py` ("on: the same check lets the deal go through"; start.sav) |
 | `pause-injury-levels` | Settings, Patches row (Off and On open to everyone, the two new levels locked); the game: the options box's Pause on injury row (Off, Game, Bigger, Every), the match pauses for a knock | CI; by hand | `test/settings-check.mjs` ("four levels and the Early access badge", "Off and On stay, as On, with the locked line under them"); `tests/smoke/smoke_run.py` ("pause-injury-knocks20", "pause-injury-every") |
+| `rules-this-game` | Settings, Options: the Rules row (where to change them, or the locked line); the game: the Rules tab's this-game column has a button for each of the six rules that can change, a confirm, and the next save carries the value in bosman_rules.dat | CI; by hand | `test/settings-check.mjs` ("rules of this game, a Club Legend", "no Club Legend", "signed out", "open"); `tests/smoke/rules_this_game_run.py` ("open: the tab offers the six rules of this game", "open: the save carries it in bosman_rules.dat", "locked: nothing is set, the save has no rules part") |
 | `backgrounds` | Settings, Options: Backgrounds; the game's background pictures | CI | `test/backgrounds-check.mjs` ("the chosen set shows its pictures", "and the pool of pics.cfg names them") |
 | `pinch-zoom` | A touch screen: a pinch zooms the game's picture | by hand | `test/sdl-check.mjs` ("a pinch out zooms the picture about the fingers") |
 | `year-story` | Help, Your 2026 in CM (20 December to 6 January): the year story, slide by slide, and its card (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the story: every slide in order on an iPhone 13", "the story's last slide: the card with Share…, Facebook, X, WhatsApp and Download") |
@@ -1405,6 +1426,12 @@ Options has two groups:
   the box writes it. The row says "Applies when the game next waits for you" until Settings opens again.
   `RECOMP_TEST_WEB_OPTION=name=value` holds one change at the start, for a native run.
 
+**Rules of the game in play** (features.js `rules-this-game`, Club Legends first; the owner's decision of 14 December
+2026): Options ends with a Rules row that says where six rule options can change for the game in play (the game's own
+Options box, Rules tab, rules.c `rule_game_changeable`). The page tells the engine at each `applyLocks`
+(`rt_web_rules_this_game`, web_options.c): locked, the tab shows the game's values fixed as before; open, each of the six
+has a button in its this-game column, with the original's confirm. Not offered in a network game, hosted or joined.
+
 **Patches** has the options this site added to the game (Attributes above 20, School: wonderkids only, Any club's
 finances, Your manager's attributes, Hidden attributes column, All jobs together (`all-jobs-together`), Chairmen's
 attributes (`chairman-attributes`), History appearances (`history-appearances`: Split, Total or League, docs/research/2026-12-07-history-appearances.md), Board allows any fee (`board-allows-any-fee`, on its own group Transfers: the first
@@ -1710,6 +1737,22 @@ wait; the saves of the flight stay in the browser, and Cloud Saves send them onc
 must have room for the game files (a browser that refuses them, as one with a full disk does, has nothing to start
 from), and Safari deletes a site's files after 7 days without a visit unless the page is on the home screen.
 
+**The kept copy is one release, whole** (`web/sw.js`, `loader.js` `keepCopy`; 12 December 2026). The page files and
+files.json of a release go into a cache of their own (`cm0102-shell-r-<release>`, the release of files.json); the
+engine is in `cm0102-shell-engines` under its version (a page of the code before this removes every engine but its
+own from `cm0102-shell`); the pointer `/__copy/current` in `cm0102-shell` names the release that is the
+copy, and moves only when that release's files are all kept and its engine too. A load that is cut leaves the copy
+before it. The copy is made right after files.json came, on every load, and again from an error box or a blocked
+start, so a load that never starts the engine (out of memory on an iPhone) refreshes it as well; before, only a
+started engine did, and such a phone kept a copy that was weeks old. The worker notes for each tab where its page came
+from (in the cache: a browser ends an idle worker). A page from the copy gets every file from that release's cache.
+A page from the server gets its files from the server, however late: before, a script that took more than 6 s came
+from the copy, an old script beside a new page. When the network fails for one file, it comes from the copy only if
+the copy is the page's own release. The log says "this page came from the kept copy (release …)". A copy from before
+this (one cache, no release) is used until the first whole copy is kept, then removed. The worker's tidy keeps, at most,
+the copy's release, the releases of the tabs open now, and the engines those run: a tab still on the release before
+can start its game with no connection after another tab made a newer release the copy.
+
 A server that does not answer in 6 seconds (a machine waking up, often right after a deploy) gets the page from the kept
 copy, with that copy's files.json, while the game files always come from the server. After a deploy their sizes then
 differ from the list ("Seasons/names.tsv: 261848 of 261854 bytes", reports of 7 December 2026), which no retry mends.
@@ -1741,9 +1784,21 @@ Each month one signed-in player who joined wins a month of Club Legend (`draw.mj
   (Club Legend for 30 days), counts in the account's level beside what it pays and an admin's gift (cloud.mjs `prize`),
   and ends by itself. Emails by Resend from `CM_MAIL_FROM` (`RESEND_API_KEY`; without it nothing is sent, the log says
   so): the prize at the draw (its dates and what it gives), and five days before its end (what happens after: the
-  cloud saves are deleted two weeks after the prize ends unless the account has Cloud Saves by then (a winner who had
-  cloud saves before the prize keeps them as the terms say: `deleteAfter` in the prize, cloud.mjs `dropCloudFiles`); Become a Club Legend on Buy Me a Coffee's
+  cloud saves are deleted two weeks after the prize ends unless the account has Cloud Saves by then; a winner who pays
+  (Cloud Saves of their own) has no date and no word of deleting. The date, `deleteAfter` in the prize, is set with this
+  reminder, from the plan then (the owner, 13 December 2026), never less than 13 whole days after it; no look at saves from
+  before the prize or at any file's date; cloud.mjs `dropCloudFiles`); Become a Club Legend on Buy Me a Coffee's
   membership page with the account's email); HTML with a plain-text copy, in the language the player joined in.
+  That rule is for draws held from 1 January 2027 (draw.mjs `NEW_RULE_FROM`, the record's month `2026-12`). An award
+  drawn before it (the 1 December 2026 draw) keeps the rules published at its draw (505b650f): the draw wrote `deleteAfter`
+  only for a winner with no cloud files then, and at the reminder (`originalTerms`) a winner who had files then, one with
+  a file in the store dated before the prize began, or one where that cannot be told (a list that fails, no date from the
+  draw) gets the original email ("until the prize end + 1 year; after that they may be deleted"), `terms: 'original'`,
+  no `deleteAfter` (the draw never deletes them) and `keepUntil` (that day; none for a winner who pays). cloudend.mjs and
+  christmas.mjs leave those files alone until `keepUntil`; after it, the rule for every account (told first). Such an
+  award that ends with no reminder accepted gets the same `terms` and `keepUntil` from the draw's tick (C124), and until
+  the draw has decided (no date, no terms, not reminded, not handed over) cloudend and christmas leave it alone too
+  (christmas.mjs `drawHolds`, which also holds `NEW_RULE_FROM`).
 - **The news after a draw.** Right after a draw with a winner, each player in it who ticked "news by email" when
   joining gets one email (`drawmail.js` `resultsMail`, in the language they joined in): who won, that they are in the
   next draw already (its day), what Club Legend gives and Become a Club Legend (Buy Me a Coffee, with the account's
@@ -1802,6 +1857,19 @@ and until when, and lists each save with its own Download, and Download all, whi
 .sav file of each, unpacked as it comes: no zip, so no 4 GB limit; the browser may ask once to allow several downloads;
 Upload in Saved games takes them back). The email: `drawmail.js` `cloudEndMail`
 (`node web/mailtest.mjs you@example.com en goodbye` sends it as a test). `CM_CLOUD_GRACE=off`: none of it.
+
+**The 30-day backup** (the owner, 13 December 2026). Every deletion of an account's cloud files (this rule, the draw prize,
+the Christmas week: cloud.mjs `dropCloudFiles`) first copies them on the store to `backup/<id>/<deleted at>/<their own keys>`
+(saves, data sets, pictures, tactics, the year ledger; unfinished uploads are only deleted), where no page, sync or API of
+the account looks. `purgeBackups` (each hour, the main site, server.mjs) removes a backup 30 days on, with a log line of the id
+and a count. The admin page (People, an account's details, **Cloud backups**) lists them by date and restores one
+(`GET`/`POST /api/admin/backups`): each file returns under its own key, one that exists again is not overwritten, and an account
+with no Cloud Saves meets the normal rules again (told first, two weeks). The account's own deletion (`DELETE /api/account`)
+is a real, immediate erasure: no backup, and every backup of an earlier deletion (`backup/<id>/`) goes with it before it
+reports success (`eraseBackups`; a failed removal means the account is not deleted, and the request can be repeated).
+The deletion's forget steps include the backups (`deletionSteps`, so a cleanup left by a restart erases them), the hourly sweep
+erases the backups of an account that is gone (deleted before this), and a restore is refused for an account that is gone. privacy.html says "Deleted cloud saves may stay in our backups for up to 30 days".
+The browser's own saves are never touched by any of it (`test/cloudsync.test.js`).
 
 ## Christmas 2026
 
@@ -2269,6 +2337,15 @@ shows nothing and takes nothing (no `features.js` key; the story that reads it w
   an unchanged save writes back the same bytes; a data set with an edit and a new player loads through the loader's
   port (`src/cm3/database.c`) and passes `check_squad_lists`. The request signatures of `s3.mjs`
   were also checked against the examples of AWS's Signature Version 4 documentation and the AWS SDK's signer.
+  `test/online.test.js`: online play's lobby and relay (`online.mjs`, its own app, `web/deploy/README.md`, "Online
+  play's relay") and the host pass (`onlinepass.mjs`, `POST /api/online/host-pass`: Club Legends while the feature
+  online-play is early or has no day yet, then Squad Player and higher): a game registers only with a pass, two for an
+  account, heartbeat, expiry, a register again after a restart, join (version, password, the limit of wrong ones), the
+  relay's channels, tickets that work once, Kick, a host that stops hosting, CORS and the WebSocket Origin for the site
+  only, no address kept, no list even with open games, plain tickets for the desktop app (only for a game that allows
+  them, never past the password), host away and resume (a phone host that switched apps: the friends stay, nothing is
+  lost or doubled, and they go after 10 minutes), and the word lists the same as the PC lobby's
+  (`server/src/filter.ts`).
 - `NODE_PATH=$(npm root -g) node web/test/page-check.cjs`: the page at full size (placeholder files with the sizes of
   the manifest, 460 MB) and an Emscripten stand-in in place of the engine (`test/fake-emscripten.js`): the browser
   check, the engine a browser with and without JSPI gets, the load, a large game file the browser's cache refuses (at

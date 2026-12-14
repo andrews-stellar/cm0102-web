@@ -14,10 +14,18 @@
  * locked in part (pause_minor_injury: its first values were open to everyone before) keeps those values open, and only
  * the new ones wait (options_lock_open).
  *
+ * rt_web_rules_this_game(open) is the page's word on the rules of the game in play (web/features.js 'rules-this-game',
+ * rules.h): open, the Rules tab of the options box lets the player change six of them for the game in play. It only
+ * opens or shuts a button of the box, so it takes effect at once.
+ *
  * Test switches: RECOMP_TEST_WEB_OPTION=name=value holds that change at the start, as a call of the page would;
- * RECOMP_TEST_OPTION_LOCK=name,name locks those options at the start. */
+ * RECOMP_TEST_OPTION_LOCK=name,name locks those options at the start; RECOMP_TEST_RULES_THIS_GAME=0 or 1 shuts or
+ * opens the rules of the game in play at the start; RECOMP_TEST_RULE_GAME=key=word sets one of them for the game in
+ * play at the first wait of a running game, as Yes in the box's confirm would (only while they are open). */
 #include "win.h"
 #include "options.h"
+#include "rules.h"
+#include "season.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +35,8 @@
 static char held[OPT_COUNT][WORD_MAX];
 static int is_held[OPT_COUNT];
 static int any_held, test_read;
-static int lock_held[OPT_COUNT];                 /* 1: lock, 2: unlock, when the game next waits */
+static int lock_held[OPT_COUNT];
+static char rule_game_test[96];                  /* RECOMP_TEST_RULE_GAME, until a game runs */                 /* 1: lock, 2: unlock, when the game next waits */
 
 /* The lock is held as a change is (it lands when the game waits for the player), so an option never changes in the
  * middle of a day or a match. */
@@ -87,12 +96,24 @@ void web_options_idle(void)
             snprintf(list, sizeof list, "%s", locks);
             for (char *n = strtok_r(list, ",", &save); n; n = strtok_r(NULL, ",", &save)) web_option_lock(n, 1);
         }
+        const char *g = getenv("RECOMP_TEST_RULES_THIS_GAME");
+        if (g && (*g == '0' || *g == '1')) rules_this_game_open(*g == '1');
+        const char *rg = getenv("RECOMP_TEST_RULE_GAME");
+        if (rg && strchr(rg, '=')) snprintf(rule_game_test, sizeof rule_game_test, "%s", rg);
         const char *t = getenv("RECOMP_TEST_WEB_OPTION");
         if (t && strchr(t, '=')) {
             char name[WORD_MAX];
             snprintf(name, sizeof name, "%.*s", (int)(strchr(t, '=') - t), t);
             web_option_hold(name, strchr(t, '=') + 1);
         }
+    }
+    if (rule_game_test[0] && season_game_on()) {
+        char *eq = strchr(rule_game_test, '=');
+        *eq = 0;
+        int done = rules_this_game_is_open() && rules_set_game_key(rule_game_test, eq + 1);
+        fprintf(stderr, "recomp: settings: test rule %s = %s for this game %s\n", rule_game_test, eq + 1,
+                done ? "taken" : "not taken");
+        rule_game_test[0] = 0;
     }
     if (!any_held || !options_loaded()) return;
     any_held = 0;
@@ -123,4 +144,13 @@ EMSCRIPTEN_KEEPALIVE int rt_web_option(const char *name, const char *value) { re
 
 /* The page: a new option still in early access for this player (1) or not (0). 1 when the name is an option. */
 EMSCRIPTEN_KEEPALIVE int rt_web_option_lock(const char *name, int locked) { return web_option_lock(name, locked); }
+
+/* The page: the rules of the game in play can change for this player (1) or not yet (0, early access). Returns 1. */
+EMSCRIPTEN_KEEPALIVE int rt_web_rules_this_game(int open)
+{
+    if (open != rules_this_game_is_open())
+        fprintf(stderr, "recomp: settings: rules of this game %s (early access)\n", open ? "open" : "locked");
+    rules_this_game_open(open);
+    return 1;
+}
 #endif

@@ -188,8 +188,16 @@ try {
   check('no page errors on the computer', p.errors.length === 0, p.errors.join('; '));
 
   // Without a connection: the page, the engine and the game files come from the browser.
-  await p.waitForFunction(async () => (await (await caches.open('cm0102-shell')).keys()).length >= 14 && Boolean(navigator.serviceWorker.controller), null, { timeout: 15000 }).catch(() => {});
-  const keptN = await p.evaluate(async () => (await (await caches.open('cm0102-shell')).keys()).map((r) => new URL(r.url).pathname));
+  // The copy (sw.js): the pointer names the release whose page files are kept whole; the engine is beside it.
+  const keptPaths = async () => {
+    const shell = await caches.open('cm0102-shell');
+    const release = await (await shell.match('/__copy/current'))?.text();
+    if (!release) return null;
+    const paths = async (c) => (await c.keys()).map((r) => new URL(r.url).pathname);
+    return [...await paths(await caches.open(`cm0102-shell-r-${release}`)), ...await paths(await caches.open('cm0102-shell-engines')), ...await paths(shell)];
+  };
+  for (const end = Date.now() + 60000; Date.now() < end && !(await p.evaluate(keptPaths)); ) await new Promise((r) => setTimeout(r, 500));   // asked from here: waitForFunction does not wait for an async answer
+  const keptN = (await p.evaluate(keptPaths)) ?? [];
   check('after a start the page and the engine are kept for a start without a connection',
     ['/', '/loader.js', '/layout.js', '/files.json', '/engine/cm0102_recomp.js', '/engine/cm0102_recomp.wasm'].every((u) => keptN.includes(u)), `${keptN.length} kept`);
   await desk.setOffline(true);

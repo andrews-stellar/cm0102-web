@@ -6,9 +6,17 @@
 //   draw/entries/<id>.json     { sub, email, name, shown, news, lang, joined }   a player in the draw (no country kept)
 //   draws/<YYYY-MM>.json       { month, at, by, entries, hash, winner: { sub, email, shown } | null, prize, skipped? }
 //   prizes/<id>.json           { sub, level: 'legend', from, until, month, deleteAfter?, reminded?, deleted?, kept? }
-//                              cloud.mjs reads it (the level). deleteAfter: two weeks after the end, the cloud saves the
-//                              prize brought are deleted, unless the account has Cloud Saves then (kept). A winner who
-//                              had cloud saves before the prize has none: the terms' 12 months keep those.
+//                              cloud.mjs reads it (the level). deleteAfter: set with the reminder, five days before the end,
+//                              for a winner whose own plan has no Cloud Saves (the owner, 13 December 2026): two weeks after
+//                              the end (never less than 13 whole days after the email) the cloud saves are deleted, whenever they
+//                              were made, unless the account has Cloud Saves at that moment (a member, a gift, Club Legend: kept).
+//                              A winner who pays (own Cloud Saves) gets no deleteAfter and no word of deleting: they stay.
+//                              This rule is for draws held from 1 January 2027 (NEW_RULE_FROM). An award drawn before it keeps
+//                              the rules published then (505b650f): the draw wrote deleteAfter only for a winner with no cloud
+//                              files; at the reminder (originalTerms) a winner who had files from before the prize, or one
+//                              where that cannot be told for sure, gets terms: 'original', no deleteAfter, and keepUntil (the
+//                              prize end + 1 year, the day the email names) unless they pay: cloudend.mjs and christmas.mjs
+//                              leave those files alone until then.
 //   draw/use/<YYYY-MM>/<id>.json  { days: [...], saves, scout, library }          a winner's use in the prize month
 // On the 1st of each month, from 00:05 UTC, the month before is drawn (tick, each hour): one record a month, written
 // only if absent (the store's If-None-Match), so the two machines of Fly draw it once. Who can win: an entry (the player
@@ -16,10 +24,15 @@
 // for Club Legend already.
 import { createHash, randomInt } from 'node:crypto';
 import { winnerMail, reminderMail, resultsMail } from './drawmail.js';
+import { deleteAfterOf, NEW_RULE_FROM } from './christmas.mjs';
 
 const PRIZE_DAYS = 30, REMIND_DAYS = 5, SITTING_OUT_DAYS = 365, DAY = 86400000;
-const GRACE_DAYS = 14;                // a prize's cloud saves are deleted this long after it ends (the rules), unless kept
 const DRAW_AFTER_MS = 5 * 60000;                                   // 00:05 UTC on the 1st
+const GRACE_DAYS = 14;                // the original rules: a prize's cloud saves deleted this long after it ends
+// NEW_RULE_FROM (christmas.mjs): the first draw under the rule of 13 December 2026 (the record's month '2026-12': the
+// entries of December 2026, drawn on 1 January 2027). A fixed month, never today's date: every award drawn before it keeps
+// the rules published at its draw.
+export { NEW_RULE_FROM };
 const CODES = ['es', 'pt', 'it', 'fr', 'de', 'nl', 'da', 'no', 'sv'];
 
 export const drawMonthOf = (t) => new Date(t).toISOString().slice(0, 7);
@@ -51,11 +64,8 @@ const monthText = (m, lang) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString(
 // newsToken(sub) and newsSub(token): the signed token of a news email's stop link, and the account it names (null: none).
 // Without them no news is sent (an email with no way to stop it is not sent). pace: ms between two news emails (Resend
 // takes 10 a second).
-// christmas: the Christmas week's window (christmas.js CHRISTMAS.level), or null. A draw made in it or in the two days
-// after it (the December draw, on 1 January) counts as the winner's "had before" only cloud files from before the week:
-// files of the week came with the Christmas level, and they keep the prize's two weeks (review C80).
 export function createDraw({ s3, cloud, mail = null, log = () => {}, now = () => Date.now(), first = '2026-11', site = '', joinUrl = '', pick = (n) => randomInt(n),
-  newsToken = null, newsSub = null, pace = 250, christmas = null }) {
+  newsToken = null, newsSub = null, pace = 250 }) {
   const getJson = async (key) => { const b = await s3.getBuffer(key); return b ? JSON.parse(b.toString()) : null; };
   const listJson = async (prefix) => {
     const keys = (await s3.list(prefix)).map((o) => o.key).filter((k) => k.endsWith('.json'));
@@ -73,6 +83,25 @@ export function createDraw({ s3, cloud, mail = null, log = () => {}, now = () =>
     return list;
   };
   const record = (month) => getJson(`draws/${month}.json`);
+  // Whether the account has cloud files from before t: true (one is, or its date cannot be read), false (none, for sure),
+  // null (a list failed: cannot be told). The store's date of a file is its last write, so a file written before t is
+  // proof it was there; a later date proves nothing on its own (an overwrite stamps it anew).
+  async function filesBefore(sub, t) {
+    try {
+      const objs = [...await s3.list(`saves/${sub}/`), ...await s3.list(`sets/${sub}/`), ...await s3.list(`backgrounds/users/${sub}/`),
+        ...(await s3.list(`tactics/${sub}.json`)).filter((o) => o.key === `tactics/${sub}.json`)];
+      return objs.some((o) => { const d = Date.parse(o.modified); return Number.isNaN(d) || d < t; });
+    } catch (err) { log(`draw: the cloud files of ${sub} not listed: ${err.message}`); return null; }
+  }
+  // An award drawn before NEW_RULE_FROM keeps the original rules unless it is certain the winner had no cloud files
+  // before the prize: the draw itself found none (it wrote deleteAfter; a winner with files got none) and no file now in
+  // the store is dated before the prize began. Anything else (files then, a file dated before, a list that failed, a
+  // record without the draw's date) keeps the original rules.
+  async function originalTerms(p) {
+    if (!(p.month < NEW_RULE_FROM)) return false;
+    if (!p.deleteAfter) return true;
+    return (await filesBefore(p.sub, Date.parse(p.from))) !== false;
+  }
   async function prizeOf(sub) {
     const p = await getJson(`prizes/${sub}.json`).catch(() => null);
     return p ? { ...p, active: Date.parse(p.from) <= now() && now() < Date.parse(p.until) } : null;
@@ -150,12 +179,13 @@ export function createDraw({ s3, cloud, mail = null, log = () => {}, now = () =>
     if (!await s3.put(`draws/${month}.json`, json(r), { type: 'application/json', ifAbsent: true })) return null;   // the other machine drew it
     log(`draw: ${month} drawn: ${can.length} could win; ${w ? `the winner ${w.sub} (${w.shown})` : 'no winner'}`);
     if (w) {
-      const xmasFrom = christmas ? Date.parse(christmas.from) : NaN;
-      const inWeek = christmas && now() >= xmasFrom && now() < Date.parse(christmas.until) + 2 * DAY;
-      const files = [...await s3.list(`saves/${w.sub}/`).catch(() => []), ...await s3.list(`sets/${w.sub}/`).catch(() => [])];
-      const had = files.some((o) => !inWeek || !(Date.parse(o.modified) >= xmasFrom));
-      const deleteAfter = had ? null : new Date(Date.parse(prize.until) + GRACE_DAYS * DAY).toISOString();
-      await s3.put(`prizes/${w.sub}.json`, json({ sub: w.sub, level: 'legend', ...prize, month, ...(deleteAfter ? { deleteAfter } : {}) }), { type: 'application/json' });
+      // No deleteAfter yet (the owner, 13 December 2026): the reminder five days before the end sets it, from the plan then, for
+      // a winner who does not pay. No look at whether saves came before the prize, and no file's date.
+      // A month before NEW_RULE_FROM (drawn late by an admin) is drawn as the original rules did: deleteAfter only for a
+      // winner with no cloud files now (a list that failed counts as files).
+      const early = month < NEW_RULE_FROM && (await filesBefore(w.sub, Infinity)) === false
+        ? { deleteAfter: new Date(Date.parse(prize.until) + GRACE_DAYS * DAY).toISOString() } : {};
+      await s3.put(`prizes/${w.sub}.json`, json({ sub: w.sub, level: 'legend', ...prize, month, ...early }), { type: 'application/json' });
       await loaded;
       const tr = translator(w.lang);
       const m = winnerMail(tr, { name: w.shown.split(' ')[0], month: monthText(nextMonth(month), w.lang), from: dayText(prize.from, w.lang), until: dayText(prize.until, w.lang), site });
@@ -220,6 +250,16 @@ export function createDraw({ s3, cloud, mail = null, log = () => {}, now = () =>
       else if (!st.paused) { if (await drawMonth(due)) done.push({ drawn: due }); }
     }
     for (const p of await listJson('prizes/')) {
+      // C124: an award drawn before NEW_RULE_FROM that ends with no reminder accepted keeps the rules of its draw all the
+      // same (the safe side; no email, so nothing else was promised): terms 'original' and keepUntil, as at the reminder.
+      if (p.month < NEW_RULE_FROM && !p.reminded && !p.terms && !p.handedOver && !p.deleted && !p.kept && now() >= Date.parse(p.until)
+        && await originalTerms(p)) {
+        const keep = new Date(p.until);
+        keep.setUTCFullYear(keep.getUTCFullYear() + 1);
+        await s3.put(`prizes/${p.sub}.json`, json({ ...p, deleteAfter: null, terms: 'original', keepUntil: keep.toISOString() }), { type: 'application/json' });
+        log(`draw: the prize of ${p.sub} ended with no reminder sent: it keeps the rules of its draw (its cloud saves stay until ${keep.toISOString()})`);
+        continue;
+      }
       // Two weeks after the end: the prize's cloud saves go, unless the account has Cloud Saves now (a member).
       // Ended without the reminder accepted (the player was never told the day): no deletion by the draw; the account
       // goes to the rule for every account (cloudend.mjs), which tells first.
@@ -249,10 +289,8 @@ export function createDraw({ s3, cloud, mail = null, log = () => {}, now = () =>
       const to = e?.email ?? (await record(p.month).catch(() => null))?.winner?.email;
       await loaded;
       const lang = e?.lang ?? 'en';
-      // The cloud saves: deleted two weeks after the prize (deleteAfter), or, for a winner who had some before, kept as
-      // the terms say (12 months without a subscription), then they may go.
-      const keep = p.deleteAfter ? new Date(p.deleteAfter) : new Date(p.until);
-      if (!p.deleteAfter) keep.setUTCFullYear(keep.getUTCFullYear() + 1);
+      // The cloud saves: a winner who pays keeps them with the membership (no date). Any other: deleted two weeks after the end,
+      // never less than 13 whole days after this email (christmas.mjs deleteAfterOf), unless the account has Cloud Saves then.
       // A winner with a level of its own that keeps Cloud Saves: a Squad Player (who pays, or a gift) goes back to it with
       // the cloud saves kept; a Club Legend keeps it all. No word of deleting them (two weeks on, the deletion checks again
       // and keeps them). A lookup that failed (it threw, or a part was not read): no reminder now, and not marked sent, so
@@ -260,11 +298,27 @@ export function createDraw({ s3, cloud, mail = null, log = () => {}, now = () =>
       const plan = await cloud.planOfSub(p.sub).catch((err) => { log(`draw: the plan of ${p.sub} not read: ${err.message}`); return undefined; });
       if (plan === undefined || plan?.readFailed) continue;
       const own = plan?.cloudOwn ? (plan.ownLevel === 'legend' ? 'legend' : 'squad') : null;
+      // An award under the original rules (originalTerms): the email and the schedule of 505b650f. No deleteAfter, so the draw
+      // never deletes; the cloud saves are kept until the prize end + 1 year, the day the email names (none for a winner
+      // who pays: they stay with the membership), then the rule for every account (cloudend.mjs) tells first.
+      if (await originalTerms(p)) {
+        const keep = new Date(p.until);
+        keep.setUTCFullYear(keep.getUTCFullYear() + 1);
+        const sent = Boolean(to) && await mail?.send({ to, ...reminderMail(translator(lang), { until: dayText(p.until, lang), keepUntil: dayText(keep.toISOString(), lang),
+          surely: false, own, email: to, joinUrl: joinUrl || site, site }) }).catch(() => false);
+        if (!sent) continue;
+        await s3.put(`prizes/${p.sub}.json`, json({ ...p, reminded: new Date(now()).toISOString(), deleteAfter: null, terms: 'original',
+          ...(own ? {} : { keepUntil: keep.toISOString() }) }), { type: 'application/json' });
+        log(`draw: the prize of ${p.sub} keeps the rules of its draw: its cloud saves are not deleted by the draw`);
+        done.push({ reminded: p.sub });
+        continue;
+      }
+      const deleteAfter = own ? null : deleteAfterOf(now(), p.until);
       // Marked reminded only when the email is accepted: a failed send is tried again at the next hour.
-      const sent = Boolean(to) && await mail?.send({ to, ...reminderMail(translator(lang), { until: dayText(p.until, lang), keepUntil: dayText(keep.toISOString(), lang),
-        surely: Boolean(p.deleteAfter), own, email: to, joinUrl: joinUrl || site, site }) }).catch(() => false);
+      const sent = Boolean(to) && await mail?.send({ to, ...reminderMail(translator(lang), { until: dayText(p.until, lang), keepUntil: deleteAfter ? dayText(deleteAfter, lang) : '',
+        own, email: to, joinUrl: joinUrl || site, site }) }).catch(() => false);
       if (!sent) continue;
-      await s3.put(`prizes/${p.sub}.json`, json({ ...p, reminded: new Date(now()).toISOString() }), { type: 'application/json' });
+      await s3.put(`prizes/${p.sub}.json`, json({ ...p, reminded: new Date(now()).toISOString(), deleteAfter }), { type: 'application/json' });
       done.push({ reminded: p.sub });
     }
     return done;

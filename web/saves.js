@@ -12,6 +12,7 @@ import { zipOfBlobs } from './zip.js';
 import { sortUpload } from './upload.js';
 import { TACTICS_DIR, listTactics, tacticName } from './tactics.js';
 import { isAway } from './vault.js';
+import { plainName, plainSave } from './pcsave.js';
 
 export const SAVE_DIR = '/user';
 const TEMP = 'temp_save_file.sav';
@@ -203,7 +204,7 @@ export const heldInCloud = (e) => Boolean(e && !e.removed && e.etag);
 
 // Removes the older copies whose save is gone (deleted here, in the game or on another device), at the start: they took
 // gigabytes nobody used (a player had 18 copies, 1.3 GB, of saves he had deleted). Kept: the copies of a save of the
-// folder or of the cloud (inCloud: a save another device keeps, not here yet), and every copy while a save is in
+// folder or of the cloud (inCloud(owner, copy): a save another device keeps, not here yet), and every copy while a save is in
 // progress (temp_save_file.sav: the game has moved the old save to backups/ and not yet named the new one). { n, bytes }.
 // all: Save backups is off (backupsOn), so every older copy goes, of a save that is here too: the browser makes no
 // more of them, and the ones of earlier visits only took room.
@@ -213,7 +214,7 @@ export function removeOrphanCopies(FS, { inCloud = () => false, log = () => {}, 
   let n = 0, bytes = 0;
   for (const f of backups) {
     const owner = ownerOfCopy(f.name);
-    if (!owner || (!all && (here.has(owner.toLowerCase()) || inCloud(owner)))) continue;
+    if (!owner || (!all && (here.has(owner.toLowerCase()) || inCloud(owner, f)))) continue;
     try { FS.unlink(f.path); n++; bytes += f.size; } catch (err) { log(`page: ${f.path} was not removed: ${err.message}`); }
   }
   return { n, bytes };
@@ -452,8 +453,11 @@ const DOWN_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" s
 
 // review: the Season review (review.js), or null: { known(f) true, false or undefined, check(files, onLearn), open(name) };
 // a save with no finished season shows its button dimmed.
+// pc: Download for the PC game (pcsave.js), or null: { access() (loader.js featureAccess('plain-pc-download')),
+// signIn() }. An item of a save's ⋯ menu; while it is early and the player not a Club Legend, the locked line (early.js)
+// in its place. Returns redraw(): the list again (a change of account).
 export function mountSavesPanel({ FS, sync, log, cloud = () => null, promo = () => null, openPromo = () => {}, edit = null, report = () => null, play = null,
-  review = null, t = englishT, tn = englishTn, onLanguage = () => {} }) {
+  review = null, pc = null, t = englishT, tn = englishTn, onLanguage = () => {} }) {
   const dialog = document.getElementById('saves'), list = document.getElementById('saves-list');
   const note = document.getElementById('saves-note'), input = document.getElementById('saves-file');
   const tx = (m) => textOf(m, t, tn);
@@ -489,7 +493,14 @@ export function mountSavesPanel({ FS, sync, log, cloud = () => null, promo = () 
     };
     const row = (f, i, kind) => `<tr><td>${esc(f.name)}</td><td class="num">${mb(f.size)}</td>${whenCell(f.mtime)}
       ${c ? (kind === 'save' ? state(f) : '<td></td>') : ''}<td class="acts"><div class="btns">${play?.can() && kind === 'save' ? `<button class="primary" data-play="${i}" title="${esc(tx({ key: 'Load this save in the game' }))}">${esc(tx({ key: 'Play' }))}</button>` : ''}${review && kind === 'save' ? reviewButton(f, i) : ''}<button data-kind="${kind}" data-i="${i}" aria-label="${esc(tx({ key: 'Download' }))}">${twoLabels(esc(tx({ key: 'Download' })), DOWN_ICON)}</button>${moreHtml(tx({ key: 'More for {name}', vars: { name: f.name } }),
-        `${edit && kind === 'save' ? `<button type="button" role="menuitem" data-edit="${i}">${esc(tx({ key: 'Edit in Squad Hub' }))}</button>` : ''}<button type="button" role="menuitem" class="danger" data-delete="${kind}" data-i="${i}">${esc(tx({ key: 'Delete' }))}</button>`)}</div></td></tr>`;
+        `${edit && kind === 'save' ? `<button type="button" role="menuitem" data-edit="${i}">${esc(tx({ key: 'Edit in Squad Hub' }))}</button>` : ''}${pc && kind === 'save' ? pcItem(i) : ''}<button type="button" role="menuitem" class="danger" data-delete="${kind}" data-i="${i}">${esc(tx({ key: 'Delete' }))}</button>`)}</div></td></tr>`;
+    // Download for the PC game: the item, with the Early access badge for a Club Legend; locked: its name dimmed and the
+    // locked line, no button (it does nothing).
+    const pcItem = (i) => {
+      const a = pc.access(), label = esc(tx({ key: 'Download for the PC game (without the Bosman Edition)' }));
+      return a.state === 'locked' ? `<span class="pc-locked" role="none"><span class="dim">${label}</span>${a.locked}</span>`
+        : `<button type="button" role="menuitem" data-pc="${i}">${label}${a.badge ?? ''}</button>`;
+    };
     // Season review: dimmed (aria-disabled, still focusable: a press says why) for a save with no finished season.
     const reviewButton = (f, i) => (review.known(f) === false
       ? `<button class="dim" aria-disabled="true" data-review="${i}" aria-label="${esc(tx({ key: 'Season review' }))}" title="${esc(tx({ key: 'No finished season yet: the first review comes at the end of the season' }))}">${reviewLabel()}</button>`
@@ -626,6 +637,24 @@ export function mountSavesPanel({ FS, sync, log, cloud = () => null, promo = () 
       review.open(f.name);
       return;
     }
+    if (pc && e.target.closest('.pc-locked [data-early-signin]')) { dialog.close(); pc.signIn(); return; }
+    const pcb = e.target.closest('button[data-pc]');
+    if (pcb && pc) {
+      const f = shown.saves[Number(pcb.dataset.pc)];
+      if (!f || pc.access().state === 'locked') return;
+      pcb.disabled = true;
+      try {
+        const out = await plainSave(await readBlob(FS, f.path)), name = plainName(f.name);
+        saveLink(new Blob([out.blob], { type: 'application/octet-stream' }), name);
+        say({ key: 'Downloaded {name} for the PC game without the Bosman Edition (CM 01/02 3.9.68). Put it in the game\'s saves folder.', vars: { name } });
+        log(`page: downloaded ${f.name} for the PC game as ${name}: ${out.parts} merged parts split into ${out.files} files`);
+      } catch (err) {
+        say({ key: '{name} could not be made for the PC game: {why}', vars: { name: f.name, why: errText(err) } }, true);
+        log(`page: ${f.name} for the PC game: ${err.message}`);
+      }
+      pcb.disabled = false;
+      return;
+    }
     const ed = e.target.closest('button[data-edit]');
     if (ed && edit) { dialog.close(); edit(shown.saves[Number(ed.dataset.edit)].name); return; }
     const r = e.target.closest('button[data-remove]');
@@ -656,7 +685,7 @@ export function mountSavesPanel({ FS, sync, log, cloud = () => null, promo = () 
               : { key: 'Delete {name}? This cannot be undone; Download keeps a copy first.', vars: { name: f.name } };
       if (!confirm(tx(ask))) return;
       try {
-        if (inCloud) await cloud().remove(f.name);
+        if (inCloud) await cloud().remove(f.name, { deleted: true });   // a deletion on purpose: the other browsers tidy its copies
         FS.unlink(f.path);
         for (const c of copies) { try { FS.unlink(c.path); } catch (err) { log(`page: ${c.path} was not removed: ${err.message}`); } }
         sync();
@@ -727,4 +756,5 @@ export function mountSavesPanel({ FS, sync, log, cloud = () => null, promo = () 
     if (dialog.open) render();
   });
   document.getElementById('saves-open').hidden = false;
+  return { redraw: () => { if (dialog.open) render(); } };
 }

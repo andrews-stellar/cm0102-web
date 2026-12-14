@@ -97,6 +97,18 @@ try {
   const chip = (await a.locator('#kinds [data-kind="legend"]').textContent()).replace(/\s+/g, ' ');
   check('the Club Legend chip counts it', /Club Legend\s*1/.test(chip), chip);
   await shot(a, 'people');
+  // The 30-day backups of deleted cloud files (cloud.mjs backupsOf, restoreBackup): listed by date in the person's details,
+  // restored by a click (the dialogs are accepted above).
+  const stamp = '2026-12-13T07-10-00-000Z';
+  for (const k of ['saves/7100002/a.gz', 'sets/7100002/s.zip']) await site.s3.put(`backup/7100002/${stamp}/${k}`, Buffer.from('x'), { type: 'application/octet-stream' });
+  await rowOf('free@example.com').click();
+  await a.locator('#people [data-backups="7100002"]').click();
+  await a.waitForSelector('#people [data-restore]');
+  const line = (await a.locator('#people ul.browsers li', { hasText: 'UTC' }).textContent()).replace(/\s+/g, ' ');
+  check('People: the account\'s backups are listed by date, with the number of files', /2026-12-13 07:10 UTC · 2 files/.test(line), line);
+  await a.locator('#people [data-restore]').click();
+  await a.waitForFunction(() => /No backups/.test(document.getElementById('people').textContent));
+  check('People: Restore brings the files back to the account', (await site.s3.list('saves/7100002/')).length === 1 && (await site.s3.list('sets/7100002/')).length === 1);
   await rowOf('squad@example.com').locator('[data-take-back]').click();
   await a.waitForFunction(() => !/Club Legend · gift/.test(document.getElementById('people').textContent));
   check('Take back: the paid level stays', /^Squad Player · paid/.test(await planText('squad@example.com')), await planText('squad@example.com'));
