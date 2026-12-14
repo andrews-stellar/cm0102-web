@@ -255,3 +255,16 @@ test('a wake lock asked again on return, that arrives after the page was hidden 
   assert.equal(released.length, 1);
   assert.equal(p.state.lock, null);
 });
+
+test('a wake lock that arrives after stop() is released', async () => {
+  let grant;
+  const released = [];
+  const wakeLock = { request: () => new Promise((r) => { grant = () => r({ addEventListener() {}, release() { released.push(1); } }); }) };
+  const p = createPhoneHost({ online: fakeOnline(), kind: 'iPhone', wakeLock, doc: fakeDoc() });
+  p.tick();
+  p.stop();                                                  // the page ends while the request is pending
+  grant();
+  await tick();
+  assert.equal(released.length, 1);
+  assert.equal(p.state.lock, null);
+});
