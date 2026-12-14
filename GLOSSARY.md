@@ -520,6 +520,10 @@ _Avoid_: join code, deep link
 The 8 characters that name one online network game in the lobby, for example K7M2Q9RT. The invite link holds it, and the relay uses it.
 _Avoid_: join code, room code
 
+**CM01/02.app Link**:
+The small desktop app of cm0102.app for a friend who plays the standard PC game (3.9.68, not Bosman Edition). It opens an invite link, checks the game password, and makes the friend's game see the online network game as a LAN game. Windows first, then Linux and Mac (docs/specs/2026-12-14-browser-online-play-spec.md).
+_Avoid_: bridge, helper, client, launcher
+
 **Always-on game**:
 A network game that a host leaves open for a long time, so that human managers can join and leave when they want. It moves forward only when a human manager clicks Continue.
 _Avoid_: persistent league, server game
