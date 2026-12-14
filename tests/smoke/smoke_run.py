@@ -351,6 +351,11 @@ SAME_SAVE_RUNS = [
     ("date-jump-on", {"faster_days": "off", "_env": {"RECOMP_DATE_JUMP": "1"}}),
     ("files-off", {"faster_days": "off", "_env": {"RECOMP_FOLDER_CACHE": "0", "RECOMP_KEEP_FILES": "0"}}),
     ("locks", {"faster_days": "off", "_env": {"RECOMP_TEST_OPTION_LOCK": PATCH_OPTIONS}}),
+    # Squad size limit (rule option squad_size_limit, squad_size.c): at 50 (off) the game is the original's. At 75 a new
+    # game differs only by its rule options part bosman_rules.dat until a human's squad passes 50, which no squad does
+    # in these days: the hooks of squad_size.py run the original's path. A saved game keeps its own rule (off).
+    ("squad-limit-off", {"faster_days": "off", "squad_size_limit": "off"}),
+    ("squad-limit-75", {"faster_days": "off", "squad_size_limit": "75"}),
     # The fixes of faults of the original (0.6.2 slice 11, original_faults.c) act in every game, but only when a
     # small nation's national team loses or misses its manager (at the latest at the first month change in play),
     # for money above 2,147,483,647 (the top wage from about 1.65 billion), at an age above 127 and at an Olympic
@@ -523,6 +528,8 @@ MATCH_RUNS = [
     ("save-parts-keep", {"_env": {"RECOMP_SAVE_PARTS": "keep"}}),
     ("files-off", {"_env": {"RECOMP_FOLDER_CACHE": "0", "RECOMP_KEEP_FILES": "0"}}),
     ("locks", {"_env": {"RECOMP_TEST_OPTION_LOCK": PATCH_OPTIONS}}),
+    ("squad-limit-off", {"squad_size_limit": "off"}),
+    ("squad-limit-75", {"squad_size_limit": "75"}),
 ]
 # A saved game holds no number above 50 and no full squad, so the option changes nothing in it. A new game differs by
 # plan: it keeps the database numbers from 51 to 99.
@@ -1119,6 +1126,7 @@ def options_runs(load, holiday):
 # The season part of a save (0.6.0 slice 11, src/recomp_rt/win/season.c). A save of a new game with
 # changing_rules = on has it, and only that part may differ from the same game with it off.
 RULES_PART = "bosman_season.dat"
+RULE_OPTIONS_PART = "bosman_rules.dat"     # the rule options of a game (rules.c): only with one on
 # Slice 17: a new game with changing rules on plays differently, so these parts of the save differ as well. These
 # four are the parts that differ in the new-game run of 2026-10-18 (all four, no other: transfer.dat, clubs and staff
 # are equal), so a fifth part that differs fails the check. That run, and every rules-on run of a new game since, has
@@ -1338,8 +1346,9 @@ def same_save(program, game, mode, days, save_name=None, search=False, options=F
                             without_intro_click(steps) + ["400000 quit"], days,
                             allowed={"rules-on": (RULES_PART,) + RULES_ON_PARTS + HOST_ROW_PARTS + (HOST_TABLE_PART,),
                                      "rules-on-q48": HOST_ROW_PARTS + (HOST_TABLE_PART,), "off": NEW_GAME_LAYOUT_PARTS,
-                                     "foreign-off": NEW_GAME_LAYOUT_PARTS},
-                            required={"rules-on": RULES_PART, "rules-on-again": RULES_PART}, rows={"rules-on": HOST_ROWS, "rules-on-q48": HOST_ROWS},
+                                     "foreign-off": NEW_GAME_LAYOUT_PARTS, "squad-limit-75": (RULE_OPTIONS_PART,)},
+                            required={"rules-on": RULES_PART, "rules-on-again": RULES_PART,
+                                      "squad-limit-75": RULE_OPTIONS_PART}, rows={"rules-on": HOST_ROWS, "rules-on-q48": HOST_ROWS},
                             text_050=True)
     # --save: load the saved test game, then the same Go on Holiday steps as the new game.
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fixtures"))

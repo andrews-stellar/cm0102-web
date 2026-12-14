@@ -1567,4 +1567,7 @@ export default {
   "Watch your year": "Dein Jahr ansehen",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Dieses Gerät kann einer Browserseite nicht so viel Speicher geben: eine TV-Box oder ein älteres Handy kann das oft nicht, egal welche Browserversion. Das Spiel läuft auf einem Computer, einem iPad oder einem neueren Handy.",
   "The game files are in this browser already, apart from a few small ones ({size}).": "Die Spieldateien sind schon in diesem Browser, bis auf ein paar kleine ({size}).",
+  "Squad size limit": "Kadergröße",
+  "Up to 60 or 75 players in your club's squad, chosen for each new game. 50 by default.": "Bis zu 60 oder 75 Spieler im Kader deines Vereins, für jedes neue Spiel gewählt. Standard: 50.",
+  "Your club only; a new game takes it and keeps it": "Nur dein Verein; ein neues Spiel übernimmt sie und behält sie",
 };

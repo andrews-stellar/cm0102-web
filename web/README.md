@@ -984,6 +984,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `chairman-attributes` | Settings, Patches row; the game: a chairman's profile has his seven lines | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/patch_options_run.py --cases chairman` (start.sav) |
 | `history-appearances` | Settings, Patches row; the game: Player History's career list shows appearances as one number, or league only | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/patch_options_run.py --cases history` (start.sav after a holiday) |
 | `board-allows-any-fee` | Settings, Patches row; the game: a deal above what the board allows goes through | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/board_veto_run.py` ("on: the same check lets the deal go through"; start.sav) |
+| `squad-size-limit` | Settings, Patches row; the game: the Rules tab's row, and a squad of more than 50 at a human's club | CI; by hand | `test/settings-check.mjs` ("Patches: the options this site added to the game"); `tests/smoke/squad_size_run.py` (a new game at 75: the squad screen shows the players above 50; same-save at 50) |
 | `pause-injury-levels` | Settings, Patches row (Off and On open to everyone, the two new levels locked); the game: the options box's Pause on injury row (Off, Game, Bigger, Every), the match pauses for a knock | CI; by hand | `test/settings-check.mjs` ("four levels and the Early access badge", "Off and On stay, as On, with the locked line under them"); `tests/smoke/smoke_run.py` ("pause-injury-knocks20", "pause-injury-every") |
 | `backgrounds` | Settings, Options: Backgrounds; the game's background pictures | CI | `test/backgrounds-check.mjs` ("the chosen set shows its pictures", "and the pool of pics.cfg names them") |
 | `pinch-zoom` | A touch screen: a pinch zooms the game's picture | by hand | `test/sdl-check.mjs` ("a pinch out zooms the picture about the fingers") |
@@ -1402,7 +1403,9 @@ Options has two groups:
 **Patches** has the options this site added to the game (Attributes above 20, School: wonderkids only, Any club's
 finances, Your manager's attributes, Hidden attributes column, All jobs together (`all-jobs-together`), Chairmen's
 attributes (`chairman-attributes`), History appearances (`history-appearances`: Split, Total or League, docs/research/2026-12-07-history-appearances.md), Board allows any fee (`board-allows-any-fee`, on its own group Transfers: the first
-option that changes the game's decisions, docs/research/2026-12-05-board-veto.md), Pause on injury (`pause-injury-levels`: Off, Game's own warnings, Bigger knocks,
+option that changes the game's decisions, docs/research/2026-12-05-board-veto.md), Squad size limit (`squad-size-limit`, in the
+group Transfers: 50, 60 or 75 players in the squad of a club a human manages; a rule option of a new game, kept by the game, the
+game's box has it on its Rules tab; docs/specs/2026-12-14-squad-size-limit.md), Pause on injury (`pause-injury-levels`: Off, Game's own warnings, Bigger knocks,
 Every knock, with an info tag (the seventh field of its `GROUPS` row); stored as off, on, knocks_20 (strength 20 and up) and every_knock; injury_pause.c. It was a switch in the game's box for
 everyone, so its lock is partial: Off and On stay open to every player on the page and in the box, and only the two new
 levels wait, `options_lock_open`; the sixth field of its `GROUPS` row is that count): each with its own key in features.js, the fifth field of `GROUPS`), apart from the game's regular ones; they work as the rows of Options (the game's box has them too, on

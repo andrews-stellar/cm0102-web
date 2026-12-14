@@ -72,6 +72,10 @@ const GROUPS = () => [
   ]],
   [t('Transfers'), [
     ['board_allows_any_fee', t('Board allows any fee'), t('Deals go through; board confidence still drops'), null, 'board-allows-any-fee'],
+    // A rule option of a new game (rules_list.h squad_size_limit; off is the original's 50): your club's squad may
+    // hold more players (src/recomp_rt/win/squad_size.c).
+    ['squad_size_limit', t('Squad size limit'), t('Your club only; a new game takes it and keeps it'),
+      [['off', '50'], ['60', '60'], ['75', '75']], 'squad-size-limit'],
   ]],
 ];
 

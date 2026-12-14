@@ -20,6 +20,7 @@
  * (+0x108 of the row), after the name of each row and in the unused rows, which the open of a part 0x9326e0 leaves as they were in
  * the heap (docs/research/2026-10-15-attribute-groups.md). */
 #include "win.h"
+#include "squad_size.h"
 #include "state_dump.h"
 #include "season.h"
 #include "season_dates.h"
@@ -92,6 +93,7 @@ RT_WRAP(005cde40, human_turn)
     monkey_turn();                 /* RECOMP_MONKEY (monkey.c, speed track H5) */
     nation_job_turn();             /* RECOMP_TEST_NATION_JOB (nation_job.c, Q15) */
     squad_numbers_test_turn();     /* RECOMP_TEST_SQUAD_NUMBERS (squad_numbers.c, issue 140) */
+    squad_size_turn();             /* the extra squad slots: tidy, RECOMP_TEST_SQUAD_SIZE (squad_size.c) */
     if (picker_check_turn()) {     /* RECOMP_PICK_CHECK: the dump is written */
         if (rt_on_fatal) rt_on_fatal();
         SDL_Quit();

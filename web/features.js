@@ -72,6 +72,9 @@ export const FEATURES = [
   { key: 'history-appearances', name: 'Option: history appearances',
     title: 'History appearances', where: 'patches',
     line: "A player's appearances on Player History as one number, or league games only. Starts (subs) by default." },
+  { key: 'squad-size-limit', name: 'Option: squad size limit',
+    title: 'Squad size limit', where: 'patches',
+    line: 'Up to 60 or 75 players in your club\'s squad, chosen for each new game. 50 by default.' },
   // Pause on injury gains levels: Off and On stay open to everyone (the engine locks it in part, options_lock_open),
   // the two new levels are Club Legends' first.
   { key: 'pause-injury-levels', name: 'Option: pause on injury levels',

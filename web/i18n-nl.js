@@ -1567,4 +1567,7 @@ export default {
   "Watch your year": "Bekijk je jaar",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Dit apparaat kan een browserpagina niet zoveel geheugen geven: een tv-box of een oudere telefoon kan dat vaak niet, welke versie de browser ook heeft. Het spel werkt op een computer, een iPad of een recente telefoon.",
   "The game files are in this browser already, apart from a few small ones ({size}).": "De spelbestanden staan al in deze browser, op een paar kleine na ({size}).",
+  "Squad size limit": "Maximale selectiegrootte",
+  "Up to 60 or 75 players in your club's squad, chosen for each new game. 50 by default.": "Tot 60 of 75 spelers in de selectie van je club, gekozen voor elk nieuw spel. Standaard 50.",
+  "Your club only; a new game takes it and keeps it": "Alleen je eigen club; een nieuw spel neemt het over en houdt het",
 };

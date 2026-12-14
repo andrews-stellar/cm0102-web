@@ -39,6 +39,7 @@
     X(B_TEAM_50,            39, 2, "b_team_clubs_50",         "off|on", 1, "Clubs with B teams load 50 players") \
     X(NO_POSITION_COMPLAINTS, 40, 2, "no_position_complaints", "off|on", 1, "No complaints about a new position") \
     X(REAL_PLAYERS,         41, 2, "real_new_players",        "off|on", 1, "Real new players") \
+    X(SQUAD_LIMIT,          42, 2, "squad_size_limit",        "off|60|75", 1, "Squad size limit of your club") \
     X(JOBS_ABROAD,          50, 3, "easier_jobs_abroad",      "off|on", 1, "Easier jobs abroad") \
     X(POTENTIAL_GROWS,      51, 3, "manager_potential_grows", "off|on", 1, "Manager potential grows") \
     X(MANAGE_ANY_TEAM,      52, 3, "manage_any_team",         "off|on", 1, "Manage any team") \

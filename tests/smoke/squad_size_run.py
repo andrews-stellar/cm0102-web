@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Squad size limit (rule option squad_size_limit, src/recomp_rt/win/squad_size.c, docs/specs/2026-12-14-squad-size-limit.md):
+a human's club holds more than 50 players, they are saved and loaded, and the squad screen lists them.
+
+Usage:
+    python3 tests/smoke/squad_size_run.py <cm0102_recomp> <game folder> [--keep <folder>]
+
+1. A new game (the steps of the smoke run, Arsenal) with squad_size_limit = 75, and one with it off (50). At the first
+   news screen the test switch RECOMP_TEST_SQUAD_SIZE=70 signs free players to the human's club through
+   player_regen_sign_for_club 0x7a6f10 until it holds 70, and the game is saved at once. At 75 the club holds 70 (20 in
+   extra slots) and the save has the part bosman_squads.dat; at 50 the signings stop at 50 and the save has no part.
+2. The save of 75 is loaded: the 20 players go back into their extra slots, and the squad screen (manager's menu,
+   Squad) lists 70 players (the log of the squad list, RECOMP_TEST_SQUAD_SIZE). Its picture is squad.bmp.
+3. The save of 75 is loaded and the game goes on holiday for 14 days and is saved: the days run with 70 players (the
+   wages, the contracts, the training), and the save still holds them.
+The runs take about five minutes in all.
+"""
+import os
+import re
+import shutil
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "fixtures"))
+import fixtures  # noqa: E402
+import smoke_run  # noqa: E402
+
+WANT = 70
+SQUAD = ["1000 click 45 165", "wait popup", "1000 click 148 156",   # manager's menu, Squad
+         "5000 dump {d}/squad.bmp", "6000 quit"]
+
+
+def new_game(program, game, work, limit):
+    user = os.path.join(work, f"new-{limit}", "user")
+    os.makedirs(user)
+    fixtures.write_settings(user, "classic", [("changing_rules", "off"), ("squad_size_limit", limit)])
+    steps = [s for s in smoke_run.STEPS if "dump" not in s]
+    steps = steps[:steps.index("wait first-news") + 1] + ["600000 quit"]
+    r, _ = fixtures.run(program, game, "classic", user, smoke_run.scaled_steps("classic", work, steps),
+                        {"RECOMP_SAVE_AFTER_DAYS": "0", "RECOMP_TEST_SQUAD_SIZE": str(WANT)}, 900)
+    save = os.path.join(user, smoke_run.SAVE_NAME)
+    return r, save if os.path.exists(save) else None
+
+
+def load_and_play(program, game, work, save, name, steps, days=None):
+    folder = os.path.join(work, name)
+    os.makedirs(folder)
+    shutil.copyfile(save, os.path.join(folder, "squads.sav"))
+    path = os.path.join(folder, "steps.txt")
+    with open(path, "w") as f:
+        f.write("\n".join(steps) + "\n")
+    out = os.path.join(folder, "out")
+    fixtures.play(program, game, folder, "squads.sav", path, out, "classic", [], days)
+    log_path = os.path.join(out, "stderr.txt")
+    log = open(log_path, errors="replace").read() if os.path.exists(log_path) else ""
+    result = os.path.join(out, smoke_run.SAVE_NAME)
+    return log, out, result if os.path.exists(result) else None
+
+
+def test_line(log):
+    m = re.search(r"squad size test: club \d+, limit (\d+), \d+ players before, \d+ signed, (\d+) now \((\d+) in extra",
+                  log)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def main(argv):
+    if len(argv) < 3:
+        print(__doc__)
+        return 2
+    program, game = os.path.abspath(argv[1]), os.path.abspath(argv[2])
+    keep = argv[argv.index("--keep") + 1] if "--keep" in argv else None
+    checks = []
+    with tempfile.TemporaryDirectory(prefix="cm0102-squad-size-") as work:
+        r75, save75 = new_game(program, game, work, "75")
+        r50, save50 = new_game(program, game, work, "off")
+        t75, t50 = test_line(r75.stderr), test_line(r50.stderr)
+        checks += [
+            ("both new games are saved", bool(save75 and save50), f"codes {r75.returncode}, {r50.returncode}"),
+            ("75: the club holds 70, 20 of them in extra slots", t75 == (75, WANT, WANT - 50), str(t75)),
+            ("50: the signings stop at 50, no extra slot", t50 == (50, 50, 0), str(t50)),
+            ("75: the save holds the part bosman_squads.dat",
+             bool(save75) and "bosman_squads.dat" in smoke_run.save_parts(save75), ""),
+            ("50: the save has no such part",
+             bool(save50) and "bosman_squads.dat" not in smoke_run.save_parts(save50), ""),
+        ]
+        if save75:
+            log, out, _ = load_and_play(program, game, work, save75, "screen", SQUAD)
+            loaded = re.search(r"squad size: club \d+ loads (\d+) players in extra slots", log)
+            listed = re.findall(r"squad size: squad list of club \d+: (\d+) players \((\d+) in extra slots\)", log)
+            checks += [
+                ("the load puts 20 players back into the extra slots", bool(loaded) and loaded.group(1) == "20",
+                 loaded.group(0) if loaded else "no line"),
+                ("the squad screen lists 70 players", (str(WANT), "20") in listed, ", ".join("/".join(x) for x in listed)),
+            ]
+            if keep:
+                os.makedirs(keep, exist_ok=True)
+                for f in os.listdir(out):
+                    if f.endswith(".bmp"):
+                        shutil.copyfile(os.path.join(out, f), os.path.join(keep, f))
+            holiday = smoke_run.STEPS[smoke_run.STEPS.index("wait first-news") + 1:]
+            holiday = [s for s in holiday if "dump" not in s and "quit" not in s] + ["600000 quit"]
+            log, _, after = load_and_play(program, game, work, save75, "holiday", holiday, days=14)
+            checks += [
+                ("14 days on holiday with 70 players: the game is saved", bool(after), ""),
+                ("and the save still holds the extra slots",
+                 bool(after) and "bosman_squads.dat" in smoke_run.save_parts(after), ""),
+            ]
+            bad = [l for l in log.splitlines() if "check failed" in l or "recomp: fatal" in l or "message box" in l]
+            checks.append(("no failed check or error box in those days", not bad, "; ".join(bad[:3])))
+    ok = True
+    for what, good, detail in checks:
+        print(f"{'ok  ' if good else 'FAIL'} {what}{': ' + detail if detail else ''}")
+        ok &= good
+    print("squad size: all ok" if ok else "squad size: FAILED")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

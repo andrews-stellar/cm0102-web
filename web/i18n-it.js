@@ -1567,4 +1567,7 @@ export default {
   "Watch your year": "Guarda il tuo anno",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Questo dispositivo non può dare tanta memoria a una pagina del browser: un box TV o un telefono vecchio spesso non ci riesce, qualunque sia la versione del browser. Il gioco funziona su un computer, un iPad o un telefono recente.",
   "The game files are in this browser already, apart from a few small ones ({size}).": "I file del gioco sono già in questo browser, tranne alcuni piccoli ({size}).",
+  "Squad size limit": "Limite della rosa",
+  "Up to 60 or 75 players in your club's squad, chosen for each new game. 50 by default.": "Fino a 60 o 75 giocatori nella rosa del tuo club, scelto per ogni nuova partita. 50 di base.",
+  "Your club only; a new game takes it and keeps it": "Solo il tuo club; una nuova partita lo prende e lo mantiene",
 };

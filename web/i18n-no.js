@@ -1567,4 +1567,7 @@ export default {
   "Watch your year": "Se året ditt",
   "This device can't give a browser page that much memory: a TV box or an older phone often can't, whatever the browser's version. The game runs on a computer, an iPad, or a recent phone.": "Denne enheten kan ikke gi en nettside så mye minne: en TV-boks eller en eldre telefon klarer det ofte ikke, uansett nettleserens versjon. Spillet kjører på en datamaskin, en iPad eller en nyere telefon.",
   "The game files are in this browser already, apart from a few small ones ({size}).": "Spillfilene ligger allerede i denne nettleseren, bortsett fra noen få små ({size}).",
+  "Squad size limit": "Grense for troppens størrelse",
+  "Up to 60 or 75 players in your club's squad, chosen for each new game. 50 by default.": "Opptil 60 eller 75 spillere i klubbens tropp, valgt for hvert nytt spill. 50 som standard.",
+  "Your club only; a new game takes it and keeps it": "Bare klubben din; et nytt spill tar den og beholder den",
 };
