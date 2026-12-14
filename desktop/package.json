@@ -1,0 +1,13 @@
+{
+  "name": "cm0102-link",
+  "private": true,
+  "version": "0.1.0",
+  "description": "CM01/02.app Link: the desktop app for a friend on the standard CM 01/02 3.9.68 game (desktop/README.md)",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

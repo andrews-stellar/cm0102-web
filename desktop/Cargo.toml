@@ -1,0 +1,18 @@
+# CM01/02.app Link (docs/specs/2026-12-14-browser-online-play-spec.md, slice 6; desktop/README.md).
+# link-core: the join and the game's LAN side, a library with no window (its tests run on Linux).
+# src-tauri: the Windows app around it.
+[workspace]
+resolver = "2"
+members = ["link-core", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

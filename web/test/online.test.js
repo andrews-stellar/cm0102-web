@@ -422,3 +422,14 @@ test('the relay app\'s stage: every file online.mjs imports, and a Dockerfile th
   assert.ok(!/^RUN /m.test(docker), 'the image build runs nothing (no npm install behind a proxy)');
   for (const f of FILES) assert.ok(docker.includes(` ${f}`), `the Dockerfile copies ${f}`);
 });
+
+test('/api/online/host-pass with the site\'s async userOf (cloud.mjs liveUserOf): signed out 401, a Club Legend 200', async () => {
+  const levels = { g1: 'legend' };
+  const mod = createOnlinePass({ secret: SECRET, userOf: async (req) => req.user ?? null, levelOf: async (u) => levels[u.sub] ?? 'free' });
+  const ask = async (user) => { const res = fakeRes(); await mod.handle({ method: 'POST', resume() {}, user }, res, new URL('http://x/api/online/host-pass')); return res; };
+  assert.equal((await ask(null)).status, 401);
+  const ok = await ask({ sub: 'g1' });
+  assert.equal(ok.status, 200);
+  assert.ok(verifyPass(SECRET, ok.body.pass));
+  assert.equal((await ask({ sub: 'g2' })).status, 403);
+});
