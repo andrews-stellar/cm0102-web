@@ -1615,4 +1615,5 @@ export default {
   "Set Screen timeout to its longest while you host (Settings, Display, Screen timeout).": "Stell das Display-Zeitlimit auf den längsten Wert, während du ein Spiel erstellst (Einstellungen, Display, Display-Zeitlimit).",
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Stell die Automatische Sperre auf Nie, während du ein Spiel erstellst (iPhone: Einstellungen, Anzeige & Helligkeit, Automatische Sperre).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Schließt das Handy diese Seite, ist das Spiel wieder auf deinem letzten Speicherstand: Speichere oft.",
+  "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Beim Mitspielen wird die Seite neu geladen: Alles, was seit deinem letzten Speichern nicht gespeichert wurde, geht verloren. Jetzt mitspielen?",
 };

@@ -1615,4 +1615,5 @@ export default {
   "Set Screen timeout to its longest while you host (Settings, Display, Screen timeout).": "Imposta lo spegnimento dello schermo al valore più lungo mentre ospiti (Impostazioni, Display, Spegnimento schermo).",
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Imposta il Blocco automatico su Mai mentre ospiti (iPhone: Impostazioni, Schermo e luminosità, Blocco automatico).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Se il telefono chiude questa pagina, la partita torna al tuo ultimo salvataggio: salva spesso.",
+  "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Entrare ricarica la pagina: si perde tutto ciò che non hai salvato dall'ultimo salvataggio. Entrare ora?",
 };

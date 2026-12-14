@@ -169,6 +169,9 @@ try {
   // refuses it: the check below finds no second game in the lobby.
   if (await until(() => free.lines.some((l) => /Hosting an online game is for members/.test(l)), 60000, 'the game\'s box says hosting is for members'))
     check(true, 'a free player\'s Start Network Game is refused: the game\'s box says hosting is for members');
+  // C151: the refusal has its own code (WSAEACCES 10013), apart from 10050 (online play off), so a member on a site with
+  // online play off is never told that hosting is for members.
+  check(free.lines.some((l) => /^recomp: net: this player may not host \(10013\)/.test(l)), 'the refusal has its own code, 10013');
   await wait(2000);
   await shot(free, '1-host-refused');
   if (told) check(true, 'the page says why: "Hosting is for members · joining is free"');

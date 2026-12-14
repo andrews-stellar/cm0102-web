@@ -1615,4 +1615,5 @@ export default {
   "Set Screen timeout to its longest while you host (Settings, Display, Screen timeout).": "Pon el tiempo de espera de la pantalla al máximo mientras eres el anfitrión (Ajustes, Pantalla, Tiempo de espera de la pantalla).",
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Pon el Bloqueo automático en Nunca mientras eres el anfitrión (iPhone: Ajustes, Pantalla y brillo, Bloqueo automático).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Si el móvil cierra esta página, la partida vuelve a tu último guardado: guarda a menudo.",
+  "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Unirte vuelve a cargar la página: se pierde todo lo que no hayas guardado desde tu última partida guardada. ¿Unirte ahora?",
 };

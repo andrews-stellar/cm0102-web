@@ -1615,4 +1615,5 @@ export default {
   "Set Screen timeout to its longest while you host (Settings, Display, Screen timeout).": "Zet de time-out voor het scherm op de langste waarde terwijl je host (Instellingen, Scherm, Time-out voor scherm).",
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Zet Automatisch slot op Nooit terwijl je host (iPhone: Instellingen, Beeldscherm en helderheid, Automatisch slot).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Als de telefoon deze pagina sluit, gaat het spel terug naar je laatste opslag: sla vaak op.",
+  "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Meedoen laadt de pagina opnieuw: alles wat sinds je laatste opslag niet is opgeslagen, gaat verloren. Nu meedoen?",
 };

@@ -7,7 +7,7 @@
 // has the messages and the small helpers.
 import { openModal } from './modal.js';
 import { zipOfBlobs } from './zip.js';
-import { SAVE_DIR, readBlob, zipParts, backupsOffOnce, backupsOn, listSaves, mountSavesPanel, removeOrphanCopies, ownerOfCopy, useLost, savesSignature, setStorageKept, skipWorkFiles, spaceState, storageWarning, useVault } from './saves.js';
+import { SAVE_DIR, readBlob, zipParts, backupsOffOnce, backupsOn, listSaves, mountSavesPanel, useLost, savesSignature, setStorageKept, skipWorkFiles, spaceState, storageWarning, useVault } from './saves.js';
 import { needsChoice, setAccountStats, setStatsAllowed, startStats, statsCounted } from './stats.js';
 import { OUT_OF_MEMORY, createVault, isAway, makeEngine, savesInStorage, vaultNames } from './vault.js';
 import { namesIn, withoutNames } from './redact.js';
@@ -18,7 +18,7 @@ import { mountReview } from './review.js';
 import { mountSetsPanel } from './setspanel.js';
 import { mountTacticsPanel } from './tactics.js';
 import { createSetSync, listDataSets } from './datasets.js';
-import { createCloudSync, downloadCloudSave, keepInCloud, legalLinks, mountAccount, plansHtml, syncedNames } from './account.js';
+import { createCloudSync, downloadCloudSave, keepInCloud, legalLinks, mountAccount, plansHtml, tidyCopies } from './account.js';
 import { inviteKind, keptAccess, scoutAccess } from './scout.js';
 import { badgeHtml, earlyState, lockedHtml } from './early.js';
 import { createOnline } from './online.js';
@@ -52,6 +52,7 @@ import { ENGINE_NEED_MB, PROBE_MB, growAfterCollection, largestMemoryNow, memory
 import { refusedLoad } from './endtext.js';
 import { MOVED_KEY, exportFiles, moveDates, movePhase, moveSummary, receiveMove, sendMove, inventory } from './move.js';
 import { reserveSaveRoom } from './room.js';
+import { reloadOnce, takeReloadNote } from './memreload.js';
 import { previewGateHtml, previewOfferHtml } from './preview.js';
 import { LANGUAGES, LANG_KEY, language, onLanguage, pickLanguage, priceText, setLanguage, t, tn } from './i18n.js';
 import { PRETEND_DAYS, cardOn } from './christmas.js';
@@ -101,6 +102,8 @@ const lines = [];
 const tabStorage = (() => { try { return sessionStorage; } catch { return null; } })();
 // The loads of the page in this tab (the tab's own storage): for the log of an out-of-memory box.
 const tabLoads = (() => { try { const n = (Number(tabStorage?.getItem('cm0102-loads')) || 0) + 1; tabStorage?.setItem('cm0102-loads', String(n)); return n; } catch { return 0; } })();
+// This load is the page's own reload after the engine's memory was refused (memreload.js): the note is taken off here.
+const memoryReload = takeReloadNote(tabStorage);
 const editorAlone = takeEditorAlone(tabStorage);
 let progress = null;                                   // the game's long jobs in the bar (progress.js)
 // The mark of a visit that loads or runs the game (lastvisit.js): the next visit finds it when the system closed the tab.
@@ -313,6 +316,8 @@ async function downloadAllHere() {
 // move card (and, four months on, only the card: the game no longer starts there); the new one, opened by Move my saves
 // (?move=1), takes the saves before the game starts, so no tab of it holds the user folder meanwhile.
 const MOVE_LATER_KEY = 'cm0102-move-later';
+let moving = 0;                                        // the move here is writing the saves (refusedAtStart waits)
+let moveShown = false;                                 // this load showed the move's result: no automatic reload (refusedAtStart)
 const HOME_HINT_KEY = 'cm0102-home-hint-seen';
 // An iPhone or iPad Home Screen app (navigator.standalone, which only iOS and iPadOS set): its storage is its own, apart
 // from Safari's (WebKit, Safari 17.2), so Move my saves, which opens the new address in Safari, would not reach a new
@@ -357,8 +362,11 @@ async function moveStep(info) {
     show(() => `<p><b>${esc(t('Moving your saves here'))}</b> <span id="move-progress">${esc(t('Waiting for the old address…'))}</span></p>`);
     try {
       const busy = async () => Boolean((await navigator.locks?.query?.())?.held?.some((l) => l.name === TURN));
+      moving++;                                        // no automatic reload meanwhile (refusedAtStart)
+      moveShown = true;                                // and none after it: the reload would lose the move's card for good
       const summary = await receiveMove({ from: info.move.from, busy,
-        onProgress: ({ done, total }) => { const p = $('move-progress'); if (p) p.textContent = t('{done} of {total}', { done, total }); } });
+        onProgress: ({ done, total }) => { const p = $('move-progress'); if (p) p.textContent = t('{done} of {total}', { done, total }); } })
+        .finally(() => { moving--; });
       log(`page: the move: ${JSON.stringify(summary)}`);
       const kept = localStorage.getItem(LANG_KEY);
       if (kept && kept !== language()) setLanguage(kept);
@@ -1900,6 +1908,22 @@ function hopAddress() {
   try { history.replaceState(history.state, '', `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`); } catch { /* the address keeps it */ }
   log(`page: this load came back from the hop${hopTime() ? `, asked for ${Math.round((Date.now() - hopTime()) / 1000)} s ago` : ''}`);
 })();
+if (memoryReload.reloaded) log(`page: this load is the automatic reload after the engine's memory was refused${memoryReload.ago === null ? '' : `, ${Math.round(memoryReload.ago / 1000)} s ago`}`);
+// The engine's memory refused at the start, after the tries and the hop: the page loads again by itself, once, before
+// the box (memreload.js; the owner's iPhone, 14 December 2026: a plain reload then started the game). Never while a
+// save is being written: at this point the engine is not there, so only the move of the saves (moveStep) or a store
+// of the user folder can be; the reload waits for them. Refused after that reload too, the box comes.
+function refusedAtStart(error) {
+  reloadOnce({ reloaded: memoryReload.reloaded, storage: tabStorage, log, saving: () => storing > 0 || moving > 0 || running,
+    keep: () => (moveShown ? 'the move\'s result' : null),
+    reload: () => {
+      status(() => t('Starting again with fresh memory…'));
+      overlay(() => `<div class="row"><i class="spin"></i>${t('Starting again with fresh memory…')}</div>`);
+      leaving = true;
+      visit.end();                                     // the page goes on its own: not a sudden stop
+      location.reload();
+    } }).then((reloading) => { if (!reloading) memoryRefused(error); }, () => memoryRefused(error));
+}
 function hopNow(why) {
   const to = hopAddress();
   if (!to) return false;
@@ -1938,7 +1962,7 @@ function runEngine(files, info) {
   // compile does (which an iPhone or iPad skips, webkitCuts), instead of "Starting the engine" for good (review C77).
   const engineFailed = (e) => {
     const error = e?.message ?? String(e);
-    if (OUT_OF_MEMORY.test(error)) { if (!hopOnce()) memoryRefused(error); return; }
+    if (OUT_OF_MEMORY.test(error)) { if (!hopOnce()) refusedAtStart(error); return; }
     // Its file did not come, twice (engineBytes): not a compile failure (report 1796917945312-eke1st).
     if (e?.notLoaded) {
       log(`page: the engine's file did not come: ${error}`);
@@ -2103,10 +2127,9 @@ function runEngine(files, info) {
           const all = !backupsOn(off.text);
           // A save the cloud had (kept in the sync file, or lost from the cloud since: its files were dropped) keeps its older
           // copies here, also on a visit of an account with no Cloud Saves, which runs no sync: a cloud deletion never removes
-          // the browser's files. Names with no copy left are forgotten.
-          const synced = syncedNames(FS);
-          const gone = removeOrphanCopies(FS, { inCloud: (name) => Boolean(cloud?.keeps(name)) || synced.has(name.toLowerCase()), log, all });
-          cloud?.forgetLost(listSaves(FS).backups.map((f) => ownerOfCopy(f.name)).filter(Boolean));
+          // the browser's files, except the copies made before the player removed that save on purpose on another device (the
+          // list's markers). Names with no copy left are forgotten. tidyCopies never throws (account.js).
+          const gone = tidyCopies(FS, { cloud, log, all });
           if (gone.n) { log(`page: removed ${gone.n} older copies${all ? ' (Save backups is off)' : ' of saves that are gone'} (${gone.bytes} bytes)`); sync(); }
         }
         log(`page: ${userFolderSizes(FS)}`);
@@ -2696,7 +2719,7 @@ function mountOnline(info) {
   $('settings-tab-online').hidden = !info.online;
   // A phone hosts only with online-phone-host (phonehost.js, an experiment): the screen kept on, and the game saved when
   // the host leaves the page, then stored at once (a phone stops the page soon after).
-  if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, toast, log,
+  if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, toast, log, isRunning: () => running,
     phone: phoneKind(navigator.userAgent, navigator.maxTouchPoints ?? 0),
     onSaved: () => { sync(); if (vault?.active) vaultRound({ force: true }); },
     // Join from Settings: the saves go to the browser's storage, then the page loads the invite.

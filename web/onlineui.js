@@ -46,6 +46,7 @@ export function hostAccess(me, key = KEY, phone = null) {
 // restartTo(url): the page stores the saves, then loads url (loader.js).
 // phone: phonehost.js phoneKind's (null on a PC). wakeLock: navigator.wakeLock (tests give their own).
 export function mountOnlineUi({ online, account, joinCode = '', base = () => location.origin, restartTo = (url) => { location.href = url; },
+  isRunning = () => false, confirmFn = (text) => globalThis.confirm(text),
   toast = () => {}, storage = globalThis.localStorage, phone = null, wakeLock = globalThis.navigator?.wakeLock, log = () => {}, onSaved = () => {} }) {
   const $ = (id) => document.getElementById(id);
   const panel = $('settings-online-body');
@@ -133,6 +134,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
         $('online-join-error').textContent = t('That is not a game code: 8 letters and digits, as in the invite.');
         return;
       }
+      // The page loads again: a running game loses what is not saved (review C152). The player says yes first.
+      if (isRunning() && !confirmFn(t('Joining loads the page again: anything not saved since your last save is lost. Join now?'))) return;
       restartTo(`/?join=${code}`);
     };
     $('online-join')?.addEventListener('click', go);

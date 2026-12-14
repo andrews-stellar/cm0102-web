@@ -1615,4 +1615,5 @@ export default {
   "Set Screen timeout to its longest while you host (Settings, Display, Screen timeout).": "Règle le délai de mise en veille de l'écran au maximum pendant que tu héberges (Paramètres, Affichage, Délai de mise en veille de l'écran).",
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Règle le Verrouillage automatique sur Jamais pendant que tu héberges (iPhone : Réglages, Luminosité et affichage, Verrouillage automatique).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Si le téléphone ferme cette page, la partie revient à ta dernière sauvegarde : sauvegarde souvent.",
+  "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Rejoindre recharge la page : tout ce qui n'a pas été sauvegardé depuis votre dernière sauvegarde est perdu. Rejoindre maintenant ?",
 };

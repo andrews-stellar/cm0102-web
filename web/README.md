@@ -363,7 +363,13 @@ copies of saves that are gone (deleted in the game, on another device, or before
 1.3 GB, of saves he had deleted; `removeOrphanCopies`, `saves.js`). A copy belongs to a save by its name (the engine's
 `<save>.1.sav` to `.3.sav`, the editor's `<save> (before edit).sav`); a copy of a save the cloud keeps stays, a copy with
 another name stays, and none goes while a save is in progress (`temp_save_file.sav`: the old save is then a copy and the
-new one not named yet).
+new one not named yet). A save the cloud had and lost (its files dropped, a store wipe or a new store, an error) keeps
+its copies: its name stays in the sync file's `lost` (`account.js` `tidyCopies`). Only the player's Delete of a save in
+the cloud (Saved games, `DELETE /api/saves/<name>?deleted=1`; not "Remove from the cloud", which keeps the save in that
+browser) leaves a marker on the server (`deleted/<account>/<name>.json`,
+its name and time; the saves list's `deleted`), and the account's other browsers then remove the copies of that save
+made before it. A marker goes when a save of that name goes up again, after 40 days (the list and the hourly purge,
+`cloud.mjs` `DELETED_DAYS`), and with Delete Account.
 
 Delete removes a save or an older copy (with Cloud Saves, a save in the cloud goes there too). Download all gives one
 zip of every save, older copy and data set, as the save folder holds them, or, when that is more than a zip holds (4 GB:
@@ -404,6 +410,12 @@ runs in the opener's process. So the page can take **the hop**: it goes to the s
 (`CM_PUBLIC_URL`), and WebKit gives the page that comes back a process of its own. The page hops once by itself when
 the engine's memory is refused at the start ("Starting again with fresh memory…"; not again within ten minutes in a
 tab), and Start again and Open in a new tab of the out-of-memory box go through it. Not in the app on the home screen.
+Refused after the hop too (or with no hop), the page **reloads the tab once by itself** before the box (`memreload.js`;
+the owner's iPhone, 14 December 2026: a plain reload then started the game). A note in the tab's storage says it did, and
+the load that comes back takes it off as it starts: refused there too, the box comes, so there is no loop. It waits while
+the move of the saves or a store of the user folder runs (30 s at most, then no reload). The engine's 896 MB is its
+module's own minimum and the heap's base (768 MB) plus 128 MB, so a smaller memory is no way out
+(`docs/web-port/ios-reload-memory.md`, section 10).
 
 ## Statistics and the admin panel
 

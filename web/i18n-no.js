@@ -1615,4 +1615,5 @@ export default {
   "Set Screen timeout to its longest while you host (Settings, Display, Screen timeout).": "Sett tidsavbrudd for skjerm til det lengste mens du er vert (Innstillinger, Skjerm, Tidsavbrudd for skjerm).",
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Sett Automatisk lås til Aldri mens du er vert (iPhone: Innstillinger, Skjerm og lysstyrke, Automatisk lås).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Hvis telefonen lukker denne siden, går spillet tilbake til siste lagring: lagre ofte.",
+  "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Å bli med laster siden på nytt: alt som ikke er lagret siden sist du lagret, går tapt. Bli med nå?",
 };

@@ -187,9 +187,12 @@ int hn_bind(hn_sock s, uint32_t addr, uint16_t port)
     if (!v) return fail(HN_NOTSOCK);
     if (!js_net_on()) return fail(HN_NETDOWN);         /* online play is off for this page (C144) */
     if (addr && addr != LOOPBACK && addr != ADAPTER) return fail(10049);
-    if (v->stream && addr == ADAPTER && !js_host_on()) {   /* Start Network Game: the game says it could not be created */
+    /* Start Network Game by a player who may not host: WSAEACCES (10013), its own code, so the game's box says hosting is
+     * for members (net_lobby.c); 10050 above stays "online play is off" (review C151). */
+    if (v->stream && addr == ADAPTER && !js_host_on()) {
         js_host_refused();
-        return fail(HN_NETDOWN);
+        fprintf(stderr, "recomp: net: this player may not host (10013)\n");
+        return fail(10013);
     }    /* WSAEADDRNOTAVAIL */
     if (v->stream && port && port_taken(addr, port, 1)) return fail(10048); /* WSAEADDRINUSE */
     v->addr = addr;
