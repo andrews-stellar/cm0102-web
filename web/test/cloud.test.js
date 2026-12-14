@@ -312,7 +312,7 @@ test('cloud saves: store, list, fetch, conflicts, limits and checks', async () =
   assert.equal(me.user.admin, false, 'not an admin: no Admin panel button');
   assert.equal(me.user.cloudFrom, 'given');
   const empty = await (await b.get('/api/saves')).json();
-  assert.deepEqual({ ...empty, store: undefined }, { saves: [], unsent: [], maxSaves: 3, maxPacked: 400 << 20, maxRaw: 1024 << 20, store: undefined },
+  assert.deepEqual({ ...empty, store: undefined }, { saves: [], unsent: [], deleted: [], maxSaves: 3, maxPacked: 400 << 20, maxRaw: 1024 << 20, store: undefined },
     'the list tells the page what one save may be, so it sends none larger');
   assert.match(empty.store, /^[0-9a-f]{18}$/, 'the store\'s id (meta/store.json), the same in each list');
   assert.equal(JSON.parse(s3fake.objects.get('meta/store.json').body).id, empty.store);
@@ -1162,4 +1162,44 @@ test('the sync plan: a save marked unreadable is replaced by the cloud\'s only w
   const kinds = p.jobs.map((j) => `${j.do} ${j.name}`).sort();
   assert.deepEqual(kinds, ['copy Never.sav', 'copy Newer.sav', 'down Plain.sav', 'down Synced.sav', 'up Kept (other device).sav'].sort());
   assert.ok(!p.forget.includes('Newer.sav') && !p.forget.includes('Kept.sav'));
+});
+
+// Follow-up 3 of the deep review (14 December 2026): the player's own removal of a save from the cloud leaves a marker (its
+// name and time), so the account's other browsers may tidy the older copies of that save; a drop without one (a store wipe,
+// dropCloudFiles, a lost upload) leaves none, and the copies stay. A marker goes when the save goes up again, after 40 days,
+// and with Delete Account.
+test('a deletion on purpose leaves a marker in the list; a drop does not; it goes with a new upload, after 40 days, and with the account', async () => {
+  google.user = { sub: '2000160', email: 'listed@example.com', email_verified: true, name: 'Marker' };
+  const b = browser();
+  await b.signIn();
+  const gz = gzipSync(fakeSaveBytes(1));
+  for (const n of ['a.sav', 'b.sav']) assert.equal((await b.send('PUT', `/api/saves/${n}`, gz)).status, 200);
+  const list = async () => (await (await b.get('/api/saves')).json());
+  assert.deepEqual((await list()).deleted, [], 'none yet');
+  // Review C142: "Remove from the cloud" (it stays in this browser) sends a plain DELETE: no marker. Saved games' Delete of a
+  // save in the cloud says so (?deleted=1).
+  assert.equal((await b.send('DELETE', '/api/saves/b.sav')).status, 204);
+  assert.deepEqual((await list()).deleted, [], 'a removal from the cloud only: no marker');
+  assert.equal((await b.send('PUT', '/api/saves/b.sav', gz)).status, 200);
+  const t0 = Date.now();
+  assert.equal((await b.send('DELETE', '/api/saves/a.sav?deleted=1')).status, 204);
+  let l = await list();
+  assert.deepEqual(l.deleted.map((d) => d.name), ['a.sav'], 'the removal on purpose');
+  assert.ok(l.deleted[0].at >= t0 && l.deleted[0].at <= Date.now(), 'with its time');
+  await cloudApi.dropCloudFiles('2000160');                                   // a drop: b.sav goes without a marker
+  l = await list();
+  assert.deepEqual(l.saves, []);
+  assert.deepEqual(l.deleted.map((d) => d.name), ['a.sav'], 'a drop leaves no marker (and the earlier one stays)');
+  assert.equal((await b.send('PUT', '/api/saves/a.sav', gz)).status, 200);
+  assert.deepEqual((await list()).deleted, [], 'the save is in the cloud again: its marker goes');
+  // A marker of 41 days ago is not listed, and is removed.
+  const key = `deleted/2000160/${Buffer.from('old.sav').toString('base64url')}.json`;
+  s3fake.objects.set(key, { body: Buffer.from(JSON.stringify({ name: 'old.sav', at: Date.now() - 41 * 86400e3 })), etag: '"m"', type: 'application/json', meta: {}, modified: new Date().toISOString() });
+  assert.equal((await b.send('DELETE', '/api/saves/a.sav?deleted=1')).status, 204);
+  assert.deepEqual((await list()).deleted.map((d) => d.name), ['a.sav'], 'the old marker is not listed');
+  assert.equal(s3fake.objects.has(key), false, 'and is gone from the store');
+  assert.equal((await b.send('DELETE', '/api/account')).status, 204);
+  assert.deepEqual([...s3fake.objects.keys()].filter((k) => k.startsWith('deleted/2000160/')), [], 'Delete Account erases the markers');
+  const { deletionSteps } = await import('../server.mjs');
+  assert.ok(deletionSteps({ cloud: cloudApi }).deletions, 'a cleanup left by a restart erases them too');
 });
