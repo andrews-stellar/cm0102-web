@@ -76,6 +76,7 @@ try {
   check('a Club Legend: the Online tab', legend.tab);
   check('a Club Legend: Host a game, with the Early access badge', host.test(legend.text) && legend.badge, legend.text.slice(0, 120));
   check('a Club Legend: how to start (Network Play, Start Network Game)', /Network Play, then Start Network Game/.test(legend.text));
+  check('a Club Legend: how to host a saved career (Restore Network Game, not Restore Saved Game)', /Restore Network Game for a saved one/.test(legend.text) && /Restore Saved Game is not hosted/.test(legend.text));
   check('a Club Legend: the option for friends on the PC game, marked untested', legend.plain && /Untested with real 3\.9\.68/.test(legend.text));
   check('a Club Legend: Join a friend\'s game', join.test(legend.text));
   for (const [name, me] of [['a member while early', ME.squadEarly], ['a free player while early', ME.freeEarly], ['signed out while early', ME.out]]) {
@@ -132,6 +133,57 @@ try {
   const GH = 'https://github.com/mikepenzin/cm0102-web/releases/latest';
   check('C158: the site cannot reach GitHub: the tab and the invite card link to GitHub\'s newest release, never no link',
     downTab.tabHref === GH && downInvite.inviteHref === GH, `${downTab.tabHref} ${downInvite.inviteHref}`);
+  // The owner's report of 15 December 2026: he hosted, and the page showed no link and no reason. Each outcome of hosting
+  // is in the tab and a toast: the host pass that did not come (a deploy), a refusal, Online play off, and the open game.
+  const hosting = async (name, { pass, lobby, offline = false }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+    await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ME.legend) }));
+    await ctx.route('**/api/online/host-pass', pass);
+    await ctx.route('https://online.example.com/**', lobby ?? ((r) => r.abort()));
+    const p = await ctx.newPage();
+    const errors = [];
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(site.BASE);
+    await p.evaluate(() => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); });
+    await p.reload();
+    await p.getByRole('button', { name: 'Got it' }).click({ timeout: 8000 }).catch(() => {});
+    await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+    if (await p.locator('#go').isVisible().catch(() => false)) await p.click('#go');
+    await p.waitForFunction(() => window.Module?.cmOnline, null, { timeout: 30000 });
+    const toasts = [];
+    await p.exposeFunction('__toastSeen', (t) => toasts.push(t));
+    await p.evaluate(() => new MutationObserver(() => { const t = document.getElementById('toasts')?.innerText; if (t) window.__toastSeen(t); })
+      .observe(document.getElementById('toasts'), { childList: true, subtree: true, characterData: true }));
+    // The engine: this game hosts (win/net_lobby.c), with Online play on (an entry) or off (none).
+    await p.evaluate((off) => {
+      const o = window.Module.cmOnline;
+      if (off) o.hostOffline(true);
+      else o.lobbyHost(JSON.stringify({ gameId: 'be-x', name: 'Sunday', hostName: 'PC-1', version: 'r', database: '3.9.68', season: 2025,
+        day: '2025-07-21', humanClubs: ['Arsenal'], awayClubs: [], freeSeats: 15, managersOnline: 1, pingMs: 0 }));
+    }, offline);
+    await p.waitForTimeout(2500);
+    await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
+    await p.click('#settings-open');
+    await p.click('#settings-tab-online');
+    await p.waitForTimeout(300);
+    const text = await p.locator('#settings-online-body').innerText();
+    if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: resolve(SHOTS, `online-hosting-${name}.png`) }); }
+    await ctx.close();
+    return { text, toast: toasts.join(' | '), errors };
+  };
+  const json = (status, body, headers = {}) => (r) => r.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify(body) });
+  const down = await hosting('pass-down', { pass: (r) => r.fulfill({ status: 502, contentType: 'text/html', body: '<html>restarting</html>' }) });
+  check('hosting, the host pass did not come (a deploy): the tab says so and that it tries again', /not available right now.*tries again/s.test(down.text), down.text.slice(0, 200));
+  check('hosting, the host pass did not come: a toast says it too', /not available right now/.test(down.toast), down.toast);
+  const out = await hosting('sign-in', { pass: json(401, { error: 'sign in to host a network game' }) });
+  check('hosting, signed out on the server: "Sign in to host a game online."', /Sign in to host a game online/.test(out.text) && /Sign in to host/.test(out.toast), `${out.text.slice(0, 120)} / ${out.toast}`);
+  const off = await hosting('online-off', { offline: true, pass: json(200, { pass: 'p' }) });
+  check('hosting with Online play off: the tab and a toast say where to turn it on', /Online play is off/.test(off.text) && /Bosman Edition Options, Network tab/.test(off.toast), `${off.text.slice(0, 120)} / ${off.toast}`);
+  const open = await hosting('open', { pass: json(200, { pass: 'p', expireSeconds: 3600 }),
+    lobby: json(201, { code: 'K7M2Q9RT', hostToken: 'x'.repeat(43), heartbeatSeconds: 30 }, { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' }) });
+  check('hosting, the game is open: the link in the tab, and a toast that says where it is', /\?join=K7M2Q9RT/.test(open.text) || /K7M2Q9RT/.test(open.text), open.text.slice(0, 160));
+  check('hosting, the game is open: the toast', /open online: Settings, Online has the invite link/.test(open.toast), open.toast);
+  check('hosting: no page errors', [down, out, off, open].every((r) => !r.errors.length), [down, out, off, open].flatMap((r) => r.errors).join('; '));
   const none = await onlineTab(bare.BASE, ME.legend);
   check('a site with no lobby: no Online tab, no card', !none.tab && !none.invite);
   check('no page errors', [legend, squadOpen, freeOpen, invited, none].every((r) => !r.errors.length), [legend, freeOpen, invited].flatMap((r) => r.errors).join('; '));

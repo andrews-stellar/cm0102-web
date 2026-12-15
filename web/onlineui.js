@@ -82,6 +82,17 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       : a === 'phone-locked' ? t('Hosting from a phone is an experiment: Club Legends try it first.')
         : t('Club Legends host online games now; members later.');
   }
+  const offlineText = () => t('Your game is a network game, but Online play is off, so it is not online: turn Online play on in Bosman Edition Options, Network tab.');
+  // Why a hosted game is not open online (online.js host states 3 to 5, and the host pass's refusals).
+  function outcomeText(info) {
+    if (info.state === 5) return t('Online games are not available right now. Your game tries again by itself every minute.');
+    if (info.state === 4) return t('Online games are not available now, try again later.');
+    if (info.refusal === 'sign_in') return t('Sign in to host a game online.');
+    if (info.refusal === 'need_legend') return t('Club Legends host online games now; members later.');
+    if (info.refusal === 'need_member') return t('Hosting is for members · joining is free');
+    if (info.refusal === 'no_pass') return refusedText();
+    return t('The online list did not take your game ({why}).', { why: info.refusal || '?' });
+  }
   const lockedLine = (key) => (hostAccess(me(), key) === 'locked'
     ? lockedHtml(me()?.early?.features?.[key], { signedIn: Boolean(me()?.user), offer: me()?.offer ?? null })
     : `<p class="small early-locked">${esc(t('Hosting is for members · joining is free'))}</p>`);
@@ -102,7 +113,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     const phoneLines = (phoneHost?.lines() ?? []).map((l, i) => `<p class="small${i === 0 ? ' online-phone-note' : ''}">${i === 0 ? `<b>${esc(l)}</b>` : esc(l)}</p>`).join('');
     const info = online.hostInfo();
     let status;
-    if (info.state === 2 && info.code) {
+    if (info.offline) status = `<p class="small bad">${esc(offlineText())}</p>`;
+    else if (info.state === 2 && info.code) {
       status = `<p class="small">${esc(t('Your game is open online. Send your friends this link:'))}</p>
         <p class="row"><input id="online-link" readonly value="${esc(inviteUrl(info.code))}" data-raw>
         <button type="button" id="online-copy">${esc(t('Copy link'))}</button>
@@ -111,9 +123,11 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
         <p class="small">${esc(t('Friends open the link and join free.'))}</p>
         <p class="small"><b>${esc(t('Keep this page open while your friends play: closing it ends the game for them.'))}</b></p>${phoneLines}`;
     } else if (info.state === 1) status = `<p class="small">${esc(t('Opening your game online…'))}</p>`;
-    else if (info.state === 3) status = `<p class="small bad">${esc(info.refusal === 'no_pass' ? refusedText() : t('The online list did not take your game ({why}).', { why: info.refusal || '?' }))}</p>`;
-    else if (info.state === 4 || info.state === 5) status = `<p class="small bad">${esc(t('Online games are not available now, try again later.'))}</p>`;
-    else status = `<p class="small">${esc(t('In the game, click Network Play, then Start Network Game. Your invite link shows here.'))}</p>`;
+    else if (info.state === 3 || info.state === 4 || info.state === 5) status = `<p class="small bad">${esc(outcomeText(info))}</p>`;
+    else {
+      status = `<p class="small">${esc(t('To host: on the start screen, click Network Play, then Start Network Game for a new career or Restore Network Game for a saved one. Your invite link shows here.'))}</p>
+        <p class="small">${esc(t('A career you opened with Restore Saved Game is not hosted. To host it: Game Options, Save Game; then Game Options, Restart Game; then, on the start screen, Network Play, Restore Network Game.'))}</p>`;
+    }
     const plain = plainAllowed()
       ? `<p class="row"><label class="check"><input type="checkbox" id="online-plain"${plainPc ? ' checked' : ''}> <span>${esc(t('Friends on the PC game may join'))}</span></label>
           ${earlyState(me(), PLAIN_KEY) === 'early' ? badgeHtml() : ''}</p>
@@ -243,14 +257,25 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     if (online.hostInfo().state === 2) { e.preventDefault(); e.returnValue = ''; }
   });
 
-  let lastState = -1;
+  // Each outcome of hosting is also a toast, so the host learns it without opening Settings (the owner's report of 15
+  // December 2026: no link and no reason). Registering again between tries (state 1) is no new outcome.
+  let lastState = -1, lastOutcome = '';
   setInterval(() => {
     phoneHost?.tick();
     syncHostCard();
-    const s = online.hostInfo().state;
-    if (s !== lastState) { lastState = s; if (!panel?.closest('[hidden]')) draw(); }
+    const info = online.hostInfo();
+    const key = `${info.state}:${info.refusal ?? ''}:${info.offline ? 1 : 0}`;
+    if (key !== lastState) { lastState = key; if (!panel?.closest('[hidden]')) draw(); }
+    const outcome = info.offline ? 'offline' : info.state === 2 && info.code ? `open:${info.code}`
+      : info.state >= 3 && info.state <= 5 ? `${info.state}:${info.refusal ?? ''}` : info.state === 6 || info.state === 0 ? '' : lastOutcome;
+    if (outcome !== lastOutcome) {
+      lastOutcome = outcome;
+      if (outcome === 'offline') toast(offlineText(), { kind: 'bad', ms: 9000 });
+      else if (outcome.startsWith('open:')) toast(t('Your game is open online: Settings, Online has the invite link.'), { ms: 6000 });
+      else if (outcome) toast(outcomeText(info), { kind: 'bad', ms: 9000 });
+    }
   }, 1000);
-  account.onAccountChange?.(() => { apply(); draw(); });
+  account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); });
   // A change of language draws the cards again only when they are open: a closed one stays closed.
   onLanguage(() => { draw(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); if (hostCard && !hostCard.hidden) drawHostCard(); });
   draw();

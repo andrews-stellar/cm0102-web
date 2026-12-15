@@ -1592,7 +1592,6 @@ export default {
   "Opening your game online…": "Ouverture de votre partie en ligne…",
   "The online list did not take your game ({why}).": "La liste en ligne n'a pas accepté votre partie ({why}).",
   "Online games are not available now, try again later.": "Les parties en ligne ne sont pas disponibles pour l'instant, réessayez plus tard.",
-  "In the game, click Network Play, then Start Network Game. Your invite link shows here.": "Dans le jeu, cliquez sur Network Play, puis sur Start Network Game. Votre lien d'invitation s'affiche ici.",
   "Friends on the PC game may join": "Les amis sur le jeu PC peuvent rejoindre",
   "For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.": "Pour les amis qui jouent au jeu PC standard (3.9.68). Il leur faut CM01/02.app Link pour Windows. Non testé avec le vrai 3.9.68.",
   "Host a game": "Créer une partie",
@@ -1626,4 +1625,10 @@ export default {
   "Invite": "Inviter",
   "Invite a friend": "Inviter un ami",
   "Download CM01/02.app Link for Windows": "Télécharger CM01/02.app Link pour Windows",
+  "Your game is a network game, but Online play is off, so it is not online: turn Online play on in Bosman Edition Options, Network tab.": "Votre partie est une partie en réseau, mais Online play est désactivé, elle n'est donc pas en ligne : activez Online play dans Bosman Edition Options, onglet Network.",
+  "Online games are not available right now. Your game tries again by itself every minute.": "Les parties en ligne ne sont pas disponibles pour l'instant. Votre partie réessaie toute seule chaque minute.",
+  "Sign in to host a game online.": "Connectez-vous pour héberger une partie en ligne.",
+  "To host: on the start screen, click Network Play, then Start Network Game for a new career or Restore Network Game for a saved one. Your invite link shows here.": "Pour héberger : sur l'écran d'accueil, cliquez sur Network Play, puis sur Start Network Game pour une nouvelle carrière ou sur Restore Network Game pour une carrière sauvegardée. Votre lien d'invitation s'affiche ici.",
+  "A career you opened with Restore Saved Game is not hosted. To host it: Game Options, Save Game; then Game Options, Restart Game; then, on the start screen, Network Play, Restore Network Game.": "Une carrière ouverte avec Restore Saved Game n'est pas hébergée. Pour l'héberger : Game Options, Save Game ; puis Game Options, Restart Game ; puis, sur l'écran d'accueil, Network Play, Restore Network Game.",
+  "Your game is open online: Settings, Online has the invite link.": "Votre partie est ouverte en ligne : Paramètres, En ligne contient le lien d'invitation.",
 };

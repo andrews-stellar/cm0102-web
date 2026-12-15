@@ -1592,7 +1592,6 @@ export default {
   "Opening your game online…": "Åpner spillet ditt på nett…",
   "The online list did not take your game ({why}).": "Nettlisten tok ikke imot spillet ditt ({why}).",
   "Online games are not available now, try again later.": "Nettspill er ikke tilgjengelige nå, prøv igjen senere.",
-  "In the game, click Network Play, then Start Network Game. Your invite link shows here.": "Klikk Network Play i spillet, deretter Start Network Game. Invitasjonslenken din vises her.",
   "Friends on the PC game may join": "Venner med PC-spillet kan bli med",
   "For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.": "For venner som spiller det vanlige PC-spillet (3.9.68). De trenger CM01/02.app Link for Windows. Ikke testet med ekte 3.9.68.",
   "Host a game": "Lag et spill",
@@ -1626,4 +1625,10 @@ export default {
   "Invite": "Inviter",
   "Invite a friend": "Inviter en venn",
   "Download CM01/02.app Link for Windows": "Last ned CM01/02.app Link for Windows",
+  "Your game is a network game, but Online play is off, so it is not online: turn Online play on in Bosman Edition Options, Network tab.": "Spillet ditt er et nettverksspill, men Online play er av, så det er ikke på nett: Slå på Online play i Bosman Edition Options, fanen Network.",
+  "Online games are not available right now. Your game tries again by itself every minute.": "Nettspill er ikke tilgjengelige akkurat nå. Spillet ditt prøver igjen av seg selv hvert minutt.",
+  "Sign in to host a game online.": "Logg inn for å være vert for et spill på nett.",
+  "To host: on the start screen, click Network Play, then Start Network Game for a new career or Restore Network Game for a saved one. Your invite link shows here.": "Slik er du vert: Klikk Network Play på startskjermen, deretter Start Network Game for en ny karriere eller Restore Network Game for en lagret. Invitasjonslenken din vises her.",
+  "A career you opened with Restore Saved Game is not hosted. To host it: Game Options, Save Game; then Game Options, Restart Game; then, on the start screen, Network Play, Restore Network Game.": "En karriere du åpnet med Restore Saved Game, er ikke på nett. Slik blir du vert for den: Game Options, Save Game; deretter Game Options, Restart Game; deretter, på startskjermen, Network Play, Restore Network Game.",
+  "Your game is open online: Settings, Online has the invite link.": "Spillet ditt er åpent på nett: Invitasjonslenken står under Innstillinger, Nett.",
 };

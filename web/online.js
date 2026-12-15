@@ -17,6 +17,19 @@ export const STATE = { NONE: 0, REGISTERING: 1, OPEN: 2, REFUSED: 3, FULL_TODAY:
 export const RJ = { OK: 0, GONE: 1, VERSION: 2, PASSWORD: 3, ATTEMPTS: 4, FULL: 5, HOST_AWAY: 6, NAME: 7, FULL_TODAY: 8,
   RELAY_DOWN: 9, UNAVAILABLE: 10 };                                                             // win/relay.h
 export const BATCH_MS = 50, QUIET_MS = 2, JOIN_MS = 10;    // relay.h RELAY_BATCH_MS, RELAY_QUIET_MS, RELAY_JOIN_MS
+// The site's answer to /api/online/host-pass (onlinepass.mjs): the pass, or { error } with why not: 'sign_in' (401),
+// 'need_legend' or 'need_member' (403, its need), 'unavailable' (no answer, a 5xx, a page that is not the site's API).
+export const PASS_REFUSALS = new Set(['no_pass', 'sign_in', 'need_legend', 'need_member']);
+export async function fetchHostPass(fetch = globalThis.fetch?.bind(globalThis)) {
+  let r;
+  try { r = await fetch('/api/online/host-pass', { method: 'POST', headers: { 'x-cm': '1' } }); } catch { return { error: 'unavailable' }; }
+  let json = null;
+  try { json = await r.json(); } catch { /* not JSON */ }
+  if (r.ok) return typeof json?.pass === 'string' && json.pass ? json.pass : { error: 'unavailable' };
+  if (r.status === 401) return { error: 'sign_in' };
+  if (r.status === 403) return { error: json?.need === 'legend' ? 'need_legend' : 'need_member' };
+  return { error: 'unavailable' };
+}
 export const PING_MS = 30000, RETRY_MS = 60000, REPLAY_BYTES = 256 * 1024, WAKE_PONG_MS = 5000;
 export const HOST_FRAME = 1024 * 1024, MANAGER_FRAME = 64 * 1024;                              // online.mjs caps
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
@@ -29,7 +42,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   log = () => {}, wakePongMs = WAKE_PONG_MS } = {}) {
   const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {},
     onSaved: () => {} };
-  let saveAsk = false;
+  let saveAsk = false, hostOff = false;
   const wsBase = () => cfg.base.replace(/^http/, 'ws').replace(/\/+$/, '');
   const api = (path) => `${cfg.base.replace(/\/+$/, '')}${path}`;
 
@@ -69,11 +82,18 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     const sess = host.session;
     host.busy = true;
     host.state = STATE.REGISTERING;
-    const pass = await hostPass().catch(() => null);
+    // The pass: a string, or why not ({ error }: fetchHostPass). One that did not come (the site restarting in a deploy,
+    // no answer) is "not available now" and is asked again; a refusal keeps its reason for the page (the owner's report
+    // of 15 December 2026: no link and no reason).
+    const got = await Promise.resolve().then(hostPass).catch(() => ({ error: 'unavailable' }));
     if (stale(sess)) return;
+    const pass = typeof got === 'string' && got ? got : null;
     if (!pass) {
       host.busy = false;
-      host.state = STATE.REFUSED, host.refusal = 'no_pass';
+      const why = got?.error ?? 'no_pass';
+      host.retryAt = now() + RETRY_MS;
+      if (why === 'unavailable') host.state = STATE.UNAVAILABLE;
+      else host.state = STATE.REFUSED, host.refusal = why;
       return;
     }
     const g = host.game;
@@ -352,7 +372,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       cfg.invite = c, cfg.pendingLink = `cm0102://join/${c}/`;
       return true;
     },
-    hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal, session: host.session }),
+    hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal, offline: hostOff, session: host.session }),
     hostAway: () => [...links.values()].some((l) => l.kind === 'join' && !l.ended && l.hostAway),
 
     // ---- the engine (Module.cmOnline) ----
@@ -369,8 +389,22 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       try { g = JSON.parse(json); } catch { return; }
       if (host.closed || host.state === STATE.CLOSED || !host.session) newSession();      // a new hosted game
       host.game = g;
-      if (host.state === STATE.NONE || ((host.state === STATE.FULL_TODAY || host.state === STATE.UNAVAILABLE) && now() >= host.retryAt)) register();
+      const again = host.state === STATE.FULL_TODAY || host.state === STATE.UNAVAILABLE
+        || (host.state === STATE.REFUSED && PASS_REFUSALS.has(host.refusal));     // the pass is asked again now and then
+      if (host.state === STATE.NONE || (again && now() >= host.retryAt)) register();
     },
+    // Ask for the pass again now (the player signed in, or became a member): a refusal of the pass, or a lobby that was
+    // not available, is tried again at the next lobbyHost.
+    hostRetry() {
+      if (host.closed || host.busy) return;
+      const passRefused = host.state === STATE.REFUSED && PASS_REFUSALS.has(host.refusal);
+      if (passRefused || host.state === STATE.UNAVAILABLE || host.state === STATE.FULL_TODAY) {
+        host.retryAt = 0;
+        if (passRefused) host.state = STATE.NONE, host.refusal = '';
+      }
+    },
+    // The engine: this game hosts while the game's Online play option is off (win/net_lobby.c), so no entry is made.
+    hostOffline(on) { hostOff = Boolean(on); },
     lobbyClose() {
       if (host.closed) return;
       host.closed = true;

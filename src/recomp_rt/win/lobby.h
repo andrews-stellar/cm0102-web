@@ -45,6 +45,9 @@ int lobby_usable(void);
 void lobby_host_set(const LobbyGame *g, const char *password);
 /* The game ended: close its entry. */
 void lobby_host_close(void);
+/* This game hosts while Online play is off (1), or not (0): the browser's page says so, as no entry is made (the owner's
+ * report of 15 December 2026: a host saw no link and no reason). The PC build has its Network tab and does nothing. */
+void lobby_host_offline(int on);
 LobbyHostState lobby_host_state(char *code_out);    /* code_out: 9 bytes or NULL */
 /* The code and the host token of an open entry, for the host's relay connection (relay.h). 1 when open. */
 int lobby_host_relay(char code[9], char token[96]);

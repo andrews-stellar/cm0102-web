@@ -25,6 +25,9 @@ void host_closedir(HostDir *d) { (void)d; }
 FILE *host_fopen(const char *p, const char *m) { (void)p; (void)m; return NULL; }
 HostDir *host_opendir(const char *p) { (void)p; return NULL; }
 const char *host_readdir(HostDir *d) { (void)d; return NULL; }
+/* season_records.c picks the squad around a match (squad_size.c); the name rows do not need it. */
+void squad_size_pick_before(uint32_t club) { (void)club; }
+void squad_size_pick_after(uint32_t club, uint32_t players) { (void)club; (void)players; }
 uint32_t rt_callback(uint32_t t, int n, const uint32_t *a) { (void)t; (void)n; (void)a; return 0; }
 void rt_fatal(const char *fmt, ...)
 {
