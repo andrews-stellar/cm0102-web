@@ -10,31 +10,34 @@
 //   also to many at once (one fetch for all who wait).
 // - No release yet: 404 with a plain line. HEAD answers without fetching the file (the page asks it whether to show the
 //   link). GitHub down: 502.
-// - No sign-in. At most RATE downloads a minute from one address (yearlink.mjs addressKey: an IPv6 /64 is one), 429 past.
+// - No sign-in. At most RATE downloads and HEAD_RATE HEADs a minute from one address (yearlink.mjs addressKey: an IPv6
+//   /64 is one), 429 past. A failed look-up is kept FAIL_MS, and the page then links to GitHub's newest release.
 import { addressKey } from './yearlink.mjs';
 
 export const PATH = '/download/link-windows';
 export const LOOKUP_MS = 10 * 60000;
 export const MAX_BYTES = 64 << 20;
 export const RATE = 10, RATE_MS = 60000, ADDRESSES = 5000, HEAD_RATE = 60;
+export const FAIL_MS = 60000;                       // a failed look-up is kept this long (review C158)
 const TAG = /^link-v\d/;
 
 export function createLinkDownload({ repo = 'mikepenzin/cm0102-web', fetch = globalThis.fetch, now = () => Date.now(), log = () => {},
   api = 'https://api.github.com' } = {}) {
-  let release = { at: -Infinity, asset: null, asking: null };     // the newest installer: { id, name, url, size } or null
+  let release = { at: -Infinity, asset: null, asking: null, failedAt: -Infinity, failure: null };   // asset: { id, name, url, size } or null
   let file = { id: null, bytes: null, getting: null };
-  const rates = new Map();
+  const rates = new Map(), headRates = new Map();
 
-  function allowed(req) {
+  // GETs: RATE a minute from one address; HEADs (the page's question, once a page load): HEAD_RATE (review C158).
+  function allowed(req, map = rates, max = RATE) {
     const key = addressKey(req.headers['fly-client-ip'] ?? req.socket?.remoteAddress ?? ''), t = now();
-    const r = rates.get(key);
+    const r = map.get(key);
     if (!r || t - r.from >= RATE_MS) {
-      rates.delete(key);
-      rates.set(key, { from: t, n: 1 });
-      if (rates.size > ADDRESSES) rates.delete(rates.keys().next().value);
+      map.delete(key);
+      map.set(key, { from: t, n: 1 });
+      if (map.size > ADDRESSES) map.delete(map.keys().next().value);
       return true;
     }
-    return ++r.n <= RATE;
+    return ++r.n <= max;
   }
 
   async function lookUp() {
@@ -43,16 +46,24 @@ export function createLinkDownload({ repo = 'mikepenzin/cm0102-web', fetch = glo
     const list = await res.json();
     for (const r of Array.isArray(list) ? list : []) {       // newest first
       if (r.draft || r.prerelease || !TAG.test(r.tag_name ?? '')) continue;
-      const a = (r.assets ?? []).find((x) => /-setup\.exe$/i.test(x.name ?? ''));
+      // Never one over MAX_BYTES (review C159): it would be downloaded and refused at each request.
+      const a = (r.assets ?? []).find((x) => /-setup\.exe$/i.test(x.name ?? '') && !(x.size > MAX_BYTES));
       if (a) return { id: a.id, name: a.name, url: a.browser_download_url, size: a.size };
     }
     return null;
   }
-  // The newest installer, from the cache while it is fresh. A failed look-up keeps the last one known.
+  // The newest installer, from the cache while it is fresh. A failed look-up keeps the last one known, and is itself kept
+  // FAIL_MS (review C158): GitHub is not asked again at each request while it refuses.
   function latest() {
     if (now() - release.at < LOOKUP_MS) return Promise.resolve(release.asset);
-    release.asking ??= lookUp().then((asset) => { release = { at: now(), asset, asking: null }; return asset; },
-      (err) => { release.asking = null; log(`link download: the releases not read (${err.message})`); if (release.asset) return release.asset; throw err; });
+    if (now() - release.failedAt < FAIL_MS) return release.asset ? Promise.resolve(release.asset) : Promise.reject(release.failure);
+    release.asking ??= lookUp().then((asset) => { release = { at: now(), asset, asking: null, failedAt: -Infinity, failure: null }; return asset; },
+      (err) => {
+        Object.assign(release, { asking: null, failedAt: now(), failure: err });
+        log(`link download: the releases not read (${err.message})`);
+        if (release.asset) return release.asset;
+        throw err;
+      });
     return release.asking;
   }
   function bytesOf(asset) {
@@ -78,6 +89,7 @@ export function createLinkDownload({ repo = 'mikepenzin/cm0102-web', fetch = glo
       if (url.pathname !== PATH) return false;
       req.resume();
       if (req.method !== 'GET' && req.method !== 'HEAD') { plain(res, 405, 'GET or HEAD', { Allow: 'GET, HEAD' }); return true; }
+      if (req.method === 'HEAD' && !allowed(req, headRates, HEAD_RATE)) { plain(res, 429, 'Too many requests from here: try again in a minute.', { 'Retry-After': '60' }); return true; }
       if (req.method === 'GET' && !allowed(req)) { plain(res, 429, 'Too many downloads from here: try again in a minute.', { 'Retry-After': '60' }); return true; }
       let asset;
       try { asset = await latest(); } catch { plain(res, 502, 'The download is not available now: try again later.'); return true; }

@@ -24,6 +24,8 @@ export const PLAIN_KEY = 'online-plain-pc';
 // CM01/02.app Link's installer, from the site's own address (linkdownload.mjs, the newest link-v release). The page asks
 // it once (HEAD) and shows the download only when there is one.
 export const LINK_DOWNLOAD = '/download/link-windows';
+// The site cannot reach GitHub (502, or no answer): the download is GitHub's own newest release, never no link (C158).
+export const LINK_GITHUB = 'https://github.com/mikepenzin/cm0102-web/releases/latest';
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const LEVELS = ['free', 'supporter', 'squad', 'legend'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -61,10 +63,11 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
 
   const plainAllowed = () => hostAccess(me(), PLAIN_KEY) === 'ok';
   // Whether the site has a Link installer to give (no release yet: the download is not shown).
-  let linkReady = false;
-  fetchFn(LINK_DOWNLOAD, { method: 'HEAD' }).then((r) => r.ok, () => false).then((ok) => {
-    linkReady = ok;
-    if (!ok) return;
+  // linkHref: the site's route, GitHub's newest release when the site cannot tell (C158), or null when there is no release.
+  let linkHref = null;
+  fetchFn(LINK_DOWNLOAD, { method: 'HEAD' }).then((r) => (r.ok ? LINK_DOWNLOAD : r.status === 404 ? null : LINK_GITHUB), () => LINK_GITHUB).then((href) => {
+    linkHref = href;
+    if (!href) return;
     draw();
     const card = $('online-invite');
     if (card && !card.hidden) inviteCard({ again: true });
@@ -115,7 +118,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       ? `<p class="row"><label class="check"><input type="checkbox" id="online-plain"${plainPc ? ' checked' : ''}> <span>${esc(t('Friends on the PC game may join'))}</span></label>
           ${earlyState(me(), PLAIN_KEY) === 'early' ? badgeHtml() : ''}</p>
          <p class="small">${esc(t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>
-         ${linkReady ? `<p class="small"><a id="online-link-download" href="${LINK_DOWNLOAD}" download>${esc(t('Download CM01/02.app Link for Windows'))}</a></p>` : ''}`
+         ${linkHref ? `<p class="small"><a id="online-link-download" href="${linkHref}"${linkHref === LINK_DOWNLOAD ? ' download' : ' target="_blank" rel="noopener"'}>${esc(t('Download CM01/02.app Link for Windows'))}</a></p>` : ''}`
       : '';
     const phoneIntro = phone ? `<p class="small">${esc(t('Hosting from a phone is an experiment. Your friends play while this page stays open on your phone.'))}</p>` : '';
     return `<h3>${esc(t('Host a game'))}${early}${experimental}</h3>${phoneIntro}${status}
@@ -171,8 +174,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     card.innerHTML = `<button type="button" class="x" id="online-invite-close" aria-label="${esc(t('Close'))}">×</button>
       <p><b>${esc(t('You are joining a friend\'s online game ({code}).', { code: joinCode }))}</b></p>
       <p class="small">${esc(t('The game goes to it by itself once it has started here.'))}</p>
-      ${linkReady ? `<p class="small">${esc(t('Playing the standard PC game (3.9.68) instead? Get CM01/02.app Link for Windows:'))}
-        <a id="online-invite-download" href="${LINK_DOWNLOAD}" download>${esc(t('Download CM01/02.app Link'))}</a></p>
+      ${linkHref ? `<p class="small">${esc(t('Playing the standard PC game (3.9.68) instead? Get CM01/02.app Link for Windows:'))}
+        <a id="online-invite-download" href="${linkHref}"${linkHref === LINK_DOWNLOAD ? ' download' : ' target="_blank" rel="noopener"'}>${esc(t('Download CM01/02.app Link'))}</a></p>
       <p class="small">${esc(t('Windows may say "Windows protected your PC": click More info, then Run anyway.'))}</p>
       <p class="small">${esc(t('Untested with real 3.9.68.'))}</p>` : ''}`;
     $('online-invite-close').onclick = () => { card.hidden = true; };
