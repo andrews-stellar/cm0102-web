@@ -158,6 +158,38 @@ test('the relay passes bytes between a host and its human managers', async () =>
   } finally { s.stop(); }
 });
 
+// The owner's report of 15 December 2026 (iPhone, Safari): "the relay does not answer" while joining. A browser cannot
+// read why the relay refused its socket, so the page asks: is the host connected, is there a seat.
+test('relay-state: whether a friend can join now, and why not', async () => {
+  const s = await start({ now: () => Date.now() });
+  const ws = s.base.replace('http', 'ws');
+  try {
+    const { code, hostToken } = (await s.call('POST', '/v1/games', game({ hostPass: signPass(SECRET, 'g1', Date.now()) }))).body;
+    const state = () => s.call('GET', `/v1/games/${code}/relay-state`, undefined, { Origin: SITE });
+    let r = await state();
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { host: 'not_connected', seats: 16 });
+    assert.equal(r.headers.get('x-bosman-api'), '1');
+    assert.equal(r.headers.get('access-control-allow-origin'), SITE);
+    const host = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}&resume=1`, { Origin: SITE });
+    assert.equal(host.status, 101);
+    host.ws.send(JSON.stringify({ t: 'resume', got: null }));
+    assert.deepEqual((await state()).body, { host: 'connected', seats: 16 });
+    const t = (await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam' })).body.ticket;
+    const m = await open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${t}`);
+    assert.equal(m.status, 101);
+    await until(() => host.got.some((x) => String(x).includes('"open"')));
+    assert.deepEqual((await state()).body, { host: 'connected', seats: 15 });
+    host.ws.close(1001);                                // the host drops: away while it may come back
+    await closed(host.ws);
+    await new Promise((res) => setTimeout(res, 50));
+    r = await state();
+    assert.equal(r.body.host, 'away');
+    assert.equal((await s.call('GET', '/v1/games/ZZZZZZZZ/relay-state')).status, 404);
+    m.ws.close();
+  } finally { s.stop(); }
+});
+
 test('no list even with open games (C130)', async () => {
   const s = await start();
   try {

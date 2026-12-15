@@ -101,6 +101,50 @@ test('owner: the site\'s answers to the host pass', async () => {
   assert.deepEqual(await fetchHostPass(async () => { throw new TypeError('Failed to fetch'); }), { error: 'unavailable' });
 });
 
+// The owner's report of 15 December 2026 (iPhone, Safari): "the relay does not answer" while joining. The relay refused
+// the socket because the host was not connected; the page asks the relay why, and the game says the real reason.
+test('owner: a refused relay socket gives its real reason, and the log names each step', async () => {
+  const s = await setup();
+  try {
+    const lines = [];
+    const h = s.page();
+    h.lobbyHost(game());
+    await until(() => h.lobbyState().state === STATE.OPEN);
+    const { code } = h.lobbyState();                    // the host never opens its relay connection
+    const j = s.page({ log: (t) => lines.push(t) });
+    const id = j.joinStart(code, 'r100', 'Sam', '');
+    let js;
+    await until(() => (js = j.joinState(id)).state >= 0);
+    assert.equal(js.state, RJ.HOST_AWAY);
+    assert.ok(lines.some((l) => /online: join .*: the relay refused the socket/.test(l)), lines.join(' | '));
+    assert.ok(lines.some((l) => /online: join .*: relay-state host not_connected/.test(l)), lines.join(' | '));
+    // An unknown game: gone.
+    const id2 = j.joinStart('ZZZZZZZZ', 'r100', 'Sam', '');
+    await until(() => (js = j.joinState(id2)).state >= 0);
+    assert.equal(js.state, RJ.GONE);
+  } finally { s.stop(); }
+});
+
+test('owner: a host whose relay connection keeps failing knows it (friends cannot reach the game)', async () => {
+  const s = await setup();
+  try {
+    const lines = [];
+    const h = s.page({ log: (t) => lines.push(t) });
+    h.lobbyHost(game());
+    await until(() => h.lobbyState().state === STATE.OPEN);
+    h.relayHost(h.lobbyState().code, 'not-the-token');  // every socket is refused
+    await until(() => h.hostInfo().relayDown, 8000);
+    assert.ok(lines.some((l) => /online: host relay: closed before open/.test(l)), lines.join(' | '));
+    h.relayHostStop(false);
+    const g = s.page();
+    g.lobbyHost(game({ gameId: 'save-web-0002' }));
+    await until(() => g.lobbyState().state === STATE.OPEN);
+    g.relayHost(g.lobbyState().code, g.lobbyState().token);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(g.hostInfo().relayDown, false);
+  } finally { s.stop(); }
+});
+
 test('a friend\'s list holds the invited game only; no invite, no row (C130)', async () => {
   const s = await setup();
   try {
@@ -197,7 +241,7 @@ test('a join refused by the lobby gives the engine its reason', async () => {
     const v = await state(h.lobbyState().code, 'r99', 'Sam', 'derby');
     assert.deepEqual([v.state, v.hostVersion], [RJ.VERSION, 'r100']);
     assert.equal((await state(h.lobbyState().code, 'r100', 'Sam', 'no')).state, RJ.PASSWORD);
-    assert.equal((await state(h.lobbyState().code, 'r100', 'Sam', 'derby')).state, RJ.RELAY_DOWN);   // the host has no relay connection
+    assert.equal((await state(h.lobbyState().code, 'r100', 'Sam', 'derby')).state, RJ.HOST_AWAY);   // the host has no relay connection: the relay says so (relay-state)
   } finally { s.stop(); }
 });
 

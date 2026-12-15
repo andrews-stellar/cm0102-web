@@ -115,7 +115,7 @@ try {
   }
   // The owner's report of 15 December 2026: he hosted, and the page showed no link and no reason. Each outcome of hosting
   // is in the tab and a toast: the host pass that did not come (a deploy), a refusal, Online play off, and the open game.
-  const hosting = async (name, { pass, lobby, offline = false }) => {
+  const hosting = async (name, { pass, lobby, offline = false, relay = false }) => {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
     await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ME.legend) }));
     await ctx.route('**/api/online/host-pass', pass);
@@ -142,6 +142,9 @@ try {
         day: '2025-07-21', humanClubs: ['Arsenal'], awayClubs: [], freeSeats: 15, managersOnline: 1, pingMs: 0 }));
     }, offline);
     await p.waitForTimeout(2500);
+    // The engine opens the host's relay connection (relay_web.c); here its address does not answer, as for a host whose
+    // browser cannot reach the relay: after three failed tries the tab and a toast say friends cannot reach the game.
+    if (relay) { await p.evaluate(() => { const o = window.Module.cmOnline, st = o.lobbyState(); o.relayHost(st.code, st.token); }); await p.waitForTimeout(10000); }   // the toast of the open game first (6 s)
     await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
     await p.click('#settings-open');
     await p.click('#settings-tab-online');
@@ -163,6 +166,9 @@ try {
     lobby: json(201, { code: 'K7M2Q9RT', hostToken: 'x'.repeat(43), heartbeatSeconds: 30 }, { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' }) });
   check('hosting, the game is open: the link in the tab, and a toast that says where it is', /\?join=K7M2Q9RT/.test(open.text) || /K7M2Q9RT/.test(open.text), open.text.slice(0, 160));
   check('hosting, the game is open: the toast', /open online: Settings, Online has the invite link/.test(open.toast), open.toast);
+  const cut = await hosting('relay-down', { relay: true, pass: json(200, { pass: 'p', expireSeconds: 3600 }),
+    lobby: json(201, { code: 'K7M2Q9RT', hostToken: 'x'.repeat(43), heartbeatSeconds: 30 }, { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' }) });
+  check('hosting, the relay connection keeps failing: the tab and a toast say friends cannot reach the game', /cannot reach your game/.test(cut.text) && /cannot reach your game/.test(cut.toast), `${cut.text.slice(0, 200)} / ${cut.toast}`);
   check('hosting: no page errors', [down, out, off, open].every((r) => !r.errors.length), [down, out, off, open].flatMap((r) => r.errors).join('; '));
   const none = await onlineTab(bare.BASE, ME.legend);
   check('a site with no lobby: no Online tab, no card', !none.tab && !none.invite);
