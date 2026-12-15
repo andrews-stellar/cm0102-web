@@ -103,6 +103,10 @@ try {
   await shot(host.p, 'invite-card-laptop');
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
   await host.p.click('#online-host-copy');
+  // C162: the card says it at once on its own button (the toasts show one at a time, behind the open game's toast).
+  check('C162: Copy link says "Link copied" on the button at once', await until(async () => /Link copied/.test(await host.p.locator('#online-host-copy').innerText()), 1000, 'the button says Link copied'));
+  await host.p.waitForTimeout(2500);
+  check('C162: then the button is Copy link again', /^Copy link$/.test((await host.p.locator('#online-host-copy').innerText()).trim()));
   await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Copy link copies the link');
   // The toasts show one at a time: "Link copied" may wait for the open game's own toast (6 s, the host-silent toasts).
   check('Copy link copies the link, and says so', await until(async () => await host.p.getByText('Link copied').count() > 0, 9000, '"Link copied"'));
