@@ -233,7 +233,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     if (s !== lastState) { lastState = s; if (!panel?.closest('[hidden]')) draw(); }
   }, 1000);
   account.onAccountChange?.(() => { apply(); draw(); });
-  onLanguage(() => { draw(); inviteCard(); if (hostCard && !hostCard.hidden) drawHostCard(); });
+  // A change of language draws the cards again only when they are open: a closed one stays closed.
+  onLanguage(() => { draw(); if ($('online-invite') && !$('online-invite').hidden) inviteCard(); if (hostCard && !hostCard.hidden) drawHostCard(); });
   draw();
   inviteCard();
   return { draw, hostAccess: access, phoneHost };
