@@ -9,7 +9,7 @@
 // 1920x1080 at 30 fps. The capture (1280x800, the page's viewport) sits 1:1 in a frame at the top; the captions sit
 // under it, inside the title-safe box (the frame inside the action-safe box).
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -238,7 +238,9 @@ export function hyperframes(args, { cwd } = {}) {
 export function musicOf(name) {
   const named = process.env[`CM_VIDEO_MUSIC_${name.toUpperCase()}`] || process.env.CM_VIDEO_MUSIC;
   if (named) return named === 'none' ? null : resolve(named);
-  return resolve(HERE, 'video-music', `matchday-manager-${name}.mp3`);
+  // The online films (online-host, online-join, online-pc) have no take of their own: they play the app film's.
+  const own = resolve(HERE, 'video-music', `matchday-manager-${name}.mp3`);
+  return existsSync(own) ? own : resolve(HERE, 'video-music', 'matchday-manager-app.mp3');
 }
 
 export function render(dir, output) {

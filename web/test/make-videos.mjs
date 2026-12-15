@@ -7,6 +7,15 @@
 // CM_VIDEO_SAVE=<a .sav of a Juventus game> NODE_PATH=$(npm root -g) node web/test/make-videos.mjs <folder> [editor|app]
 //   → <folder>/editor.mp4 and <folder>/app.mp4 (and <folder>/<name>-project/, the HyperFrames project, to edit or
 //   render again: node .claude/skills/hyperframes/scripts/plugin-cli.mjs render, in it)
+// The online films (online play: hosting, and a friend joining), no CM_VIDEO_SAVE needed:
+//   NODE_USE_ENV_PROXY=1 NODE_PATH=$(npm root -g) node web/test/make-videos.mjs <folder> online
+//   → online-host.mp4, online-join.mp4 (a friend in the browser) and online-pc.mp4 (a friend on the standard PC game).
+//   `online` makes the three from one game; online-host, online-join or online-pc alone make one (the join films
+//   need the host's game, so they play it too). They are recorded on a local mirror of the live site (test/video-site.mjs):
+//   the page, the engine and the game files are the live site's, the lobby and relay are a local one (the host pass
+//   needs a member's account), so the game code is ours and the game ends with the film. The films of the PC route use
+//   the Link installer's pictures (CM_VIDEO_SHOTS: the artifact `link-installer-shots` of the workflow run, unzipped;
+//   desktop/ci/installer-shots.ps1 makes them) and the window of CM01/02.app Link (desktop/ui) with its commands faked.
 // CM_VIDEO_SITE: the site to record (default https://cm0102-web.fly.dev; or a local server with the game's files,
 // http://127.0.0.1:8080). Each film starts in a new browser profile, so it downloads the game files once (cut out).
 // The page's scripts (web/*.js) come from this checkout, so a change to the page shows before it is deployed.
@@ -16,19 +25,22 @@
 // Other music on a film already made: node web/test/videos-music.mjs <folder> [editor|app].
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { composeVideo, musicOf, render } from './videos-compose.mjs';
+import { startSite } from './video-site.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const OUT = resolve(process.argv[2] ?? '.');
 const BASE = (process.env.CM_VIDEO_SITE || 'https://cm0102-web.fly.dev').replace(/\/+$/, '');
 const SITE = new URL(BASE).host;
-if (!process.env.CM_VIDEO_SAVE) throw new Error('CM_VIDEO_SAVE: a .sav of the real game (Juventus, 2001/02)');
-const SAVE = { name: basename(process.env.CM_VIDEO_SAVE), buffer: readFileSync(process.env.CM_VIDEO_SAVE), mimeType: 'application/octet-stream' };
+const WHICH = process.argv[3];
+const ONLINE = ['online', 'online-host', 'online-join', 'online-pc'];
+if (!process.env.CM_VIDEO_SAVE && !ONLINE.includes(WHICH)) throw new Error('CM_VIDEO_SAVE: a .sav of the real game (Juventus, 2001/02)');
+const SAVE = process.env.CM_VIDEO_SAVE ? { name: basename(process.env.CM_VIDEO_SAVE), buffer: readFileSync(process.env.CM_VIDEO_SAVE), mimeType: 'application/octet-stream' } : null;
 mkdirSync(OUT, { recursive: true });
 const tmp = mkdtempSync(join(tmpdir(), 'cm0102-videos-'));
 const WEB = resolve(fileURLToPath(import.meta.url), '../..');
@@ -48,6 +60,7 @@ const AT = {
 // On the page: the pointer (with a ring at each click). It is a popover, raised above each dialog the page opens
 // (dialogs sit in the top layer).
 const OVERLAY = String.raw`(() => {
+  if (window.top !== window) return;                 // a frame (the Link window in the PC film) has no pointer of its own
   const css = '#vid-ptr{position:fixed;inset:auto;margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:none;color:inherit}'
     + '#vid-ptr{left:0;top:0;width:30px;height:30px}'
     + '#vid-ptr .ring{position:absolute;left:-16px;top:-16px;width:34px;height:34px;border-radius:50%;border:3px solid #35b673;opacity:0}'
@@ -78,17 +91,19 @@ function cutTime(cuts, t) {
   return Math.round((t - gone) * 1000) / 1000;
 }
 
-async function recorder(name) {
+async function recorder(name, { base = BASE, role = null, mirror = false } = {}) {
   const dir = join(tmp, `video-${name}`);
   // A new profile: no game files, no saves, the game's first start (its Game Settings).
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true,
-    serviceWorkers: 'block', recordVideo: { dir, size: { width: 1280, height: 800 } } });
+    serviceWorkers: 'block', recordVideo: { dir, size: { width: 1280, height: 800 } },
+    ...(role ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}) });
+  if (role) await ctx.addCookies([{ name: 'video-role', value: role, url: base }]);       // video-site.mjs: who the page is
   await ctx.addInitScript(OVERLAY);
   // The first-visit tour (tour.js) is not in the films: they show the buttons themselves.
   await ctx.addInitScript(() => { try { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); } catch { /* none */ } });
   // The page's own scripts from this checkout (the films show the page about to be released); the engine, the game
   // files and the server's answers from the site. The service worker is off: it would answer for the page.
-  await ctx.route((url) => url.origin === new URL(BASE).origin && PAGE_JS.has(url.pathname.slice(1)), (route) =>
+  if (!mirror) await ctx.route((url) => url.origin === new URL(BASE).origin && PAGE_JS.has(url.pathname.slice(1)), (route) =>
     route.fulfill({ contentType: 'text/javascript', body: readFileSync(join(WEB, new URL(route.request().url()).pathname.slice(1))) }));
   const p = await ctx.newPage();
   current = { name, p };
@@ -108,7 +123,7 @@ async function recorder(name) {
     pointed = null;
   };
   const point = async (sel, { steps = 24, wait = 350 } = {}) => {
-    const el = p.locator(sel).first();
+    const el = typeof sel === 'string' ? p.locator(sel).first() : sel;       // a selector, or a locator (in the PC film's frame)
     await el.scrollIntoViewIfNeeded();
     const b = await el.boundingBox();
     await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps });
@@ -176,7 +191,8 @@ async function recorder(name) {
     await chooser.setFiles(SAVE);
     await p.waitForSelector(`#saves-list tr:has-text("${SAVE.name}")`, { timeout: 60000 });
   };
-  const finish = async (file) => {
+  // queue: the render waits in it (the online films: the host's game stays open while the others are recorded).
+  const finish = async (file, queue = null) => {
     const video = p.video();
     await ctx.close();
     const webm = await video.path();
@@ -189,17 +205,21 @@ async function recorder(name) {
     const music = musicOf(name);
     const seconds = composeVideo({ dir: project, capture, log: { captions: steps }, music });
     writeFileSync(join(project, 'steps.json'), JSON.stringify({ steps, cuts }, null, 1));
-    render(project, `${mp4}.part.mp4`);
-    renameSync(`${mp4}.part.mp4`, mp4);
-    console.log(`made ${mp4} (${Math.round(seconds)} s)`);
+    const make = async () => {
+      render(project, `${mp4}.part.mp4`);
+      renameSync(`${mp4}.part.mp4`, mp4);
+      console.log(`made ${mp4} (${Math.round(seconds)} s)`);
+    };
+    if (queue) queue.push(make); else await make();
   };
   // The page before the film's first step: the statistics question answered (No thanks).
-  const open = async () => {
-    await p.goto(BASE);
+  const open = async (url = base) => {
+    await p.goto(url);
+    await p.getByText('Got it', { exact: true }).click({ timeout: role === 'host' ? 6000 : 1 }).catch(() => {});   // a Club Legend's What's new
     await p.waitForSelector('#go');
     await p.click('#consent-no', { timeout: 8000 }).catch(() => {});
   };
-  return { p, pause, say, point, click, type, pointGame, clickGame, typeGame, keyGame, settle, offscreen, boot, uploadSave, open, finish };
+  return { p, ctx, pause, say, point, click, type, pointGame, clickGame, typeGame, keyGame, settle, offscreen, boot, uploadSave, open, finish };
 }
 
 // In a game: Find, Player, the name, the first player found; his Profile, pointed at his Pace.
@@ -363,10 +383,299 @@ async function appVideo() {
   await v.finish('app.mp4');
 }
 
+// ---- Online play: hosting, and a friend joining (browser or the standard PC game) ----
+// The game's own screens in the 800x600 places of tests/online/browser_two_pages.mjs (network_run.py), in the film's 1280x800.
+const G = ([x, y]) => [Math.round(x * 1.6), Math.round(y * 4 / 3)];
+const NET = { networkPlay: G([277, 346]), startNetwork: G([277, 177]), next: G([705, 572]), ok: AT.ok };
+const REPO = resolve(WEB, '..');
+const SHOTS = process.env.CM_VIDEO_SHOTS ? resolve(process.env.CM_VIDEO_SHOTS) : null;
+
+// The first start of an online film's page: the game files down, Game Settings: Ok. The Bosman Edition's main menu has
+// Extras where Ok was, so Ok is pressed only while Game Settings is up (the menu's photo makes a much larger PNG
+// than the dialog's flat colours). The statistics question and the site's notices are cleared, off the film.
+async function startOnline(v, done = () => false) {
+  const { p } = v;
+  await v.offscreen(async () => {
+    await p.waitForFunction(() => !/Loading the game files/.test(document.getElementById('overlay')?.innerText ?? ''), null, { timeout: 600000 });
+    await v.settle(20000);
+    for (let i = 0; i < 15; i++) {
+      const png = await p.screenshot({ clip: { x: 300, y: 120, width: 800, height: 520 } });
+      if (png.length > 200000 || done()) break;
+      await v.clickGame(AT.ok, { steps: 2, wait: 100 });
+      await v.pause(4000);
+    }
+    await clearNotices(p);
+  });
+}
+async function clearNotices(p) {
+  await p.click('#consent-no', { timeout: 1500 }).catch(() => {});
+  await p.getByRole('button', { name: 'OK', exact: true }).click({ timeout: 1500 }).catch(() => {});
+}
+
+// Host: Network Play, Start Network Game, a new game; the invite card, the Invite button, Settings, Online. While the
+// host's game is open (the tab stays in front), `during` plays the friends' films; their time is cut out of this one.
+async function hostVideo(site, during, queue) {
+  const v = await recorder('online-host', { base: site.base, role: 'host', mirror: true });
+  const { p } = v;
+  await v.open();
+  await v.say('How to host an online game', 'your friends join from a link, free', 3800);
+  await v.point('#go');
+  await v.say('Start the game as usual', 'in your browser: the game runs in this tab', 2400);
+  await v.click('#go');
+  await startOnline(v);
+  await v.pointGame(NET.networkPlay, [150, 50]);
+  await v.say('On the start screen: Network Play', '', 2600);
+  await v.clickGame(NET.networkPlay);
+  await v.pause(2500);
+  await v.pointGame(NET.startNetwork, [250, 50]);
+  await v.say('Then Start Network Game', 'for a new game; Restore Network Game continues a saved one', 3400);
+  await v.clickGame(NET.startNetwork);
+  await v.pause(5000);
+  await v.say('A new game: give it a name', 'then Next, as in the game', 2600);
+  await v.typeGame('Sunday');
+  await v.pause(800);
+  await v.clickGame(NET.next);
+  await v.pause(1500);
+  await v.clickGame(NET.next);
+  await v.offscreen(() => v.pause(4000));
+  await v.say('Select League(s), then Next', 'the game opens online', 2600);
+  await v.clickGame(NET.next);
+  await v.offscreen(async () => { for (let i = 0; i < 480 && !(site.code() && await p.isVisible('#online-host-card')); i++) await v.pause(500); });
+  if (!(await p.isVisible('#online-host-card'))) throw new Error('the host card did not appear');
+  await v.say('Your game is online: the invite card appears', 'a code and a link, for each game', 3400);
+  await v.point('#online-host-link');
+  await v.say('The invite link holds the game code', '', 2400);
+  await v.point('#online-host-copy');
+  await v.say('Copy link, then send it to your friends', 'or Share, where your phone or browser has a share sheet', 3600);
+  await v.click('#online-host-copy');
+  await v.pause(800);
+  await v.point('#online-host-share');
+  await v.say('Share sends it from your device\'s own share sheet', 'friends open it and join free', 3000);
+  await v.click('#online-host-close');
+  await v.point('#online-invite-open');
+  await v.say('The Invite button in the bar brings the card back', 'for as long as the game is online', 3400);
+  await v.click('#online-invite-open');
+  await v.pause(1200);
+  await v.click('#online-host-close');
+  await v.point('#settings-open');
+  await v.say('The same link is in Settings, then Online', '', 2400);
+  await v.click('#settings-open');
+  await p.waitForSelector('#settings-tab-online', { state: 'visible' });
+  await v.click('#settings-tab-online');
+  await p.waitForSelector('#online-link');
+  await v.point('#online-link');
+  await v.say('Settings, Online: the link and its Copy link', 'and Share', 3200);
+  await v.point('#online-plain');
+  await v.say('A friend on the standard PC game (3.9.68)? Tick "Friends on the PC game may join"', 'it is new, and not yet tried with a real 3.9.68 game', 5000);
+  await v.click('#online-plain');
+  await v.pause(600);
+  await v.click('#account-close');
+  await v.pointGame([640, 420]);
+  await v.say('Keep this tab open and in front while your friends play', 'closing it ends the game for them', 3600);
+  await v.say('On a phone, switching apps pauses the game', 'it goes on when you are back', 3200);
+  if (during) await v.offscreen(() => during());
+  await v.say('Have fun!', 'cm0102.app', 3200);
+  await v.finish('online-host.mp4', queue);
+}
+
+// A friend in the browser: the invite link, Start the game, and the game joins by itself.
+async function joinVideo(site, queue) {
+  const code = site.code();
+  const v = await recorder('online-join', { base: site.base, role: 'friend', mirror: true });
+  const { p } = v;
+  await v.open(`${site.base}/?join=${code}`);
+  await v.say('How to join a friend\'s online game', 'in your browser: free, no account, nothing to install', 3800);
+  await v.say('Your friend sends you an invite link', `cm0102.app/?join=${code}`, 3000);
+  await v.point('#online-invite');
+  await v.say('Open it: the page says which game you join', 'and the game goes to it by itself', 3600);
+  await v.point('#go');
+  const goText = (await p.locator('#go').first().innerText()).trim();
+  await v.say(`Press "${goText}"`, 'the first visit downloads the game files into this browser: once', 3600);
+  await v.click('#go');
+  await startOnline(v, () => site.managers() >= 1);
+  await v.offscreen(async () => {
+    for (let i = 0; i < 240 && site.managers() < 1; i++) await v.pause(500);      // the game joins by itself
+    await v.pause(6000);
+    await clearNotices(p);
+  });
+  if (site.managers() < 1) throw new Error('the friend did not join');
+  await v.pointGame([640, 400]);
+  await v.say('The game joins by itself', 'no list to pick, no address to type', 3400);
+  await v.say('You are in your friend\'s game: the host\'s screens are yours', 'you enter your name and choose a club, as the host lets you', 4200);
+  await v.say('Keep the tab open and in front while you play', 'on a phone, switching apps pauses the game', 3600);
+  await v.say('Have fun!', 'cm0102.app', 3200);
+  await v.finish('online-join.mp4', queue);
+}
+
+// A friend on the standard PC game (3.9.68): the join page's download, the installer's warning, CM01/02.app Link, the
+// game's menus. The installer's pictures are real (CI, desktop/ci/installer-shots.ps1); the app's window is the real UI
+// (desktop/ui) with its commands faked; the game's menus are drawn (not a real 3.9.68 here).
+async function pcVideo(site, tmpDir, queue, code = site.code()) {
+  if (!SHOTS) throw new Error('CM_VIDEO_SHOTS: the folder of the Link installer pictures (artifact link-installer-shots)');
+  const stage = join(tmpDir, 'stage');
+  mkdirSync(stage, { recursive: true });
+  for (const f of ['02-smartscreen.png', '03-smartscreen-more-info.png', '04-page-1.png', '07-finish.png']) copyFileSync(join(SHOTS, f), join(stage, f));
+  writeFileSync(join(stage, 'stage.html'), stageHtml(pathToFileURL(join(REPO, 'desktop', 'ui', 'index.html')).href));
+  const v = await recorder('online-pc', { base: site.base, role: 'friend', mirror: true });
+  const { p, ctx } = v;
+  // The Link window's commands, faked as tests/online/link_ui_check.mjs does (every frame of the stage).
+  await ctx.addInitScript(({ code }) => {
+    if (!location.pathname.endsWith('/ui/index.html')) return;
+    const listeners = {};
+    window.__TAURI__ = {
+      core: { invoke: async (cmd) => {
+        if (cmd === 'version') return '0.1.0';
+        if (cmd === 'open_code' || cmd === 'find_game') return { code, name: 'Sunday', hostName: 'Host', season: 2001, day: '2001-07-14', database: 'Original', managersOnline: 1, freeSeats: 15, password: false };
+        return null;
+      } },
+      event: { listen: (name, f) => { listeners[name] = f; } },
+    };
+    window.fire = (name, payload) => listeners[name]?.({ payload });
+  }, { code });
+  const link = p.frameLocator('#linkui');
+  const fire = (payload) => p.frames().find((f) => f.url().endsWith('/ui/index.html')).evaluate((x) => window.fire('link', x), payload);
+  // The join page: its card, with the download.
+  await v.open(`${site.base}/?join=${code}`);
+  await v.say('How to join from the standard PC game', 'CM 01/02 3.9.68: no Bosman Edition needed', 3800);
+  await v.say('This route is new', 'it is not yet tried with a real 3.9.68 game', 3800);
+  await v.say('Open your friend\'s invite link in your browser', `cm0102.app/?join=${code}`, 2800);
+  await p.waitForSelector('#online-invite-download', { timeout: 15000 });
+  await v.point('#online-invite-download');
+  await v.say('The card has a download for Windows: CM01/02.app Link', 'a small app that connects your game to your friend\'s game', 4200);
+  await v.point('#online-invite p:has-text("Windows may say")');
+  await v.say('Windows may say "Windows protected your PC"', 'the app is not signed yet', 3400);
+  // The stage: the installer pictures, the app, the game.
+  await p.goto(pathToFileURL(join(stage, 'stage.html')).href);
+  await p.evaluate(() => window.scene('smart'));
+  await v.pause(600);
+  await v.say('Windows protected your PC', 'that is Windows being careful with a new app', 3200);
+  await v.point('#hs-more');
+  await v.say('Click More info', '', 2200);
+  await v.click('#hs-more');
+  await p.evaluate(() => window.scene('more'));
+  await v.pause(500);
+  await v.point('#hs-run');
+  await v.say('Then Run anyway', '', 2200);
+  await v.click('#hs-run');
+  await p.evaluate(() => window.scene('setup'));
+  await v.pause(500);
+  await v.point('#hs-next');
+  await v.say('The installer: Next, Next, then Finish', 'it installs for you only, with no administrator rights', 4000);
+  await v.click('#hs-next');
+  await p.evaluate(() => window.scene('finish'));
+  await v.pause(500);
+  await v.point('#hs-finish');
+  await v.say('Finish: the app opens', '', 2200);
+  await v.click('#hs-finish');
+  await p.evaluate(() => window.scene('link'));
+  await link.locator('#code').waitFor();
+  await v.say('CM01/02.app Link', 'its window says it too: not yet tried with a real 3.9.68 game', 3800);
+  await v.point('#linkui');
+  // paste the link, Find the game
+  await v.click(link.locator('#code'));
+  await p.keyboard.insertText(`https://cm0102.app/?join=${code}`);
+  await v.pause(600);
+  await v.say('Paste the invite link, or just the game code', 'opening the link with the app installed does it for you', 3800);
+  await v.click(link.locator('#code-go'));
+  await link.locator('#v-game').waitFor({ state: 'visible' });
+  await v.pause(600);
+  await v.say('The app finds the game', 'its host, season and places left; a password is asked here if the game has one', 3800);
+  await v.point(link.locator('#join-go'));
+  await v.say('Click Join', 'now the app waits for your game', 2800);
+  await v.click(link.locator('#join-go'));
+  await link.locator('#v-play').waitFor({ state: 'visible' });
+  await v.pause(500);
+  // The game: drawn stills of the menus.
+  await p.evaluate(() => window.scene('g-start'));
+  await v.pause(400);
+  await v.say('Start CM 01/02 in a window, not full screen', 'a full screen game cannot find the app', 3800);
+  await v.point('#g-start-net');
+  await v.say('Click Network Play', '', 2400);
+  await v.click('#g-start-net');
+  await p.evaluate(() => window.scene('g-net'));
+  await v.point('#g-net-btn');
+  await v.say('Then Join Network Game', '', 2400);
+  await p.evaluate(() => window.scene('g-list'));
+  await v.point('#g-list-row');
+  await v.say('Pick the game in the list', 'the name your friend gave it', 3000);
+  await v.point('#g-list-addr');
+  await v.say('If the list is empty, type the address the app shows', 'then click Join', 3800);
+  await p.evaluate(() => window.scene('link'));
+  await fire({ event: 'waiting', addresses: ['192.168.1.23'] });
+  await fire({ event: 'listAnswered' });
+  await v.pause(400);
+  await fire({ event: 'gameConnected' });
+  await fire({ event: 'joined' });
+  await v.pause(400);
+  await v.say('You are in the game', 'the app says so: you play in your own 3.9.68 game', 3400);
+  await v.say('Keep the app open while you play', 'closing it leaves the game', 3400);
+  await v.say('Remember: this route is new', 'tell us how it went on cm0102.app', 3400);
+  await v.say('Have fun!', 'cm0102.app', 3200);
+  await v.finish('online-pc.mp4', queue);
+}
+
+// The stage of the PC film: pictures and the app's window on a plain desktop; scene(name) shows one.
+function stageHtml(uiUrl) {
+  const shot = (id, img, w, h, hs) => `<div class="scene" id="${id}"><div class="shot" style="width:${w}px;height:${h}px;left:${Math.round((1280 - w) / 2)}px;top:${Math.round((800 - h) / 2)}px"><img src="${img}" style="width:100%;height:100%">${hs}</div><p class="tag">A picture of the installer on Windows, from our own test run</p></div>`;
+  const hs = (id, [x, y, w, h], [W, H]) => `<div class="hs" id="${id}" style="left:${x / W * 100}%;top:${y / H * 100}%;width:${w / W * 100}%;height:${h / H * 100}%"></div>`;
+  const S = [1136, 1054], I = [1046, 820];
+  return `<!doctype html><meta charset="utf-8"><style>
+  html,body{margin:0;width:1280px;height:800px;overflow:hidden;font-family:"Segoe UI",Inter,system-ui,sans-serif}
+  body{background:linear-gradient(135deg,#0a3f7a,#1b78c4 55%,#6fb8ea)}
+  .scene{position:absolute;inset:0;display:none}.scene.on{display:block}
+  .shot{position:absolute;box-shadow:0 12px 40px #0008}.hs{position:absolute}
+  .tag{position:absolute;left:0;right:0;bottom:10px;margin:0;text-align:center;color:#fffc;font-size:14px;text-shadow:0 1px 3px #0008}
+  #win{position:absolute;left:410px;top:50px;width:460px;height:700px;background:#0b0d10;border:1px solid #444;box-shadow:0 14px 46px #000a;border-radius:8px;overflow:hidden}
+  #win .bar{height:32px;background:#1b1b1b;color:#ddd;font-size:13px;line-height:32px;padding-left:12px}
+  #linkui{position:absolute;top:32px;left:0;width:460px;height:640px;border:0;background:#0b0d10}
+  .gwin{position:absolute;left:220px;top:90px;width:840px;height:620px;background:#050c05;border:2px solid #7a7a7a;box-shadow:0 14px 46px #000a;font-family:Verdana,Arial,sans-serif}
+  .gwin .bar{height:28px;background:#1d4d1d;color:#e8e8a0;font-size:14px;line-height:28px;padding-left:10px;font-weight:700}
+  .gwin .body{padding:26px 36px;color:#f0f0b0}
+  .gbtn{display:block;width:300px;margin:0 0 12px;padding:13px 0;text-align:center;background:#16431c;border:2px solid #c8c850;color:#f0f0b0;font-size:19px;font-weight:700}
+  .gbtn.dim{border-color:#3d5d3d;color:#8fa070}
+  .gnote{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:14px;color:#fffc;text-shadow:0 1px 3px #0008}
+  .row{padding:9px 12px;border-bottom:1px solid #2d5a2d;font-size:17px}.row.sel{background:#1b5a28;color:#fff}
+  .addr{margin-top:18px;border:2px solid #c8c850;padding:10px 14px;font-size:18px;width:360px;background:#000}
+  h4{margin:0 0 14px;font-size:20px}
+  </style>
+  ${shot('smart', '02-smartscreen.png', 798, 740, hs('hs-more', [76, 262, 130, 34], S))}
+  ${shot('more', '03-smartscreen-more-info.png', 798, 740, hs('hs-run', [598, 898, 218, 70], S))}
+  ${shot('setup', '04-page-1.png', 944, 740, hs('hs-next', [676, 730, 146, 40], I))}
+  ${shot('finish', '07-finish.png', 944, 740, hs('hs-finish', [676, 730, 146, 40], I))}
+  <div class="scene" id="link"><div id="win"><div class="bar">CM01/02.app Link</div><iframe id="linkui" src="${uiUrl}"></iframe></div></div>
+  <div class="scene" id="g-start"><div class="gwin"><div class="bar">CM 01/02 &nbsp; (a window, not full screen)</div><div class="body"><h4>Championship Manager 01/02</h4><span class="gbtn">Start New Game</span><span class="gbtn">Restore Saved Game</span><span class="gbtn" id="g-start-net">Network Play</span></div></div><p class="gnote">Drawn for this film: not a screenshot of 3.9.68</p></div>
+  <div class="scene" id="g-net"><div class="gwin"><div class="bar">CM 01/02</div><div class="body"><h4>Network Play</h4><span class="gbtn dim">Start Network Game</span><span class="gbtn" id="g-net-btn">Join Network Game</span><span class="gbtn dim">Restore Network Game</span><span class="gbtn dim">Quick Start Network Game</span></div></div><p class="gnote">Drawn for this film: not a screenshot of 3.9.68</p></div>
+  <div class="scene" id="g-list"><div class="gwin"><div class="bar">CM 01/02 &nbsp; Join Network Game</div><div class="body"><h4>Games</h4><div class="row sel" id="g-list-row">Sunday</div><div class="addr" id="g-list-addr">192.168.1.23</div><div style="margin-top:22px"><span class="gbtn" style="width:180px;display:inline-block">Join</span> <span class="gbtn dim" style="width:180px;display:inline-block">Cancel</span></div></div></div><p class="gnote">Drawn for this film: not a screenshot of 3.9.68</p></div>
+  <script>window.scene = (n) => { for (const e of document.querySelectorAll('.scene')) e.classList.toggle('on', e.id === n); };</script>`;
+}
+
+
 try {
   const which = process.argv[3];
   if (!which || which === 'editor') await editorVideo();
   if (!which || which === 'app') await appVideo();
+  if (ONLINE.includes(which)) {
+    // One game for the three films: the host's film plays the friends' films while its game is open, then ends the game.
+    const site = await startSite({ upstream: process.env.CM_VIDEO_UPSTREAM || 'https://cm0102.app', cacheDir: join(tmpdir(), 'cm0102-video-mirror'),
+      // The page's scripts from this checkout; the invite link is the live site's address, not the mirror's (the only
+      // change: onlineui.js builds the link from location.origin).
+      localJs: (path) => {
+        if (!PAGE_JS.has(path.slice(1))) return null;
+        const code = readFileSync(join(WEB, path.slice(1)), 'utf8');
+        return Buffer.from(path === '/onlineui.js' ? code.replace('base = () => location.origin', "base = () => 'https://cm0102.app'") : code);
+      }, log: () => {} });
+    const queue = [];
+    try {
+      // online-pc alone does not play a game (the app's window is faked, the page's card only needs a code): the
+      // glossary's example code. `online` plays the one game of the host's film.
+      if (which === 'online-pc') await pcVideo(site, tmp, queue, 'K7M2Q9RT');
+      else await hostVideo(site, async () => {
+        if (which === 'online' || which === 'online-join') await joinVideo(site, queue);
+        if (which === 'online' || which === 'online-pc') await pcVideo(site, tmp, queue);
+      }, queue);
+    } finally { await site.close(); }          // the game ends here, before the films are rendered
+    for (const make of queue) await make();
+  }
 } catch (err) {
   if (current) await current.p.screenshot({ path: join(OUT, `${current.name}-failed.png`) }).catch(() => {});
   throw err;
