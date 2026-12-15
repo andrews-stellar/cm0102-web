@@ -2456,6 +2456,25 @@ shows nothing and takes nothing (no `features.js` key; the story that reads it w
   `CM_VIDEO_MUSIC` (or `CM_VIDEO_MUSIC_APP`, `CM_VIDEO_MUSIC_EDITOR`) names another file, or `none`. `node
   web/test/videos-music.mjs <folder> [editor|app]` makes the films again from their projects with the music, without a
   new recording. Make them again after the page changes.
+  The online films (online play, 15 December 2026: a player asked "What do I click? Or my mate? Does he have to use
+  Bosman?"): `NODE_USE_ENV_PROXY=1 CM_VIDEO_SHOTS=<folder> NODE_PATH=$(npm root -g) node web/test/make-videos.mjs
+  <folder> online` makes `online-host.mp4` (Network Play, Start Network Game, a new game; the invite card with Copy
+  link and Share; the bar's Invite button; Settings, Online; "Friends on the PC game may join"; keep the tab open),
+  `online-join.mp4` (a friend in the browser: the invite link, Start the game, the game joins by itself) and
+  `online-pc.mp4` (a friend on the standard PC game, 3.9.68: the download on the join page, "Windows protected your PC",
+  CM01/02.app Link, the game's Network Game, Join Network Game; it says on screen that the route is new and not yet tried
+  with a real 3.9.68 game), each 1 to 2 minutes, no CM_VIDEO_SAVE needed. They are recorded on `test/video-site.mjs`, a
+  local mirror of the live site (`CM_VIDEO_UPSTREAM`, default `https://cm0102.app`): the page, the engine and the game
+  files are the live site's (kept in `$TMPDIR/cm0102-video-mirror`, 490 MB, so a second run does not download them
+  again), the lobby and relay are a local `online.mjs` and the host a Club Legend of its own: hosting needs a member's
+  host pass, and the film maker has no account. So the game code is the film's own, and the game ends with the host's
+  film (the friends' films are recorded while the host's game is open, and cut from it; the renders wait until the game
+  has ended). The installer's pictures (`CM_VIDEO_SHOTS`: the artifact `link-installer-shots` of the workflow
+  "CM01/02.app Link installer pictures", unzipped; `desktop/ci/installer-shots.ps1`) are real; CM01/02.app Link's window is the real
+  `desktop/ui` in Chromium with its commands faked (as `tests/online/link_ui_check.mjs`); the 3.9.68 menus are drawn
+  and marked "Drawn for this film: not a screenshot of 3.9.68". `online-host`, `online-join` or `online-pc` as the last
+  argument make one film (`online-pc` alone plays no game and shows the glossary's example code). Each run takes about
+  15 minutes (the renders most of it).
 - `NODE_PATH=$(npm root -g) node web/test/screens.mjs <folder> [code]`: every screen of the page on a laptop
   (1280x800), a phone (an iPhone 13) and a phone held sideways, for a review of the look: the start, the tour, the bar
   over the game, Saved games and its three tabs, Squad Hub (a save, its Scout, a player, its start), the account, Help,
