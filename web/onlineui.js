@@ -90,8 +90,10 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     if (info.state === 2 && info.code) {
       status = `<p class="small">${esc(t('Your game is open online. Send your friends this link:'))}</p>
         <p class="row"><input id="online-link" readonly value="${esc(inviteUrl(info.code))}" data-raw>
-        <button type="button" id="online-copy">${esc(t('Copy link'))}</button></p>
+        <button type="button" id="online-copy">${esc(t('Copy link'))}</button>
+        <button type="button" class="primary" id="online-share">${esc(t('Share'))}</button></p>
         <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
+        <p class="small">${esc(t('Friends open the link and join free.'))}</p>
         <p class="small"><b>${esc(t('Keep this page open while your friends play: closing it ends the game for them.'))}</b></p>${phoneLines}`;
     } else if (info.state === 1) status = `<p class="small">${esc(t('Opening your game online…'))}</p>`;
     else if (info.state === 3) status = `<p class="small bad">${esc(info.refusal === 'no_pass' ? refusedText() : t('The online list did not take your game ({why}).', { why: info.refusal || '?' }))}</p>`;
@@ -118,6 +120,11 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   function draw() {
     if (!panel) return;
     panel.innerHTML = `${hostHtml()}${joinHtml()}`;
+    // Share: the same as the invite card's (the owner, 15 December 2026: the tab and the card offer the same thing).
+    $('online-share')?.addEventListener('click', () => {
+      const info = online.hostInfo();
+      if (info.code) shareLink(info.code, inviteUrl(info.code), $('online-link'));
+    });
     $('online-copy')?.addEventListener('click', () => {
       const f = $('online-link');
       navigator.clipboard?.writeText(f.value).then(() => toast(t('Link copied')), () => { f.select(); });

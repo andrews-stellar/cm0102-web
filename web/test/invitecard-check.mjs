@@ -2,7 +2,8 @@
 // opens online through the real relay (online.mjs, here), and the card shows over the game with its code and link; Copy
 // link copies it; Share calls navigator.share with the link where the browser has it, and copies where not; Close hides
 // the card and the bar's Invite opens it again; a reconnect of the host does not show it again; a friend who joins never
-// sees it; when the game closes, the card and Invite go. Settings, Online still has its link and Copy link. With a
+// sees it; when the game closes, the card and Invite go. Settings, Online still has its link and Copy link, and now the
+// same Share and invite text as the card. With a
 // folder, it saves the card on an iPhone 15 and on a laptop.
 //
 // The engine here is the stand-in (fake-emscripten.js): the test plays the engine's calls of Module.cmOnline (lobbyHost,
@@ -139,6 +140,12 @@ try {
   await host.p.click('#settings-tab-online');
   await host.p.waitForTimeout(300);
   check('Settings, Online still has the link and Copy link', await host.p.locator('#online-link').inputValue() === link && await visible(host.p, '#online-copy'));
+  const tab = await host.p.locator('#settings-online-body').innerText();
+  check('Settings, Online has Share and the same invite text', await visible(host.p, '#online-share') && /Friends open the link and join free\./.test(tab), tab.slice(0, 200));
+  await host.p.evaluate(() => navigator.clipboard.writeText(''));
+  await host.p.click('#online-share');
+  await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Settings, Online: Share with no share sheet copies');
+  check('Settings, Online: Share with no share sheet copies the link', true);
   await host.p.keyboard.press('Escape');
 
   // ---- the game closes: the card and Invite go ----
@@ -167,6 +174,15 @@ try {
   check('on the iPhone the card fits the screen\'s width', cbox && cbox.x >= 0 && cbox.x + cbox.width <= vw, JSON.stringify(cbox));
   await phone.p.click('#online-host-close');
   await shot(phone.p, 'invite-button-iphone-15');
+  // Settings, Online on the phone: its Share hands the sheet the same link.
+  await phone.p.click('#settings-open');
+  await phone.p.click('#settings-tab-online');
+  await phone.p.waitForTimeout(300);
+  await shot(phone.p, 'settings-online-iphone-15');
+  await phone.p.click('#online-share');
+  const shared2 = await phone.p.evaluate(() => window.__shares);
+  check('Settings, Online on a phone: Share gets the same title, text and link', shared2.length === 2 && shared2[1].url === shared[0].url
+    && shared2[1].title === shared[0].title && shared2[1].text === shared[0].text, JSON.stringify(shared2));
   check('no page errors (iPhone)', !phone.errors.length, phone.errors.join('; '));
   await phone.ctx.close();
 

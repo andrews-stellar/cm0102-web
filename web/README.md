@@ -2228,7 +2228,7 @@ them and sends clicks. In the browser the network under it is new:
   the link to the browser's share sheet (`navigator.share`: WhatsApp, Messages on a phone) and copies it where there is
   none; a sheet the player closes does nothing. It shows once for each hosted game (`online.js` `hostInfo().session`),
   not at a reconnect or a resume; closed, the bar's Invite opens it again while the game is online; both go when the
-  game closes. Settings, Online keeps its link and Copy link.
+  game closes. Settings, Online keeps its link and Copy link, and has the same Share and invite text as the card.
 - **Hosting from a phone** (an experiment, features.js `online-phone-host`, Club Legends first; `phonehost.js`): a phone
   is an iPhone, an iPad or an Android device, from the user agent as `account.js` `deviceName` tells them (the same rule
   as the cloud's large saves in `loader.js`). A phone hosts only where that key is on for the player as well as
