@@ -111,7 +111,22 @@ export async function sortUpload(file, depth = 0) {
   if (starts(head, 0x1f, 0x8b) && depth === 0) {                                   // a gzip: unpacked, then sorted again
     // A save in it (its first bytes unpacked say so) is unpacked only when it is stored, as it is read (stream): never
     // whole in the page's memory (an iPhone, 15 December 2026). Its size: the gzip's last four bytes (below 4 GB).
-    const unpack = () => pieceStream(file, PACKED_PIECE).pipeThrough(new DecompressionStream('gzip'));
+    // A damage further on shows only as the rest is read: its error gets the reason the page translates (review C164),
+    // not the browser's own English.
+    const unpack = () => {
+      const reader = pieceStream(file, PACKED_PIECE).pipeThrough(new DecompressionStream('gzip')).getReader();
+      return new ReadableStream({
+        async pull(ctl) {
+          let r;
+          try { r = await reader.read(); } catch {
+            const why = text({ key: 'it is packed (gzip) and does not unpack: it is damaged' });
+            throw Object.assign(new Error(why.message), { key: why.key });
+          }
+          if (r.done) ctl.close(); else ctl.enqueue(r.value);
+        },
+        cancel(why) { return reader.cancel(why); },
+      });
+    };
     const name = file.name.replace(/\.gz$/i, '') || 'uploaded save.sav';
     let first = null;
     try { first = await firstBytes(unpack(), Math.max(SAVE_HEADER, 4096)); } catch { /* the whole unpack below says why */ }
