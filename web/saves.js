@@ -296,6 +296,12 @@ export async function storeSaveProblem(FS, name, blob, { mtime = Date.now(), own
   return null;
 }
 
+// One save of an upload (upload.js sortUpload: { name, size, blob() }) into the save folder under name. Resolves to null,
+// or to why it is not a save (as saveProblem gives it).
+export async function storeUploadedSave(FS, name, one, { log = () => {} } = {}) {
+  return storeSaveProblem(FS, name, await one.blob());
+}
+
 // A save that comes as a stream (a cloud download, unpacked as it comes) into the save folder under name. With the
 // vault it goes in parts as it comes (vault.adoptStream): never whole in the page's memory, which an iPhone could not
 // hold for a 446 MB save (18 November 2026). Without it, as storeSave. Resolves to why it was refused, or null.
@@ -722,7 +728,7 @@ export function mountSavesPanel({ FS, sync, log, cloud = () => null, promo = () 
         const label = one.name === file.name ? file.name : { key: '{name} (in {zip})', vars: { name: one.name, zip: file.name } };
         if (one.size > 50 << 20) say({ key: 'Storing {name} ({size})…', vars: { name: label, size: mb(one.size) } });
         let why;
-        try { why = await storeSaveProblem(FS, name, await one.blob()); } catch (err) {
+        try { why = await storeUploadedSave(FS, name, one, { log }); } catch (err) {
           why = { key: 'it was not stored: {why}', vars: { why: errText(err) } };
           log(`page: the upload of ${one.name} (${mb(one.size)}) was not stored: ${errorDetail(err)}`);
         }
