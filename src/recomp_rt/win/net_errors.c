@@ -29,7 +29,8 @@ void net_error_text(char *out, size_t room, NetError e, const char *version, con
         snprintf(out, room, "This network game is no longer in the list. Click Refresh and try again.");
         break;
     case NE_HOST_AWAY:
-        snprintf(out, room, "The host of this network game is not connected. Try again in a moment.");
+        snprintf(out, room, "The host of this network game is away: their game is paused or not connected (on a phone, the host may have "
+                 "switched apps). Try again when they are back.");
         break;
     case NE_HOST_REFUSED:
         snprintf(out, room, "No network game runs at this address now. Click Refresh, or ask the host to start the "

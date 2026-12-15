@@ -26,6 +26,7 @@ const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const LEVELS = ['free', 'supporter', 'squad', 'legend'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const PLAIN_STORE = 'cm0102-online-plain-pc';
+const RJ_HOST_AWAY = 6;                               // online.js RJ.HOST_AWAY (win/relay.h)
 
 // Whether this player may host, and why not: 'ok', 'locked' (early, not a Club Legend), or 'members' (after the early
 // days, below Squad Player). The server's host pass makes the same check (onlinepass.mjs). phone: phonehost.js
@@ -58,6 +59,9 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
 
   const plainAllowed = () => hostAccess(me(), PLAIN_KEY) === 'ok';
   const apply = () => online.configure({ plainPc: plainPc && plainAllowed() });
+  // A friend's join that found the host away (the owner's test of 15 December 2026: host and friend on one phone, in
+  // two apps: switching apps pauses the host's page). The game's box says it in English; the toast in the player's language.
+  online.configure({ onJoinRefused: (state) => { if (state === RJ_HOST_AWAY) toast(t('The host\'s game is paused: the host left the page or switched apps. Try again when they are back. Hosting and joining on one phone does not work: the host\'s page pauses when you switch apps.'), { kind: 'bad', ms: 12000 }); } });
   online.configure({ host: () => access() === 'ok', onHostRefused: () => toast(refusedText()), onSaved: (ok) => { phoneHost?.saved(ok); if (ok) onSaved(); } });
   apply();
 

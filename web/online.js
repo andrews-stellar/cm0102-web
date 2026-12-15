@@ -40,7 +40,7 @@ const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 export function createOnline({ base = '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
   WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
   log = () => {}, wakePongMs = WAKE_PONG_MS } = {}) {
-  const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {},
+  const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {}, onJoinRefused: () => {},
     onSaved: () => {} };
   let saveAsk = false, hostOff = false;
   const wsBase = () => cfg.base.replace(/^http/, 'ws').replace(/\/+$/, '');
@@ -491,7 +491,11 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     joinState(id) {
       const j = joins.get(id);
       if (!j) return { state: RJ.UNAVAILABLE };
-      if (j.state >= 0) joins.delete(id);
+      if (j.state >= 0) {
+        joins.delete(id);
+        // The page says it in the player's language too (onlineui.js: the host away, a phone that switched apps).
+        if (j.state !== RJ.OK) { try { cfg.onJoinRefused(j.state); } catch { /* the page's own */ } }
+      }
       return { state: j.state, link: j.link, hostVersion: j.hostVersion };
     },
     joinCancel(id) { const j = joins.get(id); if (j) { j.cancelled = true; joins.delete(id); } },
@@ -527,7 +531,8 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     },
     // Tests: the host's connection breaks with no normal close, as when a phone freezes the tab (the relay sees any
     // code but 1000 as the host away).
-    _breakHost() { try { relay.ws?.close(4100, 'test'); } catch { /* closed */ } },
+    // stay: the page does not connect again (a phone page that iOS has paused), so the host stays away.
+    _breakHost(stay = false) { if (stay) { relay.stopped = true; clearTimeout(relay.timer); clearInterval?.(relay.pinger); } try { relay.ws?.close(4100, 'test'); } catch { /* closed */ } },
   };
   return self;
 }
