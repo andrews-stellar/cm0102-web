@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOnline as createRelay } from '../online.mjs';
 import { signPass } from '../onlinepass.mjs';
-import { createOnline, STATE, LH, RJ } from '../online.js';
+import { createOnline, fetchHostPass, STATE, LH, RJ, RETRY_MS } from '../online.js';
 
 const SECRET = 'a-test-secret-of-some-length';
 // f may take its answer once (lobbyGameTake, joinState): it is called until it gives one, never again after.
@@ -60,6 +60,45 @@ test('a host registers with its pass, and is refused without one', async () => {
     h.lobbyClose();
     assert.equal(h.lobbyState().state, STATE.CLOSED);
   } finally { s.stop(); }
+});
+
+// The owner's report of 15 December 2026: he hosted, and the page showed no link and no reason. A host pass that did not
+// come (the site restarting in a deploy, no answer) is "not available now" and is asked again; a refusal says its reason.
+test('owner: a host pass that does not come is asked again; a refusal keeps its reason', async () => {
+  const s = await setup();
+  try {
+    let t = 1000, answer = { error: 'unavailable' };
+    const h = s.page({ now: () => t, hostPass: async () => (typeof answer === 'function' ? answer() : answer) });
+    h.lobbyHost(game());
+    await until(() => h.lobbyState().state === STATE.UNAVAILABLE);
+    answer = () => { throw new Error('no answer'); };
+    t += RETRY_MS;
+    h.lobbyHost(game());
+    await until(() => h.lobbyState().state === STATE.UNAVAILABLE);
+    answer = { error: 'sign_in' };
+    t += RETRY_MS;
+    h.lobbyHost(game());
+    await until(() => h.lobbyState().state === STATE.REFUSED);
+    assert.equal(h.lobbyState().refusal, 'sign_in');
+    // The player signs in: the page asks again at once (onlineui.js, on the account's change).
+    answer = signPass(SECRET, 'g1');
+    h.hostRetry();
+    h.lobbyHost(game());
+    await until(() => h.lobbyState().state === STATE.OPEN);
+    h.lobbyClose();
+  } finally { s.stop(); }
+});
+
+test('owner: the site\'s answers to the host pass', async () => {
+  const reply = (status, json) => async () => new Response(JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json' } });
+  assert.equal(await fetchHostPass(reply(200, { pass: 'p.q', expireSeconds: 3600 })), 'p.q');
+  assert.deepEqual(await fetchHostPass(reply(401, { error: 'sign in to host a network game' })), { error: 'sign_in' });
+  assert.deepEqual(await fetchHostPass(reply(403, { error: 'x', need: 'legend' })), { error: 'need_legend' });
+  assert.deepEqual(await fetchHostPass(reply(403, { error: 'x', need: 'squad' })), { error: 'need_member' });
+  assert.deepEqual(await fetchHostPass(reply(502, { error: 'restarting' })), { error: 'unavailable' });
+  assert.deepEqual(await fetchHostPass(reply(200, {})), { error: 'unavailable' });
+  assert.deepEqual(await fetchHostPass(async () => new Response('<html>', { status: 503 })), { error: 'unavailable' });
+  assert.deepEqual(await fetchHostPass(async () => { throw new TypeError('Failed to fetch'); }), { error: 'unavailable' });
 });
 
 test('a friend\'s list holds the invited game only; no invite, no row (C130)', async () => {
