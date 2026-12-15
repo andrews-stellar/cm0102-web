@@ -118,8 +118,8 @@ test('the real release\'s shape: CM0102.app.Link_0.1.0_x64-setup.exe, not its .s
 // C158: a failed look-up is kept for a minute, so a GitHub that refuses is not asked at each page load.
 test('C158: GitHub down: one look-up in a minute, whatever the requests; asked again after it', async () => {
   let t = 1e9, lists = 0;
-  const fetch = async (url) => { if (url.includes('/releases')) lists++; return new Response('no', { status: 503 }); };
-  const dl = createLinkDownload({ fetch, now: () => t });
+  const github = async (url) => { if (url.includes('/releases')) lists++; return new Response('no', { status: 503 }); };
+  const dl = createLinkDownload({ fetch: github, now: () => t });
   const server = http.createServer((req, res) => dl.handle(req, res, new URL(req.url, 'http://x')));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}${PATH}`;
