@@ -590,7 +590,7 @@ async function pcVideo(site, tmpDir, queue, code = site.code()) {
   await v.pause(400);
   await v.say('Start CM 01/02 in a window, not full screen', 'a full screen game cannot find the app', 3800);
   await v.point('#g-start-net');
-  await v.say('Click Network Game', '', 2400);
+  await v.say('Click Network Play', '', 2400);
   await v.click('#g-start-net');
   await p.evaluate(() => window.scene('g-net'));
   await v.point('#g-net-btn');
@@ -643,8 +643,8 @@ function stageHtml(uiUrl) {
   ${shot('setup', '04-page-1.png', 944, 740, hs('hs-next', [676, 730, 146, 40], I))}
   ${shot('finish', '07-finish.png', 944, 740, hs('hs-finish', [676, 730, 146, 40], I))}
   <div class="scene" id="link"><div id="win"><div class="bar">CM01/02.app Link</div><iframe id="linkui" src="${uiUrl}"></iframe></div></div>
-  <div class="scene" id="g-start"><div class="gwin"><div class="bar">CM 01/02 &nbsp; (a window, not full screen)</div><div class="body"><h4>Championship Manager 01/02</h4><span class="gbtn">New Game</span><span class="gbtn">Load Game</span><span class="gbtn" id="g-start-net">Network Game</span><span class="gbtn dim">Exit</span></div></div><p class="gnote">Drawn for this film: not a screenshot of 3.9.68</p></div>
-  <div class="scene" id="g-net"><div class="gwin"><div class="bar">CM 01/02</div><div class="body"><h4>Network Game</h4><span class="gbtn">Start Network Game</span><span class="gbtn" id="g-net-btn">Join Network Game</span><span class="gbtn dim">Back</span></div></div><p class="gnote">Drawn for this film: not a screenshot of 3.9.68</p></div>
+  <div class="scene" id="g-start"><div class="gwin"><div class="bar">CM 01/02 &nbsp; (a window, not full screen)</div><div class="body"><h4>Championship Manager 01/02</h4><span class="gbtn">Start New Game</span><span class="gbtn">Restore Saved Game</span><span class="gbtn" id="g-start-net">Network Play</span></div></div><p class="gnote">Drawn for this film: not a screenshot of 3.9.68</p></div>
+  <div class="scene" id="g-net"><div class="gwin"><div class="bar">CM 01/02</div><div class="body"><h4>Network Play</h4><span class="gbtn dim">Start Network Game</span><span class="gbtn" id="g-net-btn">Join Network Game</span><span class="gbtn dim">Restore Network Game</span><span class="gbtn dim">Quick Start Network Game</span></div></div><p class="gnote">Drawn for this film: not a screenshot of 3.9.68</p></div>
   <div class="scene" id="g-list"><div class="gwin"><div class="bar">CM 01/02 &nbsp; Join Network Game</div><div class="body"><h4>Games</h4><div class="row sel" id="g-list-row">Sunday</div><div class="addr" id="g-list-addr">192.168.1.23</div><div style="margin-top:22px"><span class="gbtn" style="width:180px;display:inline-block">Join</span> <span class="gbtn dim" style="width:180px;display:inline-block">Cancel</span></div></div></div><p class="gnote">Drawn for this film: not a screenshot of 3.9.68</p></div>
   <script>window.scene = (n) => { for (const e of document.querySelectorAll('.scene')) e.classList.toggle('on', e.id === n); };</script>`;
 }
