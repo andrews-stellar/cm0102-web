@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
+import { randomFillSync } from 'node:crypto';
 import { sortUpload } from '../upload.js';
 import { writeZip } from '../zip.js';
 import { fakeSaveBytes } from './fakes.mjs';
@@ -70,4 +71,15 @@ test('what is no save is named, with what to do', async () => {
   assert.match(await why('Pics.zip', await writeZip([{ name: 'a.jpg', data: Buffer.from([0xff, 0xd8, 0xff, 0]) }])), /holds no saved game: a\.jpg/);
   assert.match(await why('Matt.sav', Buffer.alloc(0)), /empty \(0 bytes\)/);
   assert.match(await why('Matt.sav', Buffer.alloc(300000, 9)), /not a saved game of CM 01\/02/);
+});
+
+test('a .sav.gz damaged after its first bytes: its stream fails with the translated reason, not the browser\'s words (C164)', async () => {
+  const save = fakeSaveBytes(5, 400000);
+  randomFillSync(save, 0x416ec);                               // noise: packed, it is longer than a piece read at a time
+  const gz = gzipSync(save);
+  gz[gz.length - 6] ^= 0xff;                                   // its checksum: the damage shows only at its end
+  const r = await sortUpload(file('Matt.sav.gz', gz));
+  assert.deepEqual(r.saves.map((s) => s.name), ['Matt.sav']);
+  await assert.rejects(new Response(await r.saves[0].stream()).arrayBuffer(),
+    (e) => e.key === 'it is packed (gzip) and does not unpack: it is damaged' && /damaged/.test(e.message));
 });
