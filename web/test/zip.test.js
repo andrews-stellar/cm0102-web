@@ -41,3 +41,39 @@ test('a zip read as a Blob: its entries from the end of the file, each entry as 
   await assert.rejects(zipBlobEntry(new Blob([bytes]), entries[0]), /checksum/);
   await assert.rejects(zipBlobEntries(new Blob([new Uint8Array(100)])), /not a zip/);
 });
+
+test('a zip entry as a stream (zipStreamEntry), unpacked as it is read: the same bytes; a damaged one fails at its end', async () => {
+  const { writeZip: w, zipOfBlobs: zb, zipBlobEntries, zipStreamEntry, PACKED_PIECE } = await import('../zip.js');
+  const all = async (s) => new Uint8Array(await new Response(s).arrayBuffer());
+  const save = new Uint8Array(3 * PACKED_PIECE + 999).map((_, i) => (i * 7 + (i >> 12)) & 0xff);
+  const packed = new Blob([await w([{ name: 'Matt/Matt.sav', data: save }])]);
+  let entries = await zipBlobEntries(packed);
+  assert.deepEqual(await all(await zipStreamEntry(packed, entries[0])), save);
+  const stored = await zb([{ name: 'Arsenal.sav', blob: new Blob([save]) }]);
+  entries = await zipBlobEntries(stored);
+  assert.deepEqual(await all(await zipStreamEntry(stored, entries[0])), save);
+  const bytes = new Uint8Array(await stored.arrayBuffer());
+  bytes[100] ^= 0xff;
+  await assert.rejects(all(await zipStreamEntry(new Blob([bytes]), entries[0])), (e) => e.key === '{name} is damaged: its checksum does not match');
+  await assert.rejects(all(await zipStreamEntry(stored, { ...entries[0], size: entries[0].size + 1 })), (e) => e.key === '{name}: {got} of {size} bytes');
+  const broken = new Uint8Array(await packed.arrayBuffer());
+  const e0 = (await zipBlobEntries(packed))[0];
+  broken.fill(0xff, 60, 400);
+  await assert.rejects(all(await zipStreamEntry(new Blob([broken]), e0)), (e) => /^\{name\} is damaged/.test(e.key));
+});
+
+test('pieceStream (disk.js): a Blob read a piece at a time, only as the reader asks', async () => {
+  const { pieceStream } = await import('../disk.js');
+  const data = new Uint8Array(10000).map((_, i) => i & 0xff);
+  const blob = new Blob([data]);
+  let reads = 0;
+  const realSlice = blob.slice.bind(blob);
+  blob.slice = (...a) => { reads++; return realSlice(...a); };
+  const reader = pieceStream(blob, 4096).getReader();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(reads, 0, 'nothing read before the reader asks');
+  const got = [];
+  for (;;) { const { done, value } = await reader.read(); if (done) break; got.push(value.length); }
+  assert.deepEqual(got, [4096, 4096, 1808]);
+  assert.equal(reads, 3);
+});

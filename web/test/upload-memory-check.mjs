@@ -9,7 +9,9 @@
 // vault), says each step in the log, and the peak grows by less than --limit MB (default 200).
 //
 //   PLAYWRIGHT_BROWSERS_PATH=<folder with webkit> NODE_PATH=$(npm root -g) node web/test/upload-memory-check.mjs
-//        [--mb n] [--limit n] [--only sav|zip|gz]
+//        [--mb n] [--limit n] [--only sav|zip|gz] [--chromium]
+//
+// --chromium: the same in Chromium (its renderer processes; Playwright's own Chromium, no PLAYWRIGHT_BROWSERS_PATH).
 //
 // Linux only (/proc). Needs Playwright with WebKit (and its system libraries: playwright install-deps webkit), and
 // --mb free on the disk; in no CI.
@@ -17,23 +19,28 @@ import { createRequire } from 'node:module';
 import http from 'node:http';
 import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeSync, createReadStream, createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { randomFillSync } from 'node:crypto';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGzip, createDeflateRaw, crc32 } from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 
 const require = createRequire(`${process.env.NODE_PATH ?? ''}/`);
-const { webkit } = require('playwright');
+const { webkit, chromium } = require('playwright');
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const value = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
 const sizeMb = Number(value('--mb', 646)), limitMb = Number(value('--limit', 200)), only = value('--only', null);
+const onChromium = args.includes('--chromium');                    // the same in Chromium (its renderer process)
+const engine = onChromium ? chromium : webkit;
+const TAB = onChromium ? /--type=renderer/ : /W(PE|ebKit)WebProcess/;
 let ok = true;
 const check = (what, cond, detail = '') => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`); ok &&= Boolean(cond); };
 const MB = 1048576;
 
-// The save: a container header (saves.js checkSave: version 2, one part at the header's end), then the part. A byte of
-// 1 to 255 every 64 KB, so a copy that drops or moves a piece shows; the last byte is 0x5a.
+// The save: a container header (saves.js checkSave: version 2, one part at the header's end), then the part: in each
+// 64 KB, a marker byte of 1 to 255 first (so a copy that drops or moves a piece shows), then 16 KB of noise and zeros, so
+// it packs about as a real save does (a quarter); the last byte is 0x5a.
 const HEADER = 0x416ec, SIZE = sizeMb * MB;
 const dir = mkdtempSync(join(tmpdir(), 'cm-upload-'));
 const savPath = join(dir, 'Big Career.sav');
@@ -46,13 +53,13 @@ const savPath = join(dir, 'Big Career.sav');
   for (let at = HEADER; at < SIZE; at += chunk.length) {
     const n = Math.min(chunk.length, SIZE - at);
     chunk.fill(0);
-    for (let k = 0; k < n; k += 65536) chunk[k] = ((at + k) >>> 16) % 255 + 1;
+    for (let k = 0; k < n; k += 65536) { randomFillSync(chunk, k + 1, Math.min(16384, n - k - 1)); chunk[k] = ((at + k) >>> 16) % 255 + 1; }
     if (at + n === SIZE) chunk[n - 1] = 0x5a;
     writeSync(fd, chunk, 0, n);
   }
   closeSync(fd);
 }
-const expect = (at) => (at === SIZE - 1 ? 0x5a : at < HEADER ? null : (at - HEADER) % 65536 === 0 ? ((at >>> 16) % 255) + 1 : 0);
+const expect = (at) => (at === SIZE - 1 ? 0x5a : at === 0 ? 2 : (at - HEADER) % 65536 === 0 ? ((at >>> 16) % 255) + 1 : null);
 
 // The same save in a zip (deflate, as a phone's or a PC's zip makes it) and as a .sav.gz (a report's).
 async function makeZip() {
@@ -130,7 +137,6 @@ const PAGE = `<!doctype html><meta charset="utf-8"><input type="file" id="f"><sc
     const out = { why: sorted.why, stored: [] };
     for (const one of sorted.saves) {
       const why = await saves.storeUploadedSave(FS, one.name, one, { log: (l) => lines.push(l) });
-      await sorted.done?.();
       const path = '/user/' + one.name;
       let back = null;
       if (!why) {
@@ -155,23 +161,26 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const SITE = `http://127.0.0.1:${server.address().port}/`;
 
-// The web processes of WebKit (WPEWebProcess, WebKitWebProcess): [{ pid, hwm, rss }] in MB.
+// The tab's processes (WebKit's WPEWebProcess or WebKitWebProcess, Chromium's renderers): [{ pid, hwm, rss }] in MB.
 const webProcesses = () => readdirSync('/proc').filter((d) => /^\d+$/.test(d)).flatMap((pid) => {
   try {
-    if (!/W(PE|ebKit)WebProcess/.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8'))) return [];
+    if (!TAB.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8'))) return [];
     const s = readFileSync(`/proc/${pid}/status`, 'utf8');
     return [{ pid, hwm: Math.round(/VmHWM:\s+(\d+)/.exec(s)[1] / 1024), rss: Math.round(/VmRSS:\s+(\d+)/.exec(s)[1] / 1024) }];
   } catch { return []; }
 });
 
-const at = [0, 12, HEADER, HEADER + 65536, Math.floor(SIZE / 2 / 65536) * 65536, SIZE - 65536 * 3, SIZE - 1];
+const markers = Math.floor((SIZE - HEADER - 2) / 65536);
+const at = [0, HEADER, HEADER + 65536, HEADER + Math.floor(markers / 2) * 65536, HEADER + markers * 65536, SIZE - 1];
 const cases = [['sav', () => savPath], ['zip', makeZip], ['gz', makeGz]].filter(([k]) => !only || k === only);
 try {
   for (const [kind, make] of cases) {
     const file = await make();
-    const browser = await webkit.launch();
+    // A profile on the disk: WebKit's private (ephemeral) session stores no Blob in IndexedDB at all.
+    const profile = mkdtempSync(join(dir, 'profile-'));
+    const browser = await engine.launchPersistentContext(profile);
     try {
-      const page = await browser.newPage();
+      const page = browser.pages()[0] ?? await browser.newPage();
       await page.goto(SITE);
       await page.waitForFunction(() => window.ready === true, null, { timeout: 60000 });
       const before = new Set(webProcesses().map((p) => p.pid));
@@ -184,14 +193,14 @@ try {
       const grew = Math.max(...after.map((p) => p.hwm - (base.find((b) => b.pid === p.pid)?.rss ?? 0)));
       const lines = (await page.evaluate(() => window.lines)).filter((l) => /upload/.test(l));
       const one = r.stored[0];
-      const same = one?.back && one.back.size === SIZE && at.every((a, i) => expect(a) === null || one.back.bytes[i] === expect(a));
+      const same = one?.back && one.back.size === SIZE && at.every((a, i) => one.back.bytes[i] === expect(a));
       console.log(`     ${kind}: ${basename(file)} (${Math.round(statSync(file).size / MB)} MB), ${secs} s; the web process: ${JSON.stringify(base)} -> ${JSON.stringify(after)}`);
       for (const l of lines) console.log(`     log: ${l}`);
       check(`${kind}: the save is stored whole, in the vault (a placeholder in the folder)`, !r.why && same && one.back.state === 'out', JSON.stringify(r).slice(0, 400));
       check(`${kind}: the tab's peak grows by less than ${limitMb} MB for a save of ${sizeMb} MB`, grew < limitMb, `${grew} MB`);
       check(`${kind}: the log says the size, the way chosen, and that it was stored`,
-        lines.some((l) => /upload: .*\d+(\.\d+)? MB/.test(l)) && lines.some((l) => /upload: .*the way: /.test(l)) && lines.some((l) => /upload: .*stored/.test(l)), JSON.stringify(lines));
-    } finally { await browser.close(); }
+        lines.some((l) => /upload: .*\d+(\.\d+)? MB/.test(l)) && lines.some((l) => /upload: .*the way: /.test(l)) && lines.some((l) => /upload: .*: stored in \d/.test(l)), JSON.stringify(lines));
+    } finally { await browser.close(); rmSync(profile, { recursive: true, force: true }); }
     if (file !== savPath) rmSync(file);
   }
 } finally {

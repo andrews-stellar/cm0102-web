@@ -119,7 +119,8 @@ const WEB = path.resolve(__dirname, '..');
         if (w3) await w3;
         out.forWriting = { state: node.vault, inMemory: node.contents.length };
         // An upload or a cloud download goes straight into the storage (adopt, and storeSave of saves.js): the page
-        // once read the whole file into memory and copied it into the user folder (690 MB: 3.4 GB in the tab).
+        // once read the whole file into memory and copied it into the user folder (690 MB: 3.4 GB in the tab). Where the
+        // storage keeps references to files (Chromium, WebKit), in parts of 4 MB read as they are stored (adoptStream).
         const { storeSave, useVault, SAVE_HEADER } = await import('/saves.js');
         const save = (n, fill) => { const b = new Uint8Array(SAVE_HEADER + n), dv = new DataView(b.buffer); dv.setInt32(0, 2, true); dv.setInt32(8, 1, true); dv.setUint32(12, SAVE_HEADER, true); b.fill(fill, SAVE_HEADER); return b; };
         const big = save(9 * MB, 5);
@@ -488,8 +489,8 @@ const WEB = path.resolve(__dirname, '..');
     check('the whole file reads right through the pieces, never more than 4 MB at once', r.whole?.all && r.whole.largest <= 4 * MB, JSON.stringify(r.whole));
     check('a new version of the save: its bytes, not the old pieces', r.newVersion?.n === 1000 && r.newVersion.same, JSON.stringify(r.newVersion));
     check('opened to be written: the whole file is in memory', r.forWriting?.state === 'in' && r.forWriting.inMemory === SIZE, JSON.stringify(r.forWriting));
-    check('an upload goes into the storage as it is: only its header is read, the user folder gets a placeholder',
-      r.upload?.why === null && r.upload.largestRead <= 0x416ec && r.upload.state === 'out' && r.upload.inMemory === 0
+    check('an upload goes into the storage in parts: no read larger than a part (4 MB), the user folder gets a placeholder',
+      r.upload?.why === null && r.upload.largestRead <= 4 * MB && r.upload.state === 'out' && r.upload.inMemory === 0
         && r.upload.size === 0x416ec + 9 * MB && r.upload.mtime === 1762770000000, JSON.stringify(r.upload));
     check('a cloud save goes into the vault as bytes the vault keeps, and leaves no file on the browser\'s disk',
       r.diskWhy === null && r.diskSame === true && r.diskLeft === 0, JSON.stringify([r.copiesFiles, r.diskWhy, r.diskSame, r.diskLeft]));

@@ -5,6 +5,11 @@
 // An error a player may see keeps its English message and has key (the English with {placeholders}) and vars: the page
 // shows it translated (i18n.js, which this module never imports: the server imports it too).
 
+import { pieceStream } from './disk.js';
+
+// How much of a packed file (deflate, gzip) is read at a time while it is unpacked: deflate can unpack a piece to about
+// a thousand times its size at once.
+export const PACKED_PIECE = 64 << 10;
 const TABLE = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
@@ -174,11 +179,16 @@ export async function zipBlobEntries(blob) {
 
 // One entry of a zip Blob as a Blob: a stored one is a slice of the zip, a deflated one unpacked as a stream (the browser
 // keeps a large Blob on disk). Its size and CRC-32 are checked.
-export async function zipBlobEntry(blob, entry) {
+// The entry's bytes as they are stored in the zip (a slice of the Blob, nothing read but its local header).
+async function storedPart(blob, entry) {
   const head = new DataView(await blob.slice(entry.offset, entry.offset + 30).arrayBuffer());
   if (head.byteLength < 30 || head.getUint32(0, true) !== 0x04034b50) throw Object.assign(new Error(`${entry.name}: the zip is damaged`), { key: '{name}: the zip is damaged', vars: { name: entry.name } });
   const from = entry.offset + 30 + head.getUint16(26, true) + head.getUint16(28, true);
-  const raw = blob.slice(from, from + entry.compressed);
+  return blob.slice(from, from + entry.compressed);
+}
+
+export async function zipBlobEntry(blob, entry) {
+  const raw = await storedPart(blob, entry);
   let data;
   if (entry.method === 0) data = raw;
   else if (entry.method === 8) {
@@ -189,4 +199,34 @@ export async function zipBlobEntry(blob, entry) {
   if (data.size !== entry.size) throw Object.assign(new Error(`${entry.name}: ${data.size} of ${entry.size} bytes`), { key: '{name}: {got} of {size} bytes', vars: { name: entry.name, got: data.size, size: entry.size } });
   if (await crc32Blob(data) !== entry.crc) throw Object.assign(new Error(`${entry.name} is damaged: its checksum does not match`), { key: '{name} is damaged: its checksum does not match', vars: { name: entry.name } });
   return data;
+}
+
+// An entry of a zip in a Blob as a stream, unpacked as it is read: never whole in the page's memory, where zipBlobEntry
+// makes a Blob of it (new Response(…).blob(), which WebKit keeps in the tab's memory: an iPhone closed the tab at the
+// upload of a 646 MB save, 15 December 2026). Read in pieces as asked (disk.js pieceStream), the packed ones of
+// PACKED_PIECE bytes, so what one piece unpacks to stays small. Its size and CRC-32 are checked at its end: the stream fails
+// there, with zipBlobEntry's words, when they do not match or it does not unpack.
+export async function zipStreamEntry(blob, entry) {
+  const raw = await storedPart(blob, entry);
+  const damaged = (key, vars = {}) => Object.assign(new Error(key.replace(/\{(\w+)\}/g, (m, k) => String({ name: entry.name, ...vars }[k] ?? m))), { key, vars: { name: entry.name, ...vars } });
+  if (entry.method !== 0 && entry.method !== 8) throw damaged('{name} is packed in a way this page does not read (method {method})', { method: entry.method });
+  const reader = (entry.method === 0 ? pieceStream(raw) : pieceStream(raw, PACKED_PIECE).pipeThrough(new DecompressionStream('deflate-raw'))).getReader();
+  let c = 0xffffffff, n = 0;
+  return new ReadableStream({
+    async pull(ctl) {
+      let r;
+      try { r = await reader.read(); } catch { throw damaged('{name} is damaged: it does not unpack'); }
+      if (r.done) {
+        if (n !== entry.size) throw damaged('{name}: {got} of {size} bytes', { got: n, size: entry.size });
+        if (((c ^ 0xffffffff) >>> 0) !== entry.crc) throw damaged('{name} is damaged: its checksum does not match');
+        ctl.close();
+        return;
+      }
+      const v = r.value;
+      for (let i = 0; i < v.length; i++) c = TABLE[(c ^ v[i]) & 0xff] ^ (c >>> 8);
+      n += v.length;
+      ctl.enqueue(v);
+    },
+    cancel(why) { return reader.cancel(why); },
+  });
 }

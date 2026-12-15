@@ -32,6 +32,26 @@ test('a gzip (as a report sends a save): unpacked and sorted again', async () =>
   const r = await sortUpload(file('Matt.sav.gz', gzipSync(fakeSaveBytes(5))));
   assert.deepEqual(r.saves.map((s) => s.name), ['Matt.sav']);
   assert.equal(new Uint8Array(await (await r.saves[0].blob()).arrayBuffer())[0], fakeSaveBytes(5)[0]);
+  // A save in it is also a stream, unpacked as it is read (the vault stores it in parts: never whole in memory), with its size.
+  const bytes = fakeSaveBytes(5);
+  assert.equal(r.saves[0].size, bytes.length);
+  assert.equal(r.saves[0].from, 'gzip');
+  assert.deepEqual(new Uint8Array(await new Response(await r.saves[0].stream()).arrayBuffer()), new Uint8Array(bytes));
+  assert.match(r.notes.join(' '), /Matt\.sav\.gz was packed \(gzip\): unpacked/);
+  // Named another way: the notes say so, as before.
+  const odd = await sortUpload(file('Matt.gz', gzipSync(bytes)));
+  assert.deepEqual(odd.saves.map((s) => s.name), ['Matt.sav']);
+  assert.deepEqual(odd.noteKeys.map((n) => n.key), ['{name} was packed (gzip): unpacked', '{file} is a saved game: it is stored as {name}']);
+  // A damaged gzip is still refused with its reason.
+  const bad = gzipSync(bytes); bad.fill(0, 12, 40);
+  assert.match((await sortUpload(file('Matt.sav.gz', bad))).why ?? '', /packed \(gzip\)|not a saved game|damaged/);
+});
+
+test('a save in a zip is also a stream, unpacked as it is read', async () => {
+  const bytes = fakeSaveBytes(3);
+  const r = await sortUpload(file('Matt.zip', await writeZip([{ name: 'Matt.sav', data: bytes }])));
+  assert.equal(r.saves[0].from, 'zip');
+  assert.deepEqual(new Uint8Array(await new Response(await r.saves[0].stream()).arrayBuffer()), new Uint8Array(bytes));
 });
 
 test('a tactic uploaded as a save goes to the tactics', async () => {
