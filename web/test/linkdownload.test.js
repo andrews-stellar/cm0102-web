@@ -100,3 +100,17 @@ test('GitHub down: 502; another path: not this route\'s; POST: 405', async () =>
     assert.equal((await fetch(`${s.base}${PATH}`, { method: 'POST' })).status, 405);
   } finally { s.close(); }
 });
+
+// The first real release (link-v0.1.0, 15 December 2026): GitHub writes the spaces of the name as dots, and the release
+// also holds the .sig and latest.json; link-updates holds only latest.json.
+test('the real release\'s shape: CM0102.app.Link_0.1.0_x64-setup.exe, not its .sig or latest.json', async () => {
+  const s = await setup({ releases: [
+    { tag_name: 'link-v0.1.0', draft: false, prerelease: false, assets: [asset(21, 'CM0102.app.Link_0.1.0_x64-setup.exe'), asset(22, 'CM0102.app.Link_0.1.0_x64-setup.exe.sig'), asset(23, 'latest.json')] },
+    { tag_name: 'link-updates', draft: false, prerelease: false, assets: [asset(24, 'latest.json')] },
+  ] });
+  try {
+    const r = await fetch(`${s.base}${PATH}`, { method: 'HEAD' });
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-disposition'), /filename="CM0102\.app\.Link_0\.1\.0_x64-setup\.exe"/);
+  } finally { s.close(); }
+});
