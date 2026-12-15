@@ -155,3 +155,72 @@ test('C159: an installer over the size limit is skipped at the look-up, with no 
     assert.equal(s.calls.file, 1);
   } finally { s.close(); }
 });
+
+// C160 (the owner's finding): GitHub that stalls. Every request settles by the deadline, a stall counts as a failure
+// (kept a minute), and no one waits on a request that never ends.
+const never = () => new Promise(() => {});
+async function stallSetup({ stallList = false, stallFileBody = false, cachedFirst = false } = {}) {
+  let t = 1e9, stall = !cachedFirst && stallList;
+  const calls = { list: 0, file: 0 };
+  const github = async (url) => {
+    if (url.includes('/releases')) {
+      calls.list++;
+      if (stall) return never();
+      return Response.json([RELEASES[3]]);
+    }
+    calls.file++;
+    if (stallFileBody) return { ok: true, status: 200, arrayBuffer: never, json: never, body: null };
+    return new Response(EXE);
+  };
+  const dl = createLinkDownload({ fetch: github, now: () => t, timeoutMs: 200 });
+  const server = http.createServer((req, res) => dl.handle(req, res, new URL(req.url, 'http://x')));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}${PATH}`;
+  return { url, calls, stallNow: () => { stall = true; }, later: (ms) => { t += ms; }, close: () => { server.closeAllConnections(); server.close(); } };
+}
+const timed = async (f) => { const t0 = Date.now(); const r = await f(); return { r, ms: Date.now() - t0 }; };
+const soon = () => ({ signal: AbortSignal.timeout(3000) });     // the test's own limit: a request that never ends fails
+
+test('C160 (1): a stalled look-up with an installer known: the known one, within the deadline', async () => {
+  const s = await stallSetup({ stallList: true, cachedFirst: true });
+  try {
+    assert.equal((await fetch(s.url, soon())).status, 200);
+    s.stallNow();
+    s.later(LOOKUP_MS);
+    const { r, ms } = await timed(() => fetch(s.url, soon()));
+    assert.equal(r.status, 200);
+    assert.ok(ms < 2000, `${ms} ms`);
+  } finally { s.close(); }
+});
+
+test('C160 (2): a stalled look-up with none known: 502 within the deadline (the page then links to GitHub)', async () => {
+  const s = await stallSetup({ stallList: true });
+  try {
+    const { r, ms } = await timed(() => fetch(s.url, { method: 'HEAD', ...soon() }));
+    assert.equal(r.status, 502);
+    assert.ok(ms < 2000, `${ms} ms`);
+    const again = await timed(() => fetch(s.url, { method: 'HEAD', ...soon() }));
+    assert.equal(again.r.status, 502);
+    assert.ok(again.ms < 150, `kept a minute: ${again.ms} ms`);
+    assert.equal(s.calls.list, 1);
+  } finally { s.close(); }
+});
+
+test('C160 (3): a stalled body of the installer: 502 within the deadline', async () => {
+  const s = await stallSetup({ stallFileBody: true });
+  try {
+    const { r, ms } = await timed(() => fetch(s.url, soon()));
+    assert.equal(r.status, 502);
+    assert.ok(ms < 2000, `${ms} ms`);
+  } finally { s.close(); }
+});
+
+test('C160 (4): many requests during a stall all settle by the deadline', async () => {
+  const s = await stallSetup({ stallList: true });
+  try {
+    const t0 = Date.now();
+    const all = await Promise.all(Array.from({ length: 6 }, () => fetch(s.url, { method: 'HEAD', ...soon() }).then((r) => r.status)));
+    assert.deepEqual(all, [502, 502, 502, 502, 502, 502]);
+    assert.ok(Date.now() - t0 < 2000);
+  } finally { s.close(); }
+});
