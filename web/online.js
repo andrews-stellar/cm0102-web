@@ -187,17 +187,21 @@ export function createOnline({ base = '', hostPass = async () => null, version =
 
   // ---- the host's relay connection ----
   const relay = { code: '', token: '', ws: null, open: false, resumed: false, retry: 1000, timer: null, stopped: true, waking: null,
-    channels: new Map(), incoming: [], lastFrame: 0, pinger: null };
+    channels: new Map(), incoming: [], lastFrame: 0, pinger: null, fails: 0 };
   function hostConnect() {
     if (relay.stopped || !relay.code) return;
     let ws;
+    const t0 = now();
     try { ws = new WebSocket(`${wsBase()}/v1/games/${relay.code}/relay?role=host&token=${encodeURIComponent(relay.token)}&resume=1`); }
-    catch { hostRetry(); return; }
+    catch (e) { log(`online: host relay: the browser would not open the socket (${e?.name ?? 'error'}: ${e?.message ?? ''})`); relay.fails++; hostRetry(); return; }
     ws.binaryType = 'arraybuffer';
     relay.ws = ws, relay.open = false, relay.resumed = false;
     ws.onopen = () => {
       if (relay.ws !== ws) { try { ws.close(1000); } catch { /* closed */ } return; }   // stopped or replaced meanwhile
       relay.open = true, relay.retry = 1000;
+      if (relay.fails) log(`online: host relay: open again after ${relay.fails} failed tries`);
+      else log(`online: host relay: open (${now() - t0} ms)`);
+      relay.fails = 0;
       const got = {};
       for (const [ch, l] of relay.channels) if (!l.ended) got[ch] = l.got ?? 0;
       ws.send(JSON.stringify({ t: 'resume', got }));
@@ -211,6 +215,10 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     };
     const closed = (e) => {
       if (relay.ws !== ws) return;
+      if (!relay.open) {
+        relay.fails++;
+        if (relay.fails <= 3 || relay.fails % 10 === 0) log(`online: host relay: closed before open (code ${e.code}, try ${relay.fails})`);
+      } else log(`online: host relay: closed (code ${e.code})`);
       relay.ws = null, relay.open = false, relay.resumed = false;
       if (e.code === 4001 || e.code === 4004 || relay.stopped) {                       // replaced, or the game closed
         for (const l of relay.channels.values()) l.ended = true;
@@ -337,13 +345,16 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       if (r.code === 'version_mismatch') j.hostVersion = r.json?.hostVersion ?? '';
       return;
     }
+    log(`online: join ${j.code}: the lobby gave a ticket; opening the relay socket`);
+    const t0 = now();
     let ws;
     try { ws = new WebSocket(`${wsBase()}/v1/games/${j.code}/relay?role=manager&ticket=${encodeURIComponent(r.json.ticket)}`); }
-    catch { j.state = RJ.RELAY_DOWN; return; }
+    catch (e) { log(`online: join ${j.code}: the browser would not open the relay socket (${e?.name ?? 'error'}: ${e?.message ?? ''})`); j.state = RJ.RELAY_DOWN; return; }
     ws.binaryType = 'arraybuffer';
     const l = newLink({ kind: 'join', ws, open: false, pending: [], pendingBytes: 0, timer: null, lastFrame: 0, hostAway: false });
     ws.onopen = () => {
       l.open = true;
+      log(`online: join ${j.code}: the relay socket is open (${now() - t0} ms)`);
       if (j.cancelled) { ws.close(1000); return; }
       j.link = l.id, j.state = RJ.OK;
       l.pinger = setInterval?.(() => { if (l.open && now() - l.lastFrame >= PING_MS) { ws.send('ping'); l.lastFrame = now(); } }, PING_MS);
@@ -354,11 +365,32 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       else if (e.data === '{"t":"back"}') l.hostAway = false;
     };
     ws.onclose = (e) => {
+      const before = !l.open;
       l.open = false, l.ended = true, l.closeCode = e.code;
       clearInterval?.(l.pinger);
-      if (j.state < 0) j.state = RJ.RELAY_DOWN;        // refused before the upgrade: host away, full or a used ticket
+      if (before && !l.told) {
+        l.told = true;
+        log(`online: join ${j.code}: the relay refused the socket (code ${e.code}, ${now() - t0} ms)`);
+        if (j.state < 0) whyRefused(j);                // a browser cannot read why: the relay says (relay-state)
+      } else if (!before) log(`online: join ${j.code}: the relay socket closed (code ${e.code})`);
     };
     ws.onerror = () => { if (!l.open) ws.onclose({ code: 1006 }); };
+  }
+  // After a refused socket: host away or not connected, no seat, the game gone, or (the relay says all is well, or does
+  // not answer) the relay does not answer this browser.
+  async function whyRefused(j) {
+    const r = await call('GET', `/v1/games/${j.code}/relay-state`);
+    if (j.cancelled || j.state >= 0) return;
+    if (r.result === LH.OK) {
+      log(`online: join ${j.code}: relay-state host ${r.json?.host} seats ${r.json?.seats}`);
+      j.state = r.json?.host !== 'connected' ? RJ.HOST_AWAY : r.json?.seats === 0 ? RJ.FULL : RJ.RELAY_DOWN;
+    } else if (r.result === LH.API_ERROR && r.code === 'unknown_game') {
+      log(`online: join ${j.code}: relay-state: the game is gone`);
+      j.state = RJ.GONE;
+    } else {
+      log(`online: join ${j.code}: relay-state did not answer (${r.code || r.result})`);
+      j.state = RJ.RELAY_DOWN;
+    }
   }
   const setInterval = globalThis.setInterval?.bind(globalThis), clearInterval = globalThis.clearInterval?.bind(globalThis);
 
@@ -372,7 +404,9 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       cfg.invite = c, cfg.pendingLink = `cm0102://join/${c}/`;
       return true;
     },
-    hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal, offline: hostOff }),
+    // relayDown: the host's relay connection failed 3 times in a row: friends cannot reach the game (onlineui.js says so).
+    hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal, offline: hostOff,
+      relayDown: !relay.stopped && !relay.open && relay.fails >= 3 }),
     hostAway: () => [...links.values()].some((l) => l.kind === 'join' && !l.ended && l.hostAway),
 
     // ---- the engine (Module.cmOnline) ----
@@ -420,7 +454,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     relayHost(code, token) {
       if (relay.code === code && relay.token === token && !relay.stopped) return;
       self.relayHostStop(false);
-      Object.assign(relay, { code, token, stopped: false, retry: 1000 });
+      Object.assign(relay, { code, token, stopped: false, retry: 1000, fails: 0 });
       hostConnect();
       relay.pinger = setInterval?.(() => { if (relay.open && now() - relay.lastFrame >= PING_MS) { relay.ws.send('ping'); relay.lastFrame = now(); } }, PING_MS);
     },

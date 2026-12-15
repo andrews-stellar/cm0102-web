@@ -400,6 +400,16 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       return;
     }
     if (parts[3] === 'relay') { req.resume(); fail(req, res, 'upgrade_required'); return; }
+    // Whether a friend can join now, and why not: a browser cannot read why the relay refused its socket (the owner's
+    // report of 15 December 2026, "the relay does not answer"), so the page asks here after a refused socket.
+    if (parts[3] === 'relay-state') {
+      req.resume();
+      if (method !== 'GET') { fail(req, res, 'method_not_allowed'); return; }
+      if (!g) { fail(req, res, 'unknown_game'); return; }
+      const host = g.host && !g.awayUntil ? 'connected' : g.awayUntil > now() ? 'away' : 'not_connected';
+      json(req, res, 200, { host, seats: Math.max(0, MAX_MANAGERS - g.managers.size) });
+      return;
+    }
     req.resume();
     fail(req, res, 'not_found');
   }

@@ -67,6 +67,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       : a === 'phone-locked' ? t('Hosting from a phone is an experiment: Club Legends try it first.')
         : t('Club Legends host online games now; members later.');
   }
+  const relayDownText = () => t('Your friends cannot reach your game now: this page cannot connect to the relay. It keeps trying; check your internet connection and keep this page open.');
   const offlineText = () => t('Your game is a network game, but Online play is off, so it is not online: turn Online play on in Bosman Edition Options, Network tab.');
   // Why a hosted game is not open online (online.js host states 3 to 5, and the host pass's refusals).
   function outcomeText(info) {
@@ -104,7 +105,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
         <p class="row"><input id="online-link" readonly value="${esc(inviteUrl(info.code))}" data-raw>
         <button type="button" id="online-copy">${esc(t('Copy link'))}</button></p>
         <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
-        <p class="small"><b>${esc(t('Keep this page open while your friends play: closing it ends the game for them.'))}</b></p>${phoneLines}`;
+        <p class="small"><b>${esc(t('Keep this page open while your friends play: closing it ends the game for them.'))}</b></p>${phoneLines}
+        ${info.relayDown ? `<p class="small bad" id="online-relay-down">${esc(relayDownText())}</p>` : ''}`;
     } else if (info.state === 1) status = `<p class="small">${esc(t('Opening your game online…'))}</p>`;
     else if (info.state === 3 || info.state === 4 || info.state === 5) status = `<p class="small bad">${esc(outcomeText(info))}</p>`;
     else {
@@ -189,11 +191,13 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
 
   // Each outcome of hosting is also a toast, so the host learns it without opening Settings (the owner's report of 15
   // December 2026: no link and no reason). Registering again between tries (state 1) is no new outcome.
-  let lastState = -1, lastOutcome = '';
+  let lastState = -1, lastOutcome = '', relayToast = false;
   setInterval(() => {
     phoneHost?.tick();
     const info = online.hostInfo();
-    const key = `${info.state}:${info.refusal ?? ''}:${info.offline ? 1 : 0}`;
+    const key = `${info.state}:${info.refusal ?? ''}:${info.offline ? 1 : 0}:${info.relayDown ? 1 : 0}`;
+    if (info.relayDown && !relayToast) toast(relayDownText(), { kind: 'bad', ms: 9000 });
+    relayToast = Boolean(info.relayDown);
     if (key !== lastState) { lastState = key; if (!panel?.closest('[hidden]')) draw(); }
     const outcome = info.offline ? 'offline' : info.state === 2 && info.code ? `open:${info.code}`
       : info.state >= 3 && info.state <= 5 ? `${info.state}:${info.refusal ?? ''}` : info.state === 6 || info.state === 0 ? '' : lastOutcome;
