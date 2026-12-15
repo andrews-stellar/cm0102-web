@@ -18,13 +18,25 @@ export const PATH = '/download/link-windows';
 export const LOOKUP_MS = 10 * 60000;
 export const MAX_BYTES = 64 << 20;
 export const RATE = 10, RATE_MS = 60000, ADDRESSES = 5000, HEAD_RATE = 60;
-export const FAIL_MS = 60000;                       // a failed look-up is kept this long (review C158)
+export const FAIL_MS = 60000;                       // a failed look-up or download is kept this long (review C158)
+export const TIMEOUT_MS = 15000;                    // each call to GitHub, its body read included (review C160)
 const TAG = /^link-v\d/;
 
 export function createLinkDownload({ repo = 'mikepenzin/cm0102-web', fetch = globalThis.fetch, now = () => Date.now(), log = () => {},
-  api = 'https://api.github.com' } = {}) {
+  api = 'https://api.github.com', timeoutMs = TIMEOUT_MS } = {}) {
+  // A call to GitHub with its body read, ended at the deadline whatever GitHub does (review C160): the signal stops the
+  // request, the race stops a body read that a stalled stream would never end.
+  function withDeadline(what, run) {
+    const ctrl = new AbortController();
+    let timer;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => { ctrl.abort(); reject(new Error(`GitHub did not answer ${what} in ${timeoutMs} ms`)); }, timeoutMs);
+      timer.unref?.();
+    });
+    return Promise.race([run(ctrl.signal), deadline]).finally(() => clearTimeout(timer));
+  }
   let release = { at: -Infinity, asset: null, asking: null, failedAt: -Infinity, failure: null };   // asset: { id, name, url, size } or null
-  let file = { id: null, bytes: null, getting: null };
+  let file = { id: null, bytes: null, getting: null, failedAt: -Infinity, failure: null };
   const rates = new Map(), headRates = new Map();
 
   // GETs: RATE a minute from one address; HEADs (the page's question, once a page load): HEAD_RATE (review C158).
@@ -41,9 +53,11 @@ export function createLinkDownload({ repo = 'mikepenzin/cm0102-web', fetch = glo
   }
 
   async function lookUp() {
-    const res = await fetch(`${api}/repos/${repo}/releases?per_page=30`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'cm0102-web' } });
-    if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-    const list = await res.json();
+    const list = await withDeadline('the releases', async (signal) => {
+      const res = await fetch(`${api}/repos/${repo}/releases?per_page=30`, { signal, headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'cm0102-web' } });
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      return res.json();
+    });
     for (const r of Array.isArray(list) ? list : []) {       // newest first
       if (r.draft || r.prerelease || !TAG.test(r.tag_name ?? '')) continue;
       // Never one over MAX_BYTES (review C159): it would be downloaded and refused at each request.
@@ -69,16 +83,17 @@ export function createLinkDownload({ repo = 'mikepenzin/cm0102-web', fetch = glo
   function bytesOf(asset) {
     if (file.id === asset.id && file.bytes) return Promise.resolve(file.bytes);
     if (file.id === asset.id && file.getting) return file.getting;
-    const getting = (async () => {
-      const res = await fetch(asset.url, { headers: { Accept: 'application/octet-stream', 'User-Agent': 'cm0102-web' } });
+    if (file.id === asset.id && now() - file.failedAt < FAIL_MS) return Promise.reject(file.failure);   // C158, C160
+    const getting = withDeadline(asset.name, async (signal) => {
+      const res = await fetch(asset.url, { signal, headers: { Accept: 'application/octet-stream', 'User-Agent': 'cm0102-web' } });
       if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${asset.name}`);
       const b = Buffer.from(await res.arrayBuffer());
       if (b.length > MAX_BYTES) throw new Error(`${asset.name} is ${b.length} bytes`);
       return b;
-    })();
-    file = { id: asset.id, bytes: null, getting };
-    getting.then((b) => { if (file.getting === getting) file = { id: asset.id, bytes: b, getting: null }; },
-      () => { if (file.getting === getting) file = { id: null, bytes: null, getting: null }; });
+    });
+    file = { id: asset.id, bytes: null, getting, failedAt: -Infinity, failure: null };
+    getting.then((b) => { if (file.getting === getting) file = { id: asset.id, bytes: b, getting: null, failedAt: -Infinity, failure: null }; },
+      (err) => { if (file.getting === getting) file = { id: asset.id, bytes: null, getting: null, failedAt: now(), failure: err }; });
     return getting;
   }
 
