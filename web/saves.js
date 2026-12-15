@@ -7,7 +7,7 @@
 // folder, which the browser build does not use). A save in progress is temp_save_file.sav, renamed when it is done;
 // older copies are in backups/ (option save_backups).
 import { openModal } from './modal.js';
-import { ownable, toStoredBlob } from './disk.js';
+import { ownable, pieceStream, storageCopiesFiles, toStoredBlob } from './disk.js';
 import { zipOfBlobs } from './zip.js';
 import { sortUpload } from './upload.js';
 import { TACTICS_DIR, listTactics, tacticName } from './tactics.js';
@@ -277,23 +277,65 @@ export function saveProblem(bytes, total = bytes.length) {
 export function checkSave(bytes, total = bytes.length) { return saveProblem(bytes, total)?.message ?? null; }
 
 // A save from outside (an uploaded File, a cloud download: a Blob) into the save folder under name. It is checked by its
-// header alone. With the vault it goes to the browser's storage as it is (vault.adopt) and is never in the page's memory:
-// the page once read the whole file and copied it into the user folder, 3.4 GB in the tab for a save of 690 MB (15
-// November 2026). Without the vault it is a file in memory, as before. Resolves to null, or to why it is not a save
-// (storeSaveProblem: as saveProblem gives it, for the page's translation).
+// header alone. With the vault it goes to the browser's storage and is never whole in the page's memory: the page once
+// read the whole file and copied it into the user folder, 3.4 GB in the tab for a save of 690 MB (15 November 2026).
+// Where the storage copies a file's bytes it gets the Blob as it is; where it keeps only a reference to the file
+// (Chromium, WebKit: disk.js storageCopiesFiles) it gets the bytes in parts of 4 MB as they are read (vault.adoptStream),
+// not a copy of the whole Blob: WebKit made that copy (disk.js ownable, new Response(…).blob()) in the tab's memory, and
+// two iPhones closed the tab at the upload of a 646 MB save (15 December 2026; web/test/upload-memory-check.mjs: 3.1 GB
+// more in the tab). Without the vault it is a file in memory, as before. Resolves to null, or to why it is not a save
+// (storeSaveProblem: as saveProblem gives it, for the page's translation). onWay(way): the way it took, for the log;
+// onBytes(n): the bytes stored so far, in parts.
 export async function storeSave(FS, name, blob, opts) { return (await storeSaveProblem(FS, name, blob, opts))?.message ?? null; }
-export async function storeSaveProblem(FS, name, blob, { mtime = Date.now(), owned = false } = {}) {
+export async function storeSaveProblem(FS, name, blob, { mtime = Date.now(), owned = false, onWay = () => {}, onBytes = () => {} } = {}) {
   const why = saveProblem(new Uint8Array(await blob.slice(0, HEADER).arrayBuffer()), blob.size);
   if (why) return why;
   const path = `${SAVE_DIR}/${name}`;
-  // The vault keeps the Blob's bytes, not a reference to a file they came from (disk.js, ownable: an uploaded save, in
-  // Chromium, was a reference to the player's file, and broke when that file was deleted). owned: made for it already.
-  if (vaultRef?.active) await vaultRef.adopt(path, owned ? blob : await ownable(blob), mtime);
-  else {
+  if (vaultRef?.active) {
+    // The vault keeps the Blob's bytes, not a reference to a file they came from (disk.js: an uploaded save, in
+    // Chromium, was a reference to the player's file, and broke when that file was deleted). owned: made for it already.
+    if (owned || await storageCopiesFiles()) {
+      onWay(owned ? 'as it is (made for the storage)' : 'as it is (the browser\'s storage copies files)');
+      await vaultRef.adopt(path, blob, mtime);
+    } else if (typeof vaultRef.adoptStream === 'function') {
+      onWay('in parts of 4 MB as it is read (the browser\'s storage keeps references to files)');
+      return vaultRef.adoptStream(path, pieceStream(blob), mtime, (head, size) => saveProblem(head.subarray(0, Math.min(head.length, HEADER)), size), onBytes);
+    } else {
+      onWay('a copy the browser makes');
+      await vaultRef.adopt(path, await ownable(blob), mtime);
+    }
+  } else {
+    onWay('into the user folder, in memory (no vault)');
     FS.writeFile(path, new Uint8Array(await blob.arrayBuffer()), { canOwn: true });   // the file system takes the array, no copy
     try { FS.utime(path, mtime, mtime); } catch { /* an older file system: the time of the copy */ }
   }
   return null;
+}
+
+// One save of an upload (upload.js sortUpload: { name, size, blob(), stream?(), from? }) into the save folder under
+// name, with a line in the log for each step (its size, the way, how far it got, stored or not), so a report of a tab
+// that closed during an upload shows where it stopped. A save in a zip or a gzip comes as a stream where the vault takes
+// parts: unpacked as it is read, never whole in the page's memory. Resolves to null, or to why it is not a save (as
+// saveProblem gives it); throws when it could not be stored (the log says so first).
+export async function storeUploadedSave(FS, name, one, { log = () => {} } = {}) {
+  const say = (line) => log(`page: upload: ${name}: ${line}`);
+  const start = Date.now(), secs = () => `${((Date.now() - start) / 1000).toFixed(1)} s`;
+  let next = 128 << 20;
+  const onBytes = (n) => { if (n >= next) { say(`${mb(n)} stored so far, ${secs()}`); next += 128 << 20; } };
+  const onWay = (way) => say(`${mb(one.size)}${one.from ? ` (in a ${one.from})` : ''}, the way: ${way}`);
+  let why;
+  try {
+    if (one.stream && vaultRef?.active && typeof vaultRef.adoptStream === 'function') {
+      onWay('in parts of 4 MB as it is unpacked');
+      why = await vaultRef.adoptStream(`${SAVE_DIR}/${name}`, await one.stream(), Date.now(),
+        (head, size) => saveProblem(head.subarray(0, Math.min(head.length, HEADER)), size), onBytes);
+    } else why = await storeSaveProblem(FS, name, await one.blob(), { onWay, onBytes });
+  } catch (err) {
+    say(`failed after ${secs()}: ${errorDetail(err)}`);
+    throw err;
+  }
+  say(why ? `refused after ${secs()}: ${why.message}` : `stored in ${secs()}`);
+  return why;
 }
 
 // A save that comes as a stream (a cloud download, unpacked as it comes) into the save folder under name. With the
@@ -722,7 +764,7 @@ export function mountSavesPanel({ FS, sync, log, cloud = () => null, promo = () 
         const label = one.name === file.name ? file.name : { key: '{name} (in {zip})', vars: { name: one.name, zip: file.name } };
         if (one.size > 50 << 20) say({ key: 'Storing {name} ({size})…', vars: { name: label, size: mb(one.size) } });
         let why;
-        try { why = await storeSaveProblem(FS, name, await one.blob()); } catch (err) {
+        try { why = await storeUploadedSave(FS, name, one, { log }); } catch (err) {
           why = { key: 'it was not stored: {why}', vars: { why: errText(err) } };
           log(`page: the upload of ${one.name} (${mb(one.size)}) was not stored: ${errorDetail(err)}`);
         }

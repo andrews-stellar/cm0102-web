@@ -101,6 +101,23 @@ export async function toStoredBlob(stream) {
   return { blob: await new Response(stream).blob(), done: async () => {}, onDisk: false, owned: true };
 }
 
+// A Blob as a stream read a piece at a time, only as the reader asks (slice, arrayBuffer): WebKit's blob.stream() reads
+// a file ahead, as fast as the disk gives it, while the reader waits for the browser's storage, and a 646 MB save was
+// then in the tab's memory as the vault stored it (web/test/upload-memory-check.mjs: 700 MB more in the tab, 52 MB in
+// pieces). piece: the bytes of a read (a packed file's smaller, so what one piece unpacks to stays small).
+export function pieceStream(blob, piece = 4 << 20) {
+  let at = 0;
+  return new ReadableStream({
+    async pull(ctl) {
+      if (at >= blob.size) { ctl.close(); return; }
+      const end = Math.min(blob.size, at + piece);
+      const bytes = new Uint8Array(await blob.slice(at, end).arrayBuffer());
+      at = end;
+      ctl.enqueue(bytes);
+    },
+  }, { highWaterMark: 0 });
+}
+
 // Files left by a visit that ended in the middle (a closed tab): those older than an hour go (a younger one may be
 // another tab's work in progress).
 export async function sweepDisk({ olderThan = 3600e3 } = {}) {

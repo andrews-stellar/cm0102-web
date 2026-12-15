@@ -12,7 +12,8 @@
 import { DATA_SET_FILES } from './dataset.js';
 import { SAVE_HEADER, saveProblem } from './saves.js';
 import { readyTactic } from './tactics.js';
-import { zipBlobEntries, zipBlobEntry } from './zip.js';
+import { PACKED_PIECE, zipBlobEntries, zipBlobEntry, zipStreamEntry } from './zip.js';
+import { pieceStream } from './disk.js';
 
 const SETS = new Set(DATA_SET_FILES);
 const base = (path) => String(path).split(/[\\/]/).pop();
@@ -59,7 +60,23 @@ function kindOf(head, name) {
   return null;
 }
 
-// The upload sorted: { saves: [{ name, size, blob() }], tactics: [{ name, bytes }], notes: [text], why: text or null }.
+// The first n bytes of a stream (fewer when it is shorter); the rest is not read.
+async function firstBytes(stream, n) {
+  const reader = stream.getReader(), out = new Uint8Array(n);
+  let got = 0;
+  try {
+    while (got < n) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const take = Math.min(n - got, value.length);
+      out.set(value.subarray(0, take), got);
+      got += take;
+    }
+  } finally { reader.cancel().catch(() => {}); }
+  return out.subarray(0, got);
+}
+
+// The upload sorted: { saves: [{ name, size, blob(), stream?(), from? }], tactics: [{ name, bytes }], notes: [text], why: text or null }.
 // why: why nothing in it was taken, with what to do. For the page's translation: noteKeys ([{ key, vars }], one per
 // note), whyKey and whyVars.
 export async function sortUpload(file, depth = 0) {
@@ -73,7 +90,7 @@ export async function sortUpload(file, depth = 0) {
     try { entries = await zipBlobEntries(file); } catch (e) { return refuse(out, e); }
     const files = entries.filter((e) => !e.name.endsWith('/'));
     for (const e of files) {
-      if (/\.sav$/i.test(e.name) && !/(^|\/)backups\//i.test(e.name)) out.saves.push({ name: base(e.name), size: e.size, blob: () => zipBlobEntry(file, e) });
+      if (/\.sav$/i.test(e.name) && !/(^|\/)backups\//i.test(e.name)) out.saves.push({ name: base(e.name), size: e.size, blob: () => zipBlobEntry(file, e), stream: () => zipStreamEntry(file, e), from: 'zip' });
       else if (/\.(tct|pct)$/i.test(e.name) && e.size < 65536) {
         const t = readyTactic(new Uint8Array(await (await zipBlobEntry(file, e)).arrayBuffer()));
         if (!t.why) out.tactics.push({ name: base(e.name).replace(/\.pct$/i, '.tct'), bytes: t.bytes });
@@ -92,10 +109,38 @@ export async function sortUpload(file, depth = 0) {
   }
 
   if (starts(head, 0x1f, 0x8b) && depth === 0) {                                   // a gzip: unpacked, then sorted again
+    // A save in it (its first bytes unpacked say so) is unpacked only when it is stored, as it is read (stream): never
+    // whole in the page's memory (an iPhone, 15 December 2026). Its size: the gzip's last four bytes (below 4 GB).
+    // A damage further on shows only as the rest is read: its error gets the reason the page translates (review C164),
+    // not the browser's own English.
+    const unpack = () => {
+      const reader = pieceStream(file, PACKED_PIECE).pipeThrough(new DecompressionStream('gzip')).getReader();
+      return new ReadableStream({
+        async pull(ctl) {
+          let r;
+          try { r = await reader.read(); } catch {
+            const why = text({ key: 'it is packed (gzip) and does not unpack: it is damaged' });
+            throw Object.assign(new Error(why.message), { key: why.key });
+          }
+          if (r.done) ctl.close(); else ctl.enqueue(r.value);
+        },
+        cancel(why) { return reader.cancel(why); },
+      });
+    };
+    const name = file.name.replace(/\.gz$/i, '') || 'uploaded save.sav';
+    let first = null;
+    try { first = await firstBytes(unpack(), Math.max(SAVE_HEADER, 4096)); } catch { /* the whole unpack below says why */ }
+    const size = file.size >= 18 ? new DataView(await file.slice(file.size - 4).arrayBuffer()).getUint32(0, true) : 0;
+    if (first && !saveProblem(first, size)) {
+      note(out, { key: '{name} was packed (gzip): unpacked', vars: { name: file.name } });
+      const as = saveFileName(name);
+      if (as !== base(name)) note(out, { key: '{file} is a saved game: it is stored as {name}', vars: { file: name, name: as } });
+      out.saves.push({ name: as, size, blob: () => new Response(unpack()).blob(), stream: unpack, from: 'gzip' });
+      return out;
+    }
     let inner;
     try { inner = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).blob(); }
     catch { return refuse(out, text({ key: 'it is packed (gzip) and does not unpack: it is damaged' })); }
-    const name = file.name.replace(/\.gz$/i, '') || 'uploaded save.sav';
     const sorted = await sortUpload(new File([inner], name), 1);
     const packed = text({ key: '{name} was packed (gzip): unpacked', vars: { name: file.name } });
     sorted.notes.unshift(packed.message);

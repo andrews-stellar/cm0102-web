@@ -512,8 +512,9 @@ export function createVault({ FS: fsOrGetter, log = () => {}, idb = globalThis.i
   // A file that comes as a stream (a cloud download) straight into the vault, in parts of PIECE bytes written as it comes:
   // never more than a part of it in the page's memory (an iPhone, 18 November 2026: a 446 MB cloud save as one Blob,
   // and iOS closed the tab). check(head, size): why the file is refused (its first bytes, at most a part, and its size),
-  // or null. Resolves to why, or null once it is stored and the user folder has its placeholder.
-  async function adoptStream(path, stream, mtime = Date.now(), check = () => null) {
+  // or null. Resolves to why, or null once it is stored and the user folder has its placeholder. onBytes(size): after
+  // each part is stored, the bytes stored so far (the upload's log).
+  async function adoptStream(path, stream, mtime = Date.now(), check = () => null, onBytes = () => {}) {
     const id = newPartsId();
     writing.add(id);
     const reader = stream.getReader();
@@ -525,6 +526,7 @@ export function createVault({ FS: fsOrGetter, log = () => {}, idb = globalThis.i
       await put(partKey(id, n), { part: true, blob: new Blob([part]) });
       n++;
       fill = 0;
+      onBytes(size);
     };
     try {
       for (;;) {
