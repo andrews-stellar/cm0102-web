@@ -1592,7 +1592,6 @@ export default {
   "Opening your game online…": "Åbner dit spil online…",
   "The online list did not take your game ({why}).": "Onlinelisten tog ikke imod dit spil ({why}).",
   "Online games are not available now, try again later.": "Onlinespil er ikke tilgængelige lige nu, prøv igen senere.",
-  "In the game, click Network Play, then Start Network Game. Your invite link shows here.": "Klik i spillet på Network Play og derefter Start Network Game. Dit invitationslink vises her.",
   "Friends on the PC game may join": "Venner med pc-spillet må være med",
   "For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.": "For venner, der spiller det almindelige pc-spil (3.9.68). De skal bruge CM01/02.app Link til Windows. Ikke testet med den rigtige 3.9.68.",
   "Host a game": "Opret et spil",
@@ -1619,4 +1618,10 @@ export default {
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Sæt Lås automatisk til Aldrig, mens du er vært (iPhone: Indstillinger, Skærm & lysstyrke, Lås automatisk).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Hvis telefonen lukker denne side, går spillet tilbage til dit sidst gemte spil: gem ofte.",
   "Joining loads the page again: anything not saved since your last save is lost. Join now?": "At gå med genindlæser siden: alt, der ikke er gemt siden din sidste gemning, går tabt. Gå med nu?",
+  "Your game is a network game, but Online play is off, so it is not online: turn Online play on in Bosman Edition Options, Network tab.": "Dit spil er et netværksspil, men Online play er slået fra, så det er ikke online: Slå Online play til i Bosman Edition Options, fanen Network.",
+  "Online games are not available right now. Your game tries again by itself every minute.": "Onlinespil er ikke tilgængelige lige nu. Dit spil prøver selv igen hvert minut.",
+  "Sign in to host a game online.": "Log ind for at være vært for et spil online.",
+  "To host: on the start screen, click Network Play, then Start Network Game for a new career or Restore Network Game for a saved one. Your invite link shows here.": "Sådan er du vært: Klik på startskærmen på Network Play og derefter Start Network Game for en ny karriere eller Restore Network Game for en gemt. Dit invitationslink vises her.",
+  "A career you opened with Restore Saved Game is not hosted. To host it: Game Options, Save Game; then Game Options, Restart Game; then, on the start screen, Network Play, Restore Network Game.": "En karriere, du åbnede med Restore Saved Game, er ikke online. Sådan bliver du vært for den: Game Options, Save Game; derefter Game Options, Restart Game; derefter på startskærmen Network Play, Restore Network Game.",
+  "Your game is open online: Settings, Online has the invite link.": "Dit spil er åbent online: Invitationslinket står under Indstillinger, Online.",
 };

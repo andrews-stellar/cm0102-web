@@ -1592,7 +1592,6 @@ export default {
   "Opening your game online…": "Je spel wordt online geopend…",
   "The online list did not take your game ({why}).": "De online lijst heeft je spel niet aangenomen ({why}).",
   "Online games are not available now, try again later.": "Online spellen zijn nu niet beschikbaar, probeer het later opnieuw.",
-  "In the game, click Network Play, then Start Network Game. Your invite link shows here.": "Klik in het spel op Network Play en dan op Start Network Game. Je uitnodigingslink staat dan hier.",
   "Friends on the PC game may join": "Vrienden met het pc-spel mogen meedoen",
   "For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.": "Voor vrienden die het gewone pc-spel (3.9.68) spelen. Ze hebben CM01/02.app Link voor Windows nodig. Niet getest met de echte 3.9.68.",
   "Host a game": "Een spel starten",
@@ -1619,4 +1618,10 @@ export default {
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Zet Automatisch slot op Nooit terwijl je host (iPhone: Instellingen, Beeldscherm en helderheid, Automatisch slot).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Als de telefoon deze pagina sluit, gaat het spel terug naar je laatste opslag: sla vaak op.",
   "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Meedoen laadt de pagina opnieuw: alles wat sinds je laatste opslag niet is opgeslagen, gaat verloren. Nu meedoen?",
+  "Your game is a network game, but Online play is off, so it is not online: turn Online play on in Bosman Edition Options, Network tab.": "Je spel is een netwerkspel, maar Online play staat uit, dus het staat niet online: zet Online play aan in Bosman Edition Options, tabblad Network.",
+  "Online games are not available right now. Your game tries again by itself every minute.": "Online spellen zijn nu niet beschikbaar. Je spel probeert het elke minuut vanzelf opnieuw.",
+  "Sign in to host a game online.": "Log in om een spel online te hosten.",
+  "To host: on the start screen, click Network Play, then Start Network Game for a new career or Restore Network Game for a saved one. Your invite link shows here.": "Hosten: klik op het startscherm op Network Play en dan op Start Network Game voor een nieuwe carrière of op Restore Network Game voor een opgeslagen. Je uitnodigingslink staat dan hier.",
+  "A career you opened with Restore Saved Game is not hosted. To host it: Game Options, Save Game; then Game Options, Restart Game; then, on the start screen, Network Play, Restore Network Game.": "Een carrière die je met Restore Saved Game opende, wordt niet gehost. Om hem te hosten: Game Options, Save Game; dan Game Options, Restart Game; dan op het startscherm Network Play, Restore Network Game.",
+  "Your game is open online: Settings, Online has the invite link.": "Je spel staat online open: de uitnodigingslink staat bij Instellingen, Online.",
 };

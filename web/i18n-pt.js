@@ -1592,7 +1592,6 @@ export default {
   "Opening your game online…": "Abrindo sua partida online…",
   "The online list did not take your game ({why}).": "A lista online não aceitou sua partida ({why}).",
   "Online games are not available now, try again later.": "As partidas online não estão disponíveis agora, tente mais tarde.",
-  "In the game, click Network Play, then Start Network Game. Your invite link shows here.": "No jogo, clique em Network Play e depois em Start Network Game. Seu link de convite aparece aqui.",
   "Friends on the PC game may join": "Amigos do jogo de PC podem entrar",
   "For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.": "Para amigos que jogam o jogo de PC padrão (3.9.68). Eles precisam do CM01/02.app Link para Windows. Não testado com o 3.9.68 real.",
   "Host a game": "Criar uma partida",
@@ -1619,4 +1618,10 @@ export default {
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Coloque o Bloqueio Automático em Nunca enquanto for o anfitrião (iPhone: Ajustes, Tela e Brilho, Bloqueio Automático).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Se o celular fechar esta página, a partida volta ao seu último jogo salvo: salve com frequência.",
   "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Entrar recarrega a página: tudo o que não foi salvo desde o seu último jogo salvo se perde. Entrar agora?",
+  "Your game is a network game, but Online play is off, so it is not online: turn Online play on in Bosman Edition Options, Network tab.": "Sua partida é uma partida em rede, mas Online play está desligado, então ela não está online: ligue Online play em Bosman Edition Options, aba Network.",
+  "Online games are not available right now. Your game tries again by itself every minute.": "As partidas online não estão disponíveis agora. Sua partida tenta de novo sozinha a cada minuto.",
+  "Sign in to host a game online.": "Entre para hospedar uma partida online.",
+  "To host: on the start screen, click Network Play, then Start Network Game for a new career or Restore Network Game for a saved one. Your invite link shows here.": "Para hospedar: na tela inicial, clique em Network Play e depois em Start Network Game para uma carreira nova ou em Restore Network Game para uma salva. Seu link de convite aparece aqui.",
+  "A career you opened with Restore Saved Game is not hosted. To host it: Game Options, Save Game; then Game Options, Restart Game; then, on the start screen, Network Play, Restore Network Game.": "Uma carreira que você abriu com Restore Saved Game não é hospedada. Para hospedá-la: Game Options, Save Game; depois Game Options, Restart Game; depois, na tela inicial, Network Play, Restore Network Game.",
+  "Your game is open online: Settings, Online has the invite link.": "Sua partida está aberta online: Ajustes, Online tem o link de convite.",
 };

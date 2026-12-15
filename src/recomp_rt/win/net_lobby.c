@@ -198,6 +198,7 @@ static void sent(const uint8_t *p, uint32_t n, uint32_t addr, uint16_t port)
     } else if (lr_is(p, (long)n, "CM3 LIST SERVER BYE") && hosting) {
         hosting = 0;
         lobby_host_close();
+        lobby_host_offline(0);
         fprintf(stderr, "recomp: lobby: the hosted game ended\n");
     }
 }
@@ -322,6 +323,13 @@ static void tick(void)
         if (g.name[0]) lobby_host_set(&g, options_string(OPT_GAME_PASSWORD));
     } else if (hosting && !options_bool(OPT_ONLINE_PLAY)) {
         lobby_host_close();                              /* Online play went off: the entry closes */
+    }
+    static int shown_offline = 0;                        /* a host with Online play off: the page says so */
+    int offline = hosting && !options_bool(OPT_ONLINE_PLAY);
+    if (offline != shown_offline) {
+        shown_offline = offline;
+        lobby_host_offline(offline);
+        if (offline) fprintf(stderr, "recomp: lobby: this game hosts with Online play off: no online entry\n");
     }
     /* The host's relay connection follows its lobby entry. While the entry registers again, the old one stays. */
     char code[9], token[96];

@@ -1015,7 +1015,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `rules-this-game` | Settings, Options: the Rules row (where to change them, or the locked line); the game: the Rules tab's this-game column has a button for each of the six rules that can change, a confirm, and the next save carries the value in bosman_rules.dat | CI; by hand | `test/settings-check.mjs` ("rules of this game, a Club Legend", "no Club Legend", "signed out", "open"); `tests/smoke/rules_this_game_run.py` ("open: the tab offers the six rules of this game", "open: the save carries it in bosman_rules.dat", "locked: nothing is set, the save has no rules part") |
 | `backgrounds` | Settings, Options: Backgrounds; the game's background pictures | CI | `test/backgrounds-check.mjs` ("the chosen set shows its pictures", "and the pool of pics.cfg names them") |
 | `pinch-zoom` | A touch screen: a pinch zooms the game's picture | by hand | `test/sdl-check.mjs` ("a pinch out zooms the picture about the fingers") |
-| `online-play` | Settings, Online: Host a game (how to start, the invite link and code once the game is open online), with the badge while early; after the early days a member hosts and a free player sees "Hosting is for members · joining is free"; the game's Start Network Game is refused to a player who may not host | CI; by hand | `test/online-check.mjs` ("a Club Legend: Host a game, with the Early access badge", "signed out: the locked line has Sign in", "after the early days, a member hosts, with no badge", "after the early days, a free player joins"); `tests/online/browser_two_pages.mjs` |
+| `online-play` | Settings, Online: Host a game (how to start, the invite link and code once the game is open online), with the badge while early; after the early days a member hosts and a free player sees "Hosting is for members · joining is free"; the game's Start Network Game is refused to a player who may not host | CI; by hand | `test/online-check.mjs` ("a Club Legend: Host a game, with the Early access badge", "signed out: the locked line has Sign in", "after the early days, a member hosts, with no badge", "after the early days, a free player joins"); `tests/online/browser_two_pages.mjs`; each outcome of hosting in the tab and a toast: `test/online-check.mjs` ("hosting, …"), `tests/online/browser_restore_host.mjs` |
 | `online-plain-pc` | Settings, Online: "Friends on the PC game may join" (untested with real 3.9.68), the same rules | CI | `test/online-check.mjs` ("a Club Legend: the option for friends on the PC game, marked untested") |
 | `online-phone-host` | Settings, Online on a phone (iPhone, iPad, Android): Host a game marked Experimental, with the badge while early; a phone without the key sees its locked line in place of Host a game; while it hosts, "Keep this page open; switching apps pauses the game for your friends", and with no screen wake lock "Set Auto-Lock to Never while you host" | CI; by hand | `test/phonehost-check.mjs` ("an iPhone, a Club Legend: Host a game, Experimental, with the badge", "an iPhone below Club Legend: the phone's locked line", "Host a game, marked Experimental", "the screen is kept on (a wake lock), so no Auto-Lock line", "the wake lock is asked for again when the page is back", "play goes on: the friend's click while away reaches the host"; the note and the Auto-Lock line while the phone hosts, and the host away and back of an iPhone and an Android phone) |
 | `year-story` | Help, Your 2026 in CM (20 December to 6 January): the year story, slide by slide, and its card (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the story: every slide in order on an iPhone 13", "the story's last slide: the card with Share…, Facebook, X, WhatsApp and Download") |
@@ -2222,6 +2222,14 @@ them and sends clicks. In the browser the network under it is new:
   screens to the game (Network Play, Join Network Game, the game's row); the game list holds only that game. A friend
   whose host switched apps sees "The host has paused the game". A host with an open game is asked before the page
   closes.
+- **Starting to host**: only from the start screen, as in the original: Network Play, then Start Network Game (a new
+  career) or Restore Network Game (a saved one). A career opened with Restore Saved Game is a single-player game: the
+  tab says how to host it (Game Options, Save Game; Game Options, Restart Game; Network Play, Restore Network Game).
+  Every outcome of hosting is in the tab and a toast (the owner's report of 15 December 2026: no link and no reason):
+  the game open (where its link is), the host pass that did not come (a deploy, no answer: "not available right now",
+  and the page asks again every minute, `online.js` `fetchHostPass`), a refusal (sign in, Club Legends or members
+  only), and a game that hosts while the game's Online play option is off (`win/net_lobby.c` tells the page,
+  `lobby_host_offline`).
 - **Hosting from a phone** (an experiment, features.js `online-phone-host`, Club Legends first; `phonehost.js`): a phone
   is an iPhone, an iPad or an Android device, from the user agent as `account.js` `deviceName` tells them (the same rule
   as the cloud's large saves in `loader.js`). A phone hosts only where that key is on for the player as well as
@@ -2235,7 +2243,8 @@ them and sends clicks. In the browser the network under it is new:
   `resume=1` with the byte counts; a connection that died while the page was frozen and gives no pong in 5 s is let
   go). Untested on real phones; `test/phonehost-check.mjs` plays it with an emulated iPhone and Android phone.
 - **Checks**: `test/online.test.js`, `test/onlinepage.test.js` and `test/phonehost.test.js` (in `npm test`); `test/online-check.mjs` (the tab and its gates); `test/phonehost-check.mjs` (a phone hosts, leaves the page for a minute and comes back); `tests/online/browser_two_pages.mjs`
-  plays two pages of a real engine build through a local relay (it needs the game files and an engine build).
+  plays two pages of a real engine build through a local relay (it needs the game files and an engine build);
+  `tests/online/browser_restore_host.mjs` hosts a saved career (Restore Network Game) and checks the link and the toast.
 
 ## How it works
 

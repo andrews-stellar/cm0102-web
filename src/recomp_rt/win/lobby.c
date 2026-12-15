@@ -532,6 +532,8 @@ void lobby_host_set(const LobbyGame *g, const char *password)
     hn_unlock();
 }
 
+void lobby_host_offline(int on) { (void)on; }
+
 void lobby_host_close(void)
 {
     hn_lock();
@@ -642,6 +644,10 @@ EM_JS(void, js_lobby_host, (const char *json), {
     const o = Module['cmOnline'];
     if (o) o.lobbyHost(UTF8ToString(json));
 });
+EM_JS(void, js_lobby_offline, (int on), {
+    const o = Module['cmOnline'];
+    if (o && o.hostOffline) o.hostOffline(Boolean(on));
+});
 EM_JS(void, js_lobby_close, (void), {
     const o = Module['cmOnline'];
     if (o) o.lobbyClose();
@@ -682,6 +688,7 @@ void lobby_host_set(const LobbyGame *g, const char *password)
 }
 
 void lobby_host_close(void) { js_lobby_close(); }
+void lobby_host_offline(int on) { js_lobby_offline(on); }
 
 LobbyHostState lobby_host_state(char *code_out)
 {
