@@ -16,7 +16,7 @@ import { addressKey } from './yearlink.mjs';
 export const PATH = '/download/link-windows';
 export const LOOKUP_MS = 10 * 60000;
 export const MAX_BYTES = 64 << 20;
-export const RATE = 10, RATE_MS = 60000, ADDRESSES = 5000;
+export const RATE = 10, RATE_MS = 60000, ADDRESSES = 5000, HEAD_RATE = 60;
 const TAG = /^link-v\d/;
 
 export function createLinkDownload({ repo = 'mikepenzin/cm0102-web', fetch = globalThis.fetch, now = () => Date.now(), log = () => {},

@@ -33,12 +33,14 @@ const ME = {
 const site = await startDemoSite({ online: 'https://online.example.com' });
 const bare = await startDemoSite();
 const browser = await chromium.launch();
-// download: the site has a Link installer (/download/link-windows answers 200), or not (404: the page hides the link).
+// download: the site has a Link installer (/download/link-windows answers 200), or not (404: the page hides the link), or
+// 'down' (502, GitHub refuses the site: the page links to GitHub's newest release instead, review C158).
 async function onlineTab(base, me, { path = '/', shotName = null, download = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
   await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(me) }));
-  await ctx.route('**/download/link-windows', (r) => r.fulfill(download ? { status: 200, contentType: 'application/vnd.microsoft.portable-executable', body: '' }
-    : { status: 404, contentType: 'text/plain', body: 'No CM01/02.app Link download yet.\n' }));
+  await ctx.route('**/download/link-windows', (r) => r.fulfill(download === 'down' ? { status: 502, contentType: 'text/plain', body: 'The download is not available now.\n' }
+    : download ? { status: 200, contentType: 'application/vnd.microsoft.portable-executable', body: '' }
+      : { status: 404, contentType: 'text/plain', body: 'No CM01/02.app Link download yet.\n' }));
   const p = await ctx.newPage();
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
@@ -125,6 +127,11 @@ try {
   const noReleaseInvite = await onlineTab(site.BASE, ME.freeOpen, { path: '/?join=K7M2Q9RT', download: false });
   check('no Link release yet: no download link in the tab or the invite card', !noRelease.tabHref && !/Download CM01\/02\.app Link/.test(noRelease.text)
     && !noReleaseInvite.inviteHref && /K7M2Q9RT/.test(noReleaseInvite.invite) && noRelease.plain);
+  const downTab = await onlineTab(site.BASE, ME.legend, { download: 'down' });
+  const downInvite = await onlineTab(site.BASE, ME.freeOpen, { path: '/?join=K7M2Q9RT', download: 'down' });
+  const GH = 'https://github.com/mikepenzin/cm0102-web/releases/latest';
+  check('C158: the site cannot reach GitHub: the tab and the invite card link to GitHub\'s newest release, never no link',
+    downTab.tabHref === GH && downInvite.inviteHref === GH, `${downTab.tabHref} ${downInvite.inviteHref}`);
   const none = await onlineTab(bare.BASE, ME.legend);
   check('a site with no lobby: no Online tab, no card', !none.tab && !none.invite);
   check('no page errors', [legend, squadOpen, freeOpen, invited, none].every((r) => !r.errors.length), [legend, freeOpen, invited].flatMap((r) => r.errors).join('; '));

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createLinkDownload, LOOKUP_MS, PATH, RATE } from '../linkdownload.mjs';
+import { createLinkDownload, HEAD_RATE, LOOKUP_MS, MAX_BYTES, PATH, RATE } from '../linkdownload.mjs';
 
 const EXE = Buffer.from('MZ fake installer bytes');
 const asset = (id, name) => ({ id, name, size: EXE.length, browser_download_url: `https://github.example/dl/${id}` });
@@ -112,5 +112,46 @@ test('the real release\'s shape: CM0102.app.Link_0.1.0_x64-setup.exe, not its .s
     const r = await fetch(`${s.base}${PATH}`, { method: 'HEAD' });
     assert.equal(r.status, 200);
     assert.match(r.headers.get('content-disposition'), /filename="CM0102\.app\.Link_0\.1\.0_x64-setup\.exe"/);
+  } finally { s.close(); }
+});
+
+// C158: a failed look-up is kept for a minute, so a GitHub that refuses is not asked at each page load.
+test('C158: GitHub down: one look-up in a minute, whatever the requests; asked again after it', async () => {
+  let t = 1e9, lists = 0;
+  const fetch = async (url) => { if (url.includes('/releases')) lists++; return new Response('no', { status: 503 }); };
+  const dl = createLinkDownload({ fetch, now: () => t });
+  const server = http.createServer((req, res) => dl.handle(req, res, new URL(req.url, 'http://x')));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}${PATH}`;
+  try {
+    for (let i = 0; i < 5; i++) assert.equal((await fetch(url, { method: 'HEAD' })).status, 502);
+    assert.equal(lists, 1, 'one call to GitHub for five page loads');
+    t += 61000;
+    await fetch(url, { method: 'HEAD' });
+    assert.equal(lists, 2);
+  } finally { server.close(); }
+});
+
+test('C158: HEAD has a limit of its own too', async () => {
+  const s = await setup();
+  try {
+    let last = 0;
+    for (let i = 0; i < HEAD_RATE + 1; i++) last = (await fetch(`${s.base}${PATH}`, { method: 'HEAD' })).status;
+    assert.equal(last, 429);
+  } finally { s.close(); }
+});
+
+// C159: an asset over MAX_BYTES is never taken (and so never downloaded again and again): the release before it is.
+test('C159: an installer over the size limit is skipped at the look-up, with no download of it', async () => {
+  const big = { ...asset(31, 'CM0102.app.Link_0.2.0_x64-setup.exe'), size: MAX_BYTES + 1 };
+  const s = await setup({ releases: [
+    { tag_name: 'link-v0.2.0', draft: false, prerelease: false, assets: [big] },
+    { tag_name: 'link-v0.1.0', draft: false, prerelease: false, assets: [asset(21, 'CM0102.app.Link_0.1.0_x64-setup.exe')] },
+  ] });
+  try {
+    const r = await fetch(`${s.base}${PATH}`);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-disposition'), /0\.1\.0/);
+    assert.equal(s.calls.file, 1);
   } finally { s.close(); }
 });
