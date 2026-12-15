@@ -1625,4 +1625,5 @@ export default {
   "Friends open the link and join free.": "Freunde öffnen den Link und spielen kostenlos mit.",
   "Invite": "Einladen",
   "Invite a friend": "Einen Freund einladen",
+  "Download CM01/02.app Link for Windows": "CM01/02.app Link für Windows herunterladen",
 };

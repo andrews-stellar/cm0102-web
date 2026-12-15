@@ -2222,6 +2222,15 @@ them and sends clicks. In the browser the network under it is new:
   screens to the game (Network Play, Join Network Game, the game's row); the game list holds only that game. A friend
   whose host switched apps sees "The host has paused the game". A host with an open game is asked before the page
   closes.
+- **CM01/02.app Link's download** (`linkdownload.mjs`, `GET /download/link-windows`; the owner, 15 December 2026):
+  the Windows installer of the newest `link-v<version>` release of this repository's GitHub releases
+  (`.github/workflows/link-app.yml`), sent from the site's own address as an attachment with its own file name. The
+  release `link-updates` (the app's `latest.json`), drafts, prereleases and other tags are never it. The release list is
+  read at most every 10 minutes and the file once for each asset, kept in memory (a few MB). No release yet: 404 with
+  a plain line, and the page (which asks with HEAD) shows no download. No sign-in; at most 10 downloads a minute from
+  one address (429 past it); GitHub down: 502. Settings, Online has "Download CM01/02.app Link for Windows" under
+  "Friends on the PC game may join", and a friend's invite card links there too. Checks: `test/linkdownload.test.js`
+  (a mocked GitHub), `test/online-check.mjs`.
 - **The host's invite card** (part of `online-play`, its gate; the owner, 15 December 2026): once the hosted game is
   online, a card over the game (under the page's bar, at the right, where the friend's card sits, off the game's buttons
   at the bottom) says "Your game is online. Invite a friend" with the code, the link, Copy link and Share. Share hands

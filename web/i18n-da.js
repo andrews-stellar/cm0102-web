@@ -1625,4 +1625,5 @@ export default {
   "Friends open the link and join free.": "Venner åbner linket og er med gratis.",
   "Invite": "Inviter",
   "Invite a friend": "Inviter en ven",
+  "Download CM01/02.app Link for Windows": "Download CM01/02.app Link til Windows",
 };

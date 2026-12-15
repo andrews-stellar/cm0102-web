@@ -21,7 +21,9 @@ import { KEY as PHONE_KEY, createPhoneHost } from './phonehost.js';
 
 export const KEY = 'online-play';
 export const PLAIN_KEY = 'online-plain-pc';
-export const LINK_DOWNLOAD = 'https://github.com/mikepenzin/cm0102-web/releases/latest';
+// CM01/02.app Link's installer, from the site's own address (linkdownload.mjs, the newest link-v release). The page asks
+// it once (HEAD) and shows the download only when there is one.
+export const LINK_DOWNLOAD = '/download/link-windows';
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const LEVELS = ['free', 'supporter', 'squad', 'legend'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -47,7 +49,8 @@ export function hostAccess(me, key = KEY, phone = null) {
 // phone: phonehost.js phoneKind's (null on a PC). wakeLock: navigator.wakeLock (tests give their own).
 export function mountOnlineUi({ online, account, joinCode = '', base = () => location.origin, restartTo = (url) => { location.href = url; },
   isRunning = () => false, confirmFn = (text) => globalThis.confirm(text),
-  toast = () => {}, storage = globalThis.localStorage, phone = null, wakeLock = globalThis.navigator?.wakeLock, log = () => {}, onSaved = () => {} }) {
+  toast = () => {}, storage = globalThis.localStorage, phone = null, wakeLock = globalThis.navigator?.wakeLock, log = () => {}, onSaved = () => {},
+  fetchFn = (...a) => globalThis.fetch(...a) }) {
   const $ = (id) => document.getElementById(id);
   const panel = $('settings-online-body');
   const me = () => account.me;
@@ -57,6 +60,15 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   try { plainPc = storage?.getItem(PLAIN_STORE) === '1'; } catch { /* no storage */ }
 
   const plainAllowed = () => hostAccess(me(), PLAIN_KEY) === 'ok';
+  // Whether the site has a Link installer to give (no release yet: the download is not shown).
+  let linkReady = false;
+  fetchFn(LINK_DOWNLOAD, { method: 'HEAD' }).then((r) => r.ok, () => false).then((ok) => {
+    linkReady = ok;
+    if (!ok) return;
+    draw();
+    const card = $('online-invite');
+    if (card && !card.hidden) inviteCard({ again: true });
+  });
   const apply = () => online.configure({ plainPc: plainPc && plainAllowed() });
   online.configure({ host: () => access() === 'ok', onHostRefused: () => toast(refusedText()), onSaved: (ok) => { phoneHost?.saved(ok); if (ok) onSaved(); } });
   apply();
@@ -102,7 +114,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     const plain = plainAllowed()
       ? `<p class="row"><label class="check"><input type="checkbox" id="online-plain"${plainPc ? ' checked' : ''}> <span>${esc(t('Friends on the PC game may join'))}</span></label>
           ${earlyState(me(), PLAIN_KEY) === 'early' ? badgeHtml() : ''}</p>
-         <p class="small">${esc(t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>`
+         <p class="small">${esc(t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>
+         ${linkReady ? `<p class="small"><a id="online-link-download" href="${LINK_DOWNLOAD}" download>${esc(t('Download CM01/02.app Link for Windows'))}</a></p>` : ''}`
       : '';
     const phoneIntro = phone ? `<p class="small">${esc(t('Hosting from a phone is an experiment. Your friends play while this page stays open on your phone.'))}</p>` : '';
     return `<h3>${esc(t('Host a game'))}${early}${experimental}</h3>${phoneIntro}${status}
@@ -150,19 +163,21 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   }
 
   // The invite card of a friend's link: how a friend on the standard PC game joins.
-  function inviteCard() {
+  // again: drawn anew (a change of language, the download found): its timer goes on as it was.
+  function inviteCard({ again = false } = {}) {
     const card = $('online-invite');
     if (!card || !CODE_RE.test(joinCode)) return;
     card.hidden = false;
     card.innerHTML = `<button type="button" class="x" id="online-invite-close" aria-label="${esc(t('Close'))}">×</button>
       <p><b>${esc(t('You are joining a friend\'s online game ({code}).', { code: joinCode }))}</b></p>
       <p class="small">${esc(t('The game goes to it by itself once it has started here.'))}</p>
-      <p class="small">${esc(t('Playing the standard PC game (3.9.68) instead? Get CM01/02.app Link for Windows:'))}
-        <a href="${LINK_DOWNLOAD}" target="_blank" rel="noopener">${esc(t('Download CM01/02.app Link'))}</a></p>
+      ${linkReady ? `<p class="small">${esc(t('Playing the standard PC game (3.9.68) instead? Get CM01/02.app Link for Windows:'))}
+        <a id="online-invite-download" href="${LINK_DOWNLOAD}" download>${esc(t('Download CM01/02.app Link'))}</a></p>
       <p class="small">${esc(t('Windows may say "Windows protected your PC": click More info, then Run anyway.'))}</p>
-      <p class="small">${esc(t('Untested with real 3.9.68.'))}</p>`;
+      <p class="small">${esc(t('Untested with real 3.9.68.'))}</p>` : ''}`;
     $('online-invite-close').onclick = () => { card.hidden = true; };
     // It sits over the game: it goes by itself after a while (the game goes to the friend's game on its own).
+    if (again) return;
     clearTimeout(inviteCard.timer);
     inviteCard.timer = setTimeout(() => { card.hidden = true; }, 30000);
   }
@@ -234,7 +249,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   }, 1000);
   account.onAccountChange?.(() => { apply(); draw(); });
   // A change of language draws the cards again only when they are open: a closed one stays closed.
-  onLanguage(() => { draw(); if ($('online-invite') && !$('online-invite').hidden) inviteCard(); if (hostCard && !hostCard.hidden) drawHostCard(); });
+  onLanguage(() => { draw(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); if (hostCard && !hostCard.hidden) drawHostCard(); });
   draw();
   inviteCard();
   return { draw, hostAccess: access, phoneHost };
