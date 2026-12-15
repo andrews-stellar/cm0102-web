@@ -21,7 +21,11 @@ import { KEY as PHONE_KEY, createPhoneHost } from './phonehost.js';
 
 export const KEY = 'online-play';
 export const PLAIN_KEY = 'online-plain-pc';
-export const LINK_DOWNLOAD = 'https://github.com/mikepenzin/cm0102-web/releases/latest';
+// CM01/02.app Link's installer, from the site's own address (linkdownload.mjs, the newest link-v release). The page asks
+// it once (HEAD) and shows the download only when there is one.
+export const LINK_DOWNLOAD = '/download/link-windows';
+// The site cannot reach GitHub (502, or no answer): the download is GitHub's own newest release, never no link (C158).
+export const LINK_GITHUB = 'https://github.com/mikepenzin/cm0102-web/releases/latest';
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const LEVELS = ['free', 'supporter', 'squad', 'legend'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -48,7 +52,8 @@ export function hostAccess(me, key = KEY, phone = null) {
 // phone: phonehost.js phoneKind's (null on a PC). wakeLock: navigator.wakeLock (tests give their own).
 export function mountOnlineUi({ online, account, joinCode = '', base = () => location.origin, restartTo = (url) => { location.href = url; },
   isRunning = () => false, confirmFn = (text) => globalThis.confirm(text),
-  toast = () => {}, storage = globalThis.localStorage, phone = null, wakeLock = globalThis.navigator?.wakeLock, log = () => {}, onSaved = () => {} }) {
+  toast = () => {}, storage = globalThis.localStorage, phone = null, wakeLock = globalThis.navigator?.wakeLock, log = () => {}, onSaved = () => {},
+  fetchFn = (...a) => globalThis.fetch(...a) }) {
   const $ = (id) => document.getElementById(id);
   const panel = $('settings-online-body');
   const me = () => account.me;
@@ -58,6 +63,16 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   try { plainPc = storage?.getItem(PLAIN_STORE) === '1'; } catch { /* no storage */ }
 
   const plainAllowed = () => hostAccess(me(), PLAIN_KEY) === 'ok';
+  // Whether the site has a Link installer to give (no release yet: the download is not shown).
+  // linkHref: the site's route, GitHub's newest release when the site cannot tell (C158), or null when there is no release.
+  let linkHref = null;
+  fetchFn(LINK_DOWNLOAD, { method: 'HEAD' }).then((r) => (r.ok ? LINK_DOWNLOAD : r.status === 404 ? null : LINK_GITHUB), () => LINK_GITHUB).then((href) => {
+    linkHref = href;
+    if (!href) return;
+    draw();
+    const card = $('online-invite');
+    if (card && !card.hidden) inviteCard({ again: true });
+  });
   const apply = () => online.configure({ plainPc: plainPc && plainAllowed() });
   // A friend's join that found the host away (the owner's test of 15 December 2026: host and friend on one phone, in
   // two apps: switching apps pauses the host's page). The game's box says it in English; the toast in the player's language.
@@ -107,8 +122,10 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     else if (info.state === 2 && info.code) {
       status = `<p class="small">${esc(t('Your game is open online. Send your friends this link:'))}</p>
         <p class="row"><input id="online-link" readonly value="${esc(inviteUrl(info.code))}" data-raw>
-        <button type="button" id="online-copy">${esc(t('Copy link'))}</button></p>
+        <button type="button" id="online-copy">${esc(t('Copy link'))}</button>
+        <button type="button" class="primary" id="online-share">${esc(t('Share'))}</button></p>
         <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
+        <p class="small">${esc(t('Friends open the link and join free.'))}</p>
         <p class="small"><b>${esc(t('Keep this page open while your friends play: closing it ends the game for them.'))}</b></p>${phoneLines}
         ${info.relayDown ? `<p class="small bad" id="online-relay-down">${esc(relayDownText())}</p>` : ''}`;
     } else if (info.state === 1) status = `<p class="small">${esc(t('Opening your game online…'))}</p>`;
@@ -120,7 +137,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     const plain = plainAllowed()
       ? `<p class="row"><label class="check"><input type="checkbox" id="online-plain"${plainPc ? ' checked' : ''}> <span>${esc(t('Friends on the PC game may join'))}</span></label>
           ${earlyState(me(), PLAIN_KEY) === 'early' ? badgeHtml() : ''}</p>
-         <p class="small">${esc(t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>`
+         <p class="small">${esc(t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>
+         ${linkHref ? `<p class="small"><a id="online-link-download" href="${linkHref}"${linkHref === LINK_DOWNLOAD ? ' download' : ' target="_blank" rel="noopener"'}>${esc(t('Download CM01/02.app Link for Windows'))}</a></p>` : ''}`
       : '';
     const phoneIntro = phone ? `<p class="small">${esc(t('Hosting from a phone is an experiment. Your friends play while this page stays open on your phone.'))}</p>` : '';
     return `<h3>${esc(t('Host a game'))}${early}${experimental}</h3>${phoneIntro}${status}
@@ -138,6 +156,11 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   function draw() {
     if (!panel) return;
     panel.innerHTML = `${hostHtml()}${joinHtml()}`;
+    // Share: the same as the invite card's (the owner, 15 December 2026: the tab and the card offer the same thing).
+    $('online-share')?.addEventListener('click', () => {
+      const info = online.hostInfo();
+      if (info.code) shareLink(info.code, inviteUrl(info.code), $('online-link'));
+    });
     $('online-copy')?.addEventListener('click', () => {
       const f = $('online-link');
       navigator.clipboard?.writeText(f.value).then(() => toast(t('Link copied')), () => { f.select(); });
@@ -163,21 +186,75 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   }
 
   // The invite card of a friend's link: how a friend on the standard PC game joins.
-  function inviteCard() {
+  // again: drawn anew (a change of language, the download found): its timer goes on as it was.
+  function inviteCard({ again = false } = {}) {
     const card = $('online-invite');
     if (!card || !CODE_RE.test(joinCode)) return;
     card.hidden = false;
     card.innerHTML = `<button type="button" class="x" id="online-invite-close" aria-label="${esc(t('Close'))}">×</button>
       <p><b>${esc(t('You are joining a friend\'s online game ({code}).', { code: joinCode }))}</b></p>
       <p class="small">${esc(t('The game goes to it by itself once it has started here.'))}</p>
-      <p class="small">${esc(t('Playing the standard PC game (3.9.68) instead? Get CM01/02.app Link for Windows:'))}
-        <a href="${LINK_DOWNLOAD}" target="_blank" rel="noopener">${esc(t('Download CM01/02.app Link'))}</a></p>
+      ${linkHref ? `<p class="small">${esc(t('Playing the standard PC game (3.9.68) instead? Get CM01/02.app Link for Windows:'))}
+        <a id="online-invite-download" href="${linkHref}"${linkHref === LINK_DOWNLOAD ? ' download' : ' target="_blank" rel="noopener"'}>${esc(t('Download CM01/02.app Link'))}</a></p>
       <p class="small">${esc(t('Windows may say "Windows protected your PC": click More info, then Run anyway.'))}</p>
-      <p class="small">${esc(t('Untested with real 3.9.68.'))}</p>`;
+      <p class="small">${esc(t('Untested with real 3.9.68.'))}</p>` : ''}`;
     $('online-invite-close').onclick = () => { card.hidden = true; };
     // It sits over the game: it goes by itself after a while (the game goes to the friend's game on its own).
+    if (again) return;
     clearTimeout(inviteCard.timer);
     inviteCard.timer = setTimeout(() => { card.hidden = true; }, 30000);
+  }
+
+  // The host's invite card (the owner, 15 December 2026: the link was only in Settings, Online). Once the hosted game is
+  // open online, a card over the game gives its code and link, Copy link and Share (the phone's share sheet where the
+  // browser has one, else a copy). It shows once for each hosted game (online.js session), not again at a reconnect or
+  // a resume; closed, the bar's Invite opens it again while the game is online. It sits where the friend's card does,
+  // under the page's bar at the right, off the game's Cancel, Next and Continue at the bottom.
+  const hostCard = $('online-host-card'), inviteOpen = $('online-invite-open');
+  let cardSession = 0;
+  const hosted = () => { const i = online.hostInfo(); return i.state === 2 && i.code && access() === 'ok' ? i : null; };
+  // button: says "Link copied" on itself for 2 s (review C162: the toast may wait behind another one), as well as the toast.
+  function copyLink(url, field, button = null) {
+    const done = () => {
+      toast(t('Link copied'));
+      if (!button) return;
+      clearTimeout(button.copiedTimer);
+      button.textContent = t('Link copied');
+      button.copiedTimer = setTimeout(() => { button.textContent = t('Copy link'); }, 2000);
+    };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(done, () => { field?.select(); });
+    else field?.select();
+  }
+  async function shareLink(code, url, field) {
+    if (typeof navigator.share === 'function') {
+      try { await navigator.share({ title: t('Join my CM 01/02 game'), text: t('Join my CM 01/02 game. Code: {code}', { code }), url }); return; }
+      catch (e) { if (e?.name === 'AbortError') return; }      // the player closed the share sheet
+    }
+    copyLink(url, field);
+  }
+  function drawHostCard() {
+    const info = hosted();
+    if (!hostCard || !info) return;
+    const url = inviteUrl(info.code);
+    hostCard.innerHTML = `<button type="button" class="x" id="online-host-close" aria-label="${esc(t('Close'))}">×</button>
+      <p><b>${esc(t('Your game is online. Invite a friend'))}</b></p>
+      <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
+      <p class="row"><input id="online-host-link" readonly value="${esc(url)}" data-raw></p>
+      <p class="row"><button type="button" id="online-host-copy">${esc(t('Copy link'))}</button>
+        <button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
+      <p class="small">${esc(t('Friends open the link and join free.'))}</p>`;
+    $('online-host-close').onclick = () => { hostCard.hidden = true; };
+    $('online-host-copy').onclick = () => copyLink(url, $('online-host-link'), $('online-host-copy'));
+    $('online-host-share').onclick = () => shareLink(info.code, url, $('online-host-link'));
+  }
+  function showHostCard() { if (!hostCard || !hosted()) return; drawHostCard(); hostCard.hidden = false; }
+  if (inviteOpen) inviteOpen.onclick = showHostCard;
+  function syncHostCard() {
+    const info = hosted();
+    if (!info) { if (hostCard) hostCard.hidden = true; if (inviteOpen) inviteOpen.hidden = true; return; }
+    if (inviteOpen) inviteOpen.hidden = false;
+    if (info.session !== cardSession) { cardSession = info.session; showHostCard(); }
+    else if (hostCard && !hostCard.hidden && !hostCard.contains(document.activeElement)) drawHostCard();   // a new code
   }
 
   // A friend: the host switched apps (a phone) and comes back.
@@ -198,6 +275,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   let lastState = -1, lastOutcome = '', relayToast = false;
   setInterval(() => {
     phoneHost?.tick();
+    syncHostCard();
     const info = online.hostInfo();
     const key = `${info.state}:${info.refusal ?? ''}:${info.offline ? 1 : 0}:${info.relayDown ? 1 : 0}`;
     if (info.relayDown && !relayToast) toast(relayDownText(), { kind: 'bad', ms: 9000 });
@@ -213,7 +291,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     }
   }, 1000);
   account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); });
-  onLanguage(() => { draw(); inviteCard(); });
+  // A change of language draws the cards again only when they are open: a closed one stays closed.
+  onLanguage(() => { draw(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); if (hostCard && !hostCard.hidden) drawHostCard(); });
   draw();
   inviteCard();
   return { draw, hostAccess: access, phoneHost };

@@ -405,7 +405,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       return true;
     },
     // relayDown: the host's relay connection failed 3 times in a row: friends cannot reach the game (onlineui.js says so).
-    hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal, offline: hostOff,
+    hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal, offline: hostOff, session: host.session,
       relayDown: !relay.stopped && !relay.open && relay.fails >= 3 }),
     hostAway: () => [...links.values()].some((l) => l.kind === 'join' && !l.ended && l.hostAway),
 

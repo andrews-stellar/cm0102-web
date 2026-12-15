@@ -289,11 +289,15 @@
   #sets-lib tr.lib-locked .lib-card, #sets-lib tr.lib-locked [data-raw], #sets-lib tr.lib-locked td:not(:first-child) { opacity: .55; }
   .early-locked { margin-top: 4px; }
   /* A friend's invite (onlineui.js): how to join from the standard PC game instead. */
-  #online-invite { position: fixed; right: 16px; top: 56px; z-index: 30; max-width: min(420px, calc(100vw - 32px));
+  #online-invite, #online-host-card { position: fixed; right: 16px; top: 56px; z-index: 30; max-width: min(420px, calc(100vw - 32px));
     background: var(--panel, #161b22); color: var(--text, #e6edf3); border: 1px solid var(--line, #30363d); border-radius: 12px;
     padding: 12px 36px 4px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
-  #online-invite .x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; }
+  #online-invite .x, #online-host-card .x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; }
   #settings-online-body input[readonly] { flex: 1; min-width: 0; }
+  /* The host's invite card (onlineui.js): the link field takes the row; its two buttons side by side. */
+  #online-host-card { width: min(380px, calc(100vw - 32px)); box-sizing: border-box; }
+  #online-host-card input[readonly] { flex: 1; min-width: 0; width: 100%; }
+  #online-host-card .row { gap: 8px; }
   /* Hosting from a phone (phonehost.js): marked Experimental, in amber beside the Early access badge. */
   #settings-online-body .online-experimental { background: color-mix(in srgb, #d29922 22%, transparent); color: #d29922; }
   .early-links { display: inline-flex; gap: 8px; align-items: center; margin-left: 4px; white-space: nowrap; }
@@ -1013,6 +1017,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V9Z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 4.5c0 1 1 1 1 2M11.5 4.5c0 1 1 1 1 2"/></svg><span data-t>Buy me a coffee</span></a>
     <button id="update" hidden class="primary" aria-label="New version" title="A new version of the game is out: load it (your saves are stored first)" data-t-attr="aria-label,title">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5V8h-3.5"/></svg><span data-t>New version</span></button>
+    <!-- Online play (onlineui.js): while this page hosts a game that is online, it opens the invite card again. -->
+    <button id="online-invite-open" hidden aria-label="Invite" data-t-attr="aria-label">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.8-3.3 3.3-5.2 6.5-5.2s5.7 1.9 6.5 5.2M18.5 8v6M15.5 11h6"/></svg><span data-t>Invite</span></button>
     <button id="settings-open" aria-label="Settings" data-t-attr="aria-label">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg><span data-t>Settings</span></button>
     <button id="help-open" aria-label="Help" data-t-attr="aria-label">
@@ -1169,6 +1176,7 @@
   <!-- Settings (settings.js): the Account tab (account.js, as the Account dialog was) and the Options tab (the page's
        settings, moved from Help with their ids, and the game's options). -->
   <div id="online-invite" role="status" hidden></div>
+  <div id="online-host-card" role="dialog" aria-label="Invite a friend" data-t-attr="aria-label" hidden></div>
   <dialog id="account" aria-labelledby="account-title">
     <h2 id="account-title" data-t>Settings</h2>
     <div id="settings-tabs" class="ed-tabs" role="tablist">
