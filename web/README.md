@@ -251,14 +251,17 @@ not emptied) still comes into memory whole. A save from outside, an upload or a 
 it is (`storeSave` in `saves.js`, `vault.adopt`): only its header is read for the check, and the browser copies the
 file, not the page. The page once read the whole file and copied it into the user folder: uploading one 690 MB save
 took the tab to 3.4 GB; now it stays under 1 GB and takes about a second. That is where the browser's storage copies a
-file (`disk.js` storageCopiesFiles). Where it keeps only a reference (WebKit; Chromium where its probe says so), the page
+file (`disk.js` storageCopiesFiles). Where it keeps only a reference (WebKit, and Chromium, as a player's Chrome did), the page
 gave the vault a copy of the whole file (`ownable`, `new Response(…).blob()`), and WebKit makes that copy in the tab's
 memory: two iPhones (Safari 27, the engine with 896 MB) closed the tab at the upload of a 646 MB save (15 December 2026).
 There the save goes in parts of 4 MB as cloud saves do (`vault.adoptStream`), read a piece at a time as the vault asks
 (`disk.js` pieceStream: WebKit's `blob.stream()` reads a file ahead into memory while the reader waits); a save in a
 `.zip` or a `.gz` is unpacked as it is read in the same way (`zip.js` zipStreamEntry, its size and checksum checked at
 its end), wherever the vault takes parts. `test/upload-memory-check.mjs` in WebKit, 646 MB: the tab's peak 3.1 GB higher
-before (3.7 GB for a zip or a gz), 61 MB now, in 2 to 7 s. The log has a line for each step of an upload (`page: upload:
+before (3.7 GB for a zip or a gz), 61 MB now, in 2 to 7 s. Chromium's uploads take the same way in parts where its probe
+says references (`--chromium --private`, a .sav of 646 MB: 3.1 s and 174 MB more in the tab, against 1.8 s and 206 MB
+with the browser's copy before). A damaged `.gz` whose first bytes are a save fails while it is stored, with the same
+reason as before ("it is packed (gzip) and does not unpack: it is damaged", review C164). The log has a line for each step of an upload (`page: upload:
 <name>: <size>, the way: …`, every 128 MB stored, then stored, refused or failed), so a report of a tab that closed
 shows where it stopped. A file the game or the page writes goes into the vault once it is closed and has
 not changed for 1.5 seconds, and becomes a placeholder; a renamed file keeps its record (an older copy of the save
@@ -2511,7 +2514,7 @@ shows nothing and takes nothing (no `features.js` key; the story that reads it w
   `--desktop-layout`: the same run for an engine with the layout of 0.8.1 (its 1,920 MB), for the numbers before and
   for a save to compare (`tests/smoke/smoke_run.py` `moved_compare`). It needs the game files, so it runs in no CI.
 - `PLAYWRIGHT_BROWSERS_PATH=<folder with webkit> NODE_PATH=$(npm root -g) node web/test/upload-memory-check.mjs [--mb n]
-  [--chromium]`: in WebKit, the upload step of Saved games (sortUpload, storeUploadedSave, a vault) on a picked save of
+  [--chromium [--private]]`: in WebKit, the upload step of Saved games (sortUpload, storeUploadedSave, a vault) on a picked save of
   646 MB, as `.sav`, `.zip` and `.sav.gz`, each in a browser of its own; it passes when each is stored whole, the log
   says each step, and the tab's process (its peak in /proc) grows by less than 200 MB. Linux, about a minute and 2 GB of
   disk; WebKit needs its system libraries (`playwright install-deps webkit`). In no CI.

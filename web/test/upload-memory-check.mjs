@@ -9,9 +9,11 @@
 // vault), says each step in the log, and the peak grows by less than --limit MB (default 200).
 //
 //   PLAYWRIGHT_BROWSERS_PATH=<folder with webkit> NODE_PATH=$(npm root -g) node web/test/upload-memory-check.mjs
-//        [--mb n] [--limit n] [--only sav|zip|gz] [--chromium]
+//        [--mb n] [--limit n] [--only sav|zip|gz] [--chromium [--private]]
 //
 // --chromium: the same in Chromium (its renderer processes; Playwright's own Chromium, no PLAYWRIGHT_BROWSERS_PATH).
+// --private: in a private context, where Chromium's storage keeps references to files, as a player's Chrome did (a
+//   save uploaded from Downloads broke when it was deleted there, 18 November 2026): the way in parts.
 //
 // Linux only (/proc). Needs Playwright with WebKit (and its system libraries: playwright install-deps webkit), and
 // --mb free on the disk; in no CI.
@@ -33,6 +35,7 @@ const value = (name, fallback) => (args.includes(name) ? args[args.indexOf(name)
 const sizeMb = Number(value('--mb', 646)), limitMb = Number(value('--limit', 200)), only = value('--only', null);
 const onChromium = args.includes('--chromium');                    // the same in Chromium (its renderer process)
 const engine = onChromium ? chromium : webkit;
+const privately = onChromium && args.includes('--private');      // Chromium's private context: its storage keeps references
 const TAB = onChromium ? /--type=renderer/ : /W(PE|ebKit)WebProcess/;
 let ok = true;
 const check = (what, cond, detail = '') => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`); ok &&= Boolean(cond); };
@@ -178,9 +181,9 @@ try {
     const file = await make();
     // A profile on the disk: WebKit's private (ephemeral) session stores no Blob in IndexedDB at all.
     const profile = mkdtempSync(join(dir, 'profile-'));
-    const browser = await engine.launchPersistentContext(profile);
+    const browser = privately ? await (await engine.launch()).newContext() : await engine.launchPersistentContext(profile);
     try {
-      const page = browser.pages()[0] ?? await browser.newPage();
+      const page = (privately ? null : browser.pages()[0]) ?? await browser.newPage();
       await page.goto(SITE);
       await page.waitForFunction(() => window.ready === true, null, { timeout: 60000 });
       const before = new Set(webProcesses().map((p) => p.pid));
@@ -200,7 +203,7 @@ try {
       check(`${kind}: the tab's peak grows by less than ${limitMb} MB for a save of ${sizeMb} MB`, grew < limitMb, `${grew} MB`);
       check(`${kind}: the log says the size, the way chosen, and that it was stored`,
         lines.some((l) => /upload: .*\d+(\.\d+)? MB/.test(l)) && lines.some((l) => /upload: .*the way: /.test(l)) && lines.some((l) => /upload: .*: stored in \d/.test(l)), JSON.stringify(lines));
-    } finally { await browser.close(); rmSync(profile, { recursive: true, force: true }); }
+    } finally { await (privately ? browser.browser() : browser).close(); rmSync(profile, { recursive: true, force: true }); }
     if (file !== savPath) rmSync(file);
   }
 } finally {
