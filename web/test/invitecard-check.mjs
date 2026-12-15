@@ -46,7 +46,7 @@ const GAME = () => JSON.stringify({ gameId: `save-web-${String(++games).padStart
 
 const browser = await chromium.launch();
 // share: 'stub' (navigator.share records its calls), 'none' (no navigator.share), or 'abort' (the player closes the sheet).
-async function open(me, { device = null, share = 'none', name = 'page' } = {}) {
+async function open(me, { device = null, share = 'none', name = 'page', path = '/' } = {}) {
   const ctx = await browser.newContext(device ? { ...devices[device] } : { viewport: { width: 1280, height: 860 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: site.BASE });
   await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(me) }));
@@ -62,7 +62,7 @@ async function open(me, { device = null, share = 'none', name = 'page' } = {}) {
   const p = await ctx.newPage();
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  await p.goto(`${site.BASE}/`);
+  await p.goto(`${site.BASE}${path}`);
   await p.waitForSelector('#settings-open');
   const end = Date.now() + 40000;
   while (!(await p.evaluate(() => Boolean(window.Module?.cmOnline)))) {
@@ -195,6 +195,27 @@ try {
   await closer.p.waitForTimeout(500);
   check('the share sheet closed by the player: nothing is copied', (await closer.p.evaluate(() => navigator.clipboard.readText())) === 'before');
   await closer.ctx.close();
+
+  // ---- a friend's invite card (?join=), closed, then a change of language: it stays closed (owner's finding) ----
+  const invited = await open(FREE, { name: 'invited', path: '/?join=K7M2Q9RT' });
+  await until(() => visible(invited.p, '#online-invite'), 5000, 'a friend\'s invite card shows');
+  await invited.p.click('#online-invite-close');
+  const lang = (code) => invited.p.evaluate((c) => { const s = document.getElementById('help-lang'); s.value = c; s.dispatchEvent(new Event('change')); }, code);
+  await lang('de');
+  await invited.p.waitForTimeout(800);
+  check('a friend\'s invite card the player closed stays closed after a change of language', !(await visible(invited.p, '#online-invite')));
+  await lang('en');
+  await invited.p.waitForTimeout(500);
+  check('no page errors (invited)', !invited.errors.length, invited.errors.join('; '));
+  await invited.ctx.close();
+  // An open one is drawn again in the new language.
+  const invited2 = await open(FREE, { name: 'invited2', path: '/?join=K7M2Q9RT' });
+  await until(() => visible(invited2.p, '#online-invite'), 5000, 'a friend\'s invite card shows');
+  await invited2.p.evaluate(() => { const s = document.getElementById('help-lang'); s.value = 'de'; s.dispatchEvent(new Event('change')); });
+  await invited2.p.waitForTimeout(800);
+  const de = await invited2.p.locator('#online-invite').innerText().catch(() => '');
+  check('an open invite card is drawn again in the new language', await visible(invited2.p, '#online-invite') && !/You are joining a friend/.test(de) && de.includes('K7M2Q9RT'), de.slice(0, 120));
+  await invited2.ctx.close();
 } finally {
   await browser.close();
   await site.close();
