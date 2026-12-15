@@ -125,6 +125,26 @@ test('owner: a refused relay socket gives its real reason, and the log names eac
   } finally { s.stop(); }
 });
 
+// The owner's test of 15 December 2026: host and friend on one iPhone, in two apps. Switching to the friend's app
+// pauses the host's page and its relay connection drops: the host is away when the friend joins.
+test('owner: a friend who arrives while the host is away is told so, and the page hears it', async () => {
+  const s = await setup();
+  try {
+    const { h, code } = await hostAndJoiner(s);
+    h._breakHost(true);                                 // iOS pauses the host's page: its socket drops, no normal close
+    await new Promise((r) => setTimeout(r, 200));
+    const refused = [];
+    const f = s.page();
+    f.configure({ onJoinRefused: (st) => refused.push(st) });
+    const id = f.joinStart(code, 'r100', 'Kim', '');
+    let js;
+    await until(() => (js = f.joinState(id)).state >= 0);
+    assert.equal(js.state, RJ.HOST_AWAY);
+    await until(() => refused.length === 1);
+    assert.deepEqual(refused, [RJ.HOST_AWAY]);
+  } finally { s.stop(); }
+});
+
 test('owner: a host whose relay connection keeps failing knows it (friends cannot reach the game)', async () => {
   const s = await setup();
   try {

@@ -115,7 +115,7 @@ try {
   }
   // The owner's report of 15 December 2026: he hosted, and the page showed no link and no reason. Each outcome of hosting
   // is in the tab and a toast: the host pass that did not come (a deploy), a refusal, Online play off, and the open game.
-  const hosting = async (name, { pass, lobby, offline = false, relay = false }) => {
+  const hosting = async (name, { pass, lobby, offline = false, relay = false, joinAway = false }) => {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
     await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ME.legend) }));
     await ctx.route('**/api/online/host-pass', pass);
@@ -134,8 +134,16 @@ try {
     await p.exposeFunction('__toastSeen', (t) => toasts.push(t));
     await p.evaluate(() => new MutationObserver(() => { const t = document.getElementById('toasts')?.innerText; if (t) window.__toastSeen(t); })
       .observe(document.getElementById('toasts'), { childList: true, subtree: true, characterData: true }));
-    // The engine: this game hosts (win/net_lobby.c), with Online play on (an entry) or off (none).
-    await p.evaluate((off) => {
+    // A friend joins a game whose host is away (one phone, two apps): the relay refuses the socket, relay-state says
+    // away, and the page says it in the player's language. The engine polls joinState (relay_web.c); here the check does.
+    if (joinAway) {
+      await p.evaluate(async () => {
+        const o = window.Module.cmOnline, id = o.joinStart('K7M2Q9RT', 'r', 'Kim', '');
+        for (let i = 0; i < 200 && o.joinState(id).state < 0; i++) await new Promise((r) => setTimeout(r, 50));
+      });
+      await p.waitForTimeout(1500);
+    }
+    if (!joinAway) await p.evaluate((off) => {
       const o = window.Module.cmOnline;
       if (off) o.hostOffline(true);
       else o.lobbyHost(JSON.stringify({ gameId: 'be-x', name: 'Sunday', hostName: 'PC-1', version: 'r', database: '3.9.68', season: 2025,
@@ -169,7 +177,14 @@ try {
   const cut = await hosting('relay-down', { relay: true, pass: json(200, { pass: 'p', expireSeconds: 3600 }),
     lobby: json(201, { code: 'K7M2Q9RT', hostToken: 'x'.repeat(43), heartbeatSeconds: 30 }, { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' }) });
   check('hosting, the relay connection keeps failing: the tab and a toast say friends cannot reach the game', /cannot reach your game/.test(cut.text) && /cannot reach your game/.test(cut.toast), `${cut.text.slice(0, 200)} / ${cut.toast}`);
-  check('hosting: no page errors', [down, out, off, open].every((r) => !r.errors.length), [down, out, off, open].flatMap((r) => r.errors).join('; '));
+  const away = await hosting('join-host-away', { joinAway: true, pass: json(200, { pass: 'p' }), lobby: (r) => {
+    const u = r.request().url(), h = { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' };
+    if (u.endsWith('/join')) return json(200, { ticket: '1.2.m.3', expireSeconds: 60 }, h)(r);
+    if (u.endsWith('/relay-state')) return json(200, { host: 'away', seats: 15 }, h)(r);
+    return r.abort();
+  } });
+  check('joining while the host is away: a toast says the host\'s game is paused, and why on one phone', /host's game is paused/.test(away.toast) && /one phone/.test(away.toast), away.toast);
+  check('hosting: no page errors', [down, out, off, open, away].every((r) => !r.errors.length), [down, out, off, open].flatMap((r) => r.errors).join('; '));
   const none = await onlineTab(bare.BASE, ME.legend);
   check('a site with no lobby: no Online tab, no card', !none.tab && !none.invite);
   check('no page errors', [legend, squadOpen, freeOpen, invited, none].every((r) => !r.errors.length), [legend, freeOpen, invited].flatMap((r) => r.errors).join('; '));
