@@ -131,8 +131,11 @@ test('owner: a friend who arrives while the host is away is told so, and the pag
   const s = await setup();
   try {
     const { h, code } = await hostAndJoiner(s);
-    h._breakHost(true);                                 // iOS pauses the host's page: its socket drops, no normal close
+    h._breakHost(true, 4999);                           // iOS suspends the host's page: its socket drops, no normal close
     await new Promise((r) => setTimeout(r, 200));
+    // Review C161: the relay keeps the game, its host away (a friend is in it), and says so.
+    const rs = await (await fetch(`${s.base}/v1/games/${code}/relay-state`)).json();
+    assert.deepEqual(rs, { host: 'away', seats: 15 });
     const refused = [];
     const f = s.page();
     f.configure({ onJoinRefused: (st) => refused.push(st) });

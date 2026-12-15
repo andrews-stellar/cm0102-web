@@ -532,7 +532,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     // Tests: the host's connection breaks with no normal close, as when a phone freezes the tab (the relay sees any
     // code but 1000 as the host away).
     // stay: the page does not connect again (a phone page that iOS has paused), so the host stays away.
-    _breakHost(stay = false) { if (stay) { relay.stopped = true; clearTimeout(relay.timer); clearInterval?.(relay.pinger); } try { relay.ws?.close(4100, 'test'); } catch { /* closed */ } },
+    _breakHost(stay = false, code = 4100) { if (stay) { relay.stopped = true; clearTimeout(relay.timer); clearInterval?.(relay.pinger); } try { relay.ws?.close(code, 'test'); } catch { /* closed */ } },
   };
   return self;
 }
