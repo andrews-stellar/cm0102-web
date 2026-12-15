@@ -104,7 +104,8 @@ try {
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
   await host.p.click('#online-host-copy');
   await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Copy link copies the link');
-  check('Copy link copies the link, and says so', await host.p.getByText('Link copied').count() > 0);
+  // The toasts show one at a time: "Link copied" may wait for the open game's own toast (6 s, the host-silent toasts).
+  check('Copy link copies the link, and says so', await until(async () => await host.p.getByText('Link copied').count() > 0, 9000, '"Link copied"'));
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
   await host.p.click('#online-host-share');
   await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Share with no share sheet copies');
