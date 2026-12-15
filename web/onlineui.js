@@ -207,8 +207,15 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   const hostCard = $('online-host-card'), inviteOpen = $('online-invite-open');
   let cardSession = 0;
   const hosted = () => { const i = online.hostInfo(); return i.state === 2 && i.code && access() === 'ok' ? i : null; };
-  function copyLink(url, field) {
-    const done = () => toast(t('Link copied'));
+  // button: says "Link copied" on itself for 2 s (review C162: the toast may wait behind another one), as well as the toast.
+  function copyLink(url, field, button = null) {
+    const done = () => {
+      toast(t('Link copied'));
+      if (!button) return;
+      clearTimeout(button.copiedTimer);
+      button.textContent = t('Link copied');
+      button.copiedTimer = setTimeout(() => { button.textContent = t('Copy link'); }, 2000);
+    };
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(done, () => { field?.select(); });
     else field?.select();
   }
@@ -231,7 +238,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
         <button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
       <p class="small">${esc(t('Friends open the link and join free.'))}</p>`;
     $('online-host-close').onclick = () => { hostCard.hidden = true; };
-    $('online-host-copy').onclick = () => copyLink(url, $('online-host-link'));
+    $('online-host-copy').onclick = () => copyLink(url, $('online-host-link'), $('online-host-copy'));
     $('online-host-share').onclick = () => shareLink(info.code, url, $('online-host-link'));
   }
   function showHostCard() { if (!hostCard || !hosted()) return; drawHostCard(); hostCard.hidden = false; }
