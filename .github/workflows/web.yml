@@ -53,9 +53,9 @@ jobs:
           - name: page check
             timeout: 30
             checks: page-check.cjs
-          - name: christmas, phone host
+          - name: christmas, phone host, invite card
             timeout: 20
-            checks: christmas-check.mjs phonehost-check.mjs
+            checks: christmas-check.mjs phonehost-check.mjs invitecard-check.mjs
           - name: cloud and draw
             timeout: 20
             checks: cloud-check.mjs draw-check.mjs

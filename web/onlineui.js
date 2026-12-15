@@ -160,6 +160,51 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     inviteCard.timer = setTimeout(() => { card.hidden = true; }, 30000);
   }
 
+  // The host's invite card (the owner, 15 December 2026: the link was only in Settings, Online). Once the hosted game is
+  // open online, a card over the game gives its code and link, Copy link and Share (the phone's share sheet where the
+  // browser has one, else a copy). It shows once for each hosted game (online.js session), not again at a reconnect or
+  // a resume; closed, the bar's Invite opens it again while the game is online. It sits where the friend's card does,
+  // under the page's bar at the right, off the game's Cancel, Next and Continue at the bottom.
+  const hostCard = $('online-host-card'), inviteOpen = $('online-invite-open');
+  let cardSession = 0;
+  const hosted = () => { const i = online.hostInfo(); return i.state === 2 && i.code && access() === 'ok' ? i : null; };
+  function copyLink(url, field) {
+    const done = () => toast(t('Link copied'));
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(done, () => { field?.select(); });
+    else field?.select();
+  }
+  async function shareLink(code, url, field) {
+    if (typeof navigator.share === 'function') {
+      try { await navigator.share({ title: t('Join my CM 01/02 game'), text: t('Join my CM 01/02 game. Code: {code}', { code }), url }); return; }
+      catch (e) { if (e?.name === 'AbortError') return; }      // the player closed the share sheet
+    }
+    copyLink(url, field);
+  }
+  function drawHostCard() {
+    const info = hosted();
+    if (!hostCard || !info) return;
+    const url = inviteUrl(info.code);
+    hostCard.innerHTML = `<button type="button" class="x" id="online-host-close" aria-label="${esc(t('Close'))}">×</button>
+      <p><b>${esc(t('Your game is online. Invite a friend'))}</b></p>
+      <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
+      <p class="row"><input id="online-host-link" readonly value="${esc(url)}" data-raw></p>
+      <p class="row"><button type="button" id="online-host-copy">${esc(t('Copy link'))}</button>
+        <button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
+      <p class="small">${esc(t('Friends open the link and join free.'))}</p>`;
+    $('online-host-close').onclick = () => { hostCard.hidden = true; };
+    $('online-host-copy').onclick = () => copyLink(url, $('online-host-link'));
+    $('online-host-share').onclick = () => shareLink(info.code, url, $('online-host-link'));
+  }
+  function showHostCard() { if (!hostCard || !hosted()) return; drawHostCard(); hostCard.hidden = false; }
+  if (inviteOpen) inviteOpen.onclick = showHostCard;
+  function syncHostCard() {
+    const info = hosted();
+    if (!info) { if (hostCard) hostCard.hidden = true; if (inviteOpen) inviteOpen.hidden = true; return; }
+    if (inviteOpen) inviteOpen.hidden = false;
+    if (info.session !== cardSession) { cardSession = info.session; showHostCard(); }
+    else if (hostCard && !hostCard.hidden && !hostCard.contains(document.activeElement)) drawHostCard();   // a new code
+  }
+
   // A friend: the host switched apps (a phone) and comes back.
   let away = false;
   setInterval(() => {
@@ -176,11 +221,12 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   let lastState = -1;
   setInterval(() => {
     phoneHost?.tick();
+    syncHostCard();
     const s = online.hostInfo().state;
     if (s !== lastState) { lastState = s; if (!panel?.closest('[hidden]')) draw(); }
   }, 1000);
   account.onAccountChange?.(() => { apply(); draw(); });
-  onLanguage(() => { draw(); inviteCard(); });
+  onLanguage(() => { draw(); inviteCard(); if (hostCard && !hostCard.hidden) drawHostCard(); });
   draw();
   inviteCard();
   return { draw, hostAccess: access, phoneHost };

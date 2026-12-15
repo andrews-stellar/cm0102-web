@@ -1619,4 +1619,10 @@ export default {
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Sett Automatisk lås til Aldri mens du er vert (iPhone: Innstillinger, Skjerm og lysstyrke, Automatisk lås).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Hvis telefonen lukker denne siden, går spillet tilbake til siste lagring: lagre ofte.",
   "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Å bli med laster siden på nytt: alt som ikke er lagret siden sist du lagret, går tapt. Bli med nå?",
+  "Join my CM 01/02 game": "Bli med i CM 01/02-spillet mitt",
+  "Join my CM 01/02 game. Code: {code}": "Bli med i CM 01/02-spillet mitt. Kode: {code}",
+  "Your game is online. Invite a friend": "Spillet ditt er online. Inviter en venn",
+  "Friends open the link and join free.": "Venner åpner lenken og blir med gratis.",
+  "Invite": "Inviter",
+  "Invite a friend": "Inviter en venn",
 };

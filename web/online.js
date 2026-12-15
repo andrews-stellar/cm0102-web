@@ -352,7 +352,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       cfg.invite = c, cfg.pendingLink = `cm0102://join/${c}/`;
       return true;
     },
-    hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal }),
+    hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal, session: host.session }),
     hostAway: () => [...links.values()].some((l) => l.kind === 'join' && !l.ended && l.hostAway),
 
     // ---- the engine (Module.cmOnline) ----

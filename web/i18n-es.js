@@ -1619,4 +1619,10 @@ export default {
   "Set Auto-Lock to Never while you host (iPhone: Settings, Display & Brightness, Auto-Lock).": "Pon el Bloqueo automático en Nunca mientras eres el anfitrión (iPhone: Ajustes, Pantalla y brillo, Bloqueo automático).",
   "If the phone closes this page, the game goes back to your last save: save often.": "Si el móvil cierra esta página, la partida vuelve a tu último guardado: guarda a menudo.",
   "Joining loads the page again: anything not saved since your last save is lost. Join now?": "Unirte vuelve a cargar la página: se pierde todo lo que no hayas guardado desde tu última partida guardada. ¿Unirte ahora?",
+  "Join my CM 01/02 game": "Únete a mi partida de CM 01/02",
+  "Join my CM 01/02 game. Code: {code}": "Únete a mi partida de CM 01/02. Código: {code}",
+  "Your game is online. Invite a friend": "Tu partida está online. Invita a un amigo",
+  "Friends open the link and join free.": "Tus amigos abren el enlace y se unen gratis.",
+  "Invite": "Invitar",
+  "Invite a friend": "Invitar a un amigo",
 };
