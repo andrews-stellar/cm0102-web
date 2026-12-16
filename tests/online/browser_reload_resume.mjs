@@ -126,6 +126,9 @@ try {
   await click(host, 402, 255); await wait(1500);
   await click(host, 705, 572);
   await until(() => relay.counts().games === 1, 240000, 'the restored game is open in the lobby');
+  // The Online window opens by itself once the game is online (one-window invite): the host closes it, as a player does.
+  await host.page.locator('#online-close').click({ timeout: 10000 }).catch(() => {});
+  await wait(500);
   const code = gameOf()?.code ?? '';
   check(/^[2-9A-Z]{8}$/.test(code), `the game's code ${code}`);
   await shot(host, '1-manager-status');
