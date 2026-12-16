@@ -142,7 +142,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     if (info.offline) status = `<p class="small bad">${esc(offlineText())}</p>`;
     else if (info.state === 2 && info.code) {
       status = `<p class="small">${esc(t('Your game is open online. Send your friends this link:'))}</p>
-        <p class="row"><input id="online-link" readonly value="${esc(inviteUrl(info.code))}" data-raw>
+        <p class="row"><span id="online-link" class="link-text" data-raw>${esc(inviteUrl(info.code))}</span>
         ${copyIconButton('online-copy', t('Copy link'))}
         <button type="button" class="primary" id="online-share">${esc(t('Share'))}</button></p>
         <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
@@ -182,7 +182,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       const info = online.hostInfo();
       if (info.code) shareLink(info.code, inviteUrl(info.code), $('online-link'));
     });
-    $('online-copy')?.addEventListener('click', () => copyLink($('online-link').value, $('online-link'), $('online-copy')));
+    $('online-copy')?.addEventListener('click', () => copyLink($('online-link').textContent, $('online-link'), $('online-copy')));
     $('online-plain')?.addEventListener('change', (e) => {
       plainPc = e.target.checked;
       try { storage?.setItem(PLAIN_STORE, plainPc ? '1' : '0'); } catch { /* no storage */ }
@@ -234,6 +234,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   // One copy for the link and the code: the toast, and the icon button turns into a check mark on itself for 2 s (review
   // C162: the toast may wait behind another one); its label says "Copied" meanwhile. field: its input, selected where the
   // browser cannot copy.
+  // Where the browser cannot copy: the text is selected for the player to copy by hand.
+  const selectText = (el) => { if (!el) return; const r = document.createRange(); r.selectNodeContents(el); const g = getSelection(); g.removeAllRanges(); g.addRange(r); };
   function copyText(text, { field = null, button = null, label, done }) {
     const ok = () => {
       toast(done);
@@ -243,8 +245,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       button.setAttribute('aria-label', t('Copied')); button.title = t('Copied');
       button.copiedTimer = setTimeout(() => { delete button.dataset.copied; button.setAttribute('aria-label', label); button.title = label; }, 2000);
     };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(ok, () => { field?.select(); });
-    else field?.select();
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(ok, () => selectText(field));
+    else selectText(field);
   }
   const copyLink = (url, field, button = null) => copyText(url, { field, button, label: t('Copy link'), done: t('Link copied') });
   const copyCode = (code, field, button = null) => copyText(code, { field, button, label: t('Copy code'), done: t('Code copied') });
@@ -261,13 +263,13 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     const url = inviteUrl(info.code);
     hostCard.innerHTML = `<button type="button" class="x" id="online-host-close" aria-label="${esc(t('Close'))}">×</button>
       <p><b>${esc(t('Your game is online. Invite a friend'))}</b></p>
-      <p class="row small">${esc(t('Code: {code}', { code: info.code }))} ${copyIconButton('online-host-copy-code', t('Copy code'))}</p>
-      <p class="row"><input id="online-host-link" readonly value="${esc(url)}" data-raw>${copyIconButton('online-host-copy', t('Copy link'))}</p>
+      <p class="row small"><span id="online-host-code">${esc(t('Code: {code}', { code: info.code }))}</span> ${copyIconButton('online-host-copy-code', t('Copy code'))}</p>
+      <p class="row"><span id="online-host-link" class="link-text" data-raw>${esc(url)}</span>${copyIconButton('online-host-copy', t('Copy link'))}</p>
       <p class="row"><button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
       <p class="small">${esc(t('Friends open the link and join free.'))}</p>`;
     $('online-host-close').onclick = () => { hostCard.hidden = true; };
     $('online-host-copy').onclick = () => copyLink(url, $('online-host-link'), $('online-host-copy'));
-    $('online-host-copy-code').onclick = () => copyCode(info.code, $('online-host-link'), $('online-host-copy-code'));
+    $('online-host-copy-code').onclick = () => copyCode(info.code, $('online-host-code'), $('online-host-copy-code'));
     $('online-host-share').onclick = () => shareLink(info.code, url, $('online-host-link'));
   }
   function showHostCard() { if (!hostCard || !hosted()) return; drawHostCard(); hostCard.hidden = false; }

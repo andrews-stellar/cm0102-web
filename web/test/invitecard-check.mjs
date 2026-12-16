@@ -104,7 +104,7 @@ try {
   await until(() => visible(host.p, '#online-host-card'), 5000, 'the card shows once the game is online');
   const text = await host.p.locator('#online-host-card').innerText();
   check('the card: "Your game is online. Invite a friend", the code and the link', /Your game is online\. Invite a friend/.test(text)
-    && text.includes(`Code: ${code}`) && await host.p.locator('#online-host-link').inputValue() === link, text.slice(0, 160));
+    && text.includes(`Code: ${code}`) && (await host.p.locator('#online-host-link').innerText()).trim() === link, text.slice(0, 160));
   check('the card has Copy link and Share', await visible(host.p, '#online-host-copy') && await visible(host.p, '#online-host-share'));
   check('the card has Copy code, next to Copy link', await visible(host.p, '#online-host-copy-code'));
   check('a laptop: no browser tip', !(await visible(host.p, '#browser-tip')));
@@ -128,7 +128,7 @@ try {
   check('then the icon is the copy icon again, labelled Copy code', await iconIs(host.p, '#online-host-copy-code', 'Copy code'));
   check('the copy buttons are icons, not text, beside the code and the link', !(await host.p.locator('#online-host-copy, #online-host-copy-code').allInnerTexts()).join('').trim()
     && await host.p.evaluate(() => { const c = document.getElementById('online-host-copy-code'), l = document.getElementById('online-host-link'), k = document.getElementById('online-host-copy');
-      return c.previousSibling?.textContent.includes('Code:') && k.previousElementSibling === l; }));
+      return c.previousElementSibling?.id === 'online-host-code' && /Code:/.test(c.previousElementSibling.textContent) && k.previousElementSibling === l && l.tagName === 'SPAN'; }));
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
   await host.p.click('#online-host-share');
   await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Share with no share sheet copies');
@@ -163,7 +163,7 @@ try {
   await host.p.click('#settings-open');
   await host.p.click('#settings-tab-online');
   await host.p.waitForTimeout(300);
-  check('Settings, Online still has the link and Copy link', await host.p.locator('#online-link').inputValue() === link && await visible(host.p, '#online-copy'));
+  check('Settings, Online still has the link and Copy link', (await host.p.locator('#online-link').innerText()).trim() === link && await visible(host.p, '#online-copy'));
   await host.p.click('#online-copy');
   check('Settings, Online: its Copy link icon turns into a check mark too', await until(() => iconIs(host.p, '#online-copy', 'check'), 1000, 'the icon is a check mark'));
   const tab = await host.p.locator('#settings-online-body').innerText();
@@ -193,7 +193,14 @@ try {
   await until(() => visible(phone.p, '#online-host-card'), 5000, 'the card shows on the iPhone');
   await shot(phone.p, 'invite-card-iphone-15');
   const lb = await phone.p.locator('#online-host-link').boundingBox(), kb = await phone.p.locator('#online-host-copy').boundingBox();
-  check('on the iPhone the link\'s copy icon sits right beside it, on one line, 44 px', lb && kb && Math.abs((kb.y + kb.height / 2) - (lb.y + lb.height / 2)) < 12 && kb.x >= lb.x + lb.width && kb.width >= 44 && kb.height >= 44, JSON.stringify({ lb, kb }));
+  const cardBox = await phone.p.locator('#online-host-card').boundingBox();
+  check('on the iPhone the link is plain text with its copy icon right beside it (44 px), all inside the card', lb && kb && cardBox && kb.x >= lb.x + lb.width - 1 && kb.y < lb.y + lb.height && kb.y + kb.height > lb.y
+    && kb.width >= 44 && kb.height >= 44 && lb.x + lb.width <= cardBox.x + cardBox.width && kb.x + kb.width <= cardBox.x + cardBox.width, JSON.stringify({ lb, kb, cardBox }));
+  // A long link breaks inside the card, never past it (a narrow window, a long address).
+  await phone.p.evaluate(() => { document.getElementById('online-host-link').textContent += 'x'.repeat(120); });
+  const lw = await phone.p.evaluate(() => { const l = document.getElementById('online-host-link').getBoundingClientRect(), c = document.getElementById('online-host-card').getBoundingClientRect(); return { right: l.right, card: c.right }; });
+  check('a very long link wraps inside the card', lw.right <= lw.card, JSON.stringify(lw));
+  await phone.p.evaluate(() => { const l = document.getElementById('online-host-link'); l.textContent = l.textContent.replace(/x+$/, ''); });
   await phone.p.click('#online-host-share');
   const shared = await phone.p.evaluate(() => window.__shares);
   check('Share on a phone: the share sheet gets the title and one text with the link, the Home Screen note and the code',

@@ -293,11 +293,11 @@
     background: var(--panel, #161b22); color: var(--text, #e6edf3); border: 1px solid var(--line, #30363d); border-radius: 12px;
     padding: 12px 36px 4px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
   #online-invite .x, #online-host-card .x, #browser-tip .x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; }
-  #settings-online-body input[readonly] { flex: 1; min-width: 0; }
+  /* The invite link as plain text (onlineui.js), beside its copy icon: it breaks anywhere rather than overflow the card. */
+  .link-text { flex: 0 1 auto; min-width: 0; font-size: 14px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
   /* The host's invite card (onlineui.js): the link field takes the row; its two buttons side by side. */
   #online-host-card { width: min(380px, calc(100vw - 32px)); box-sizing: border-box; }
-  #online-host-card input[readonly] { flex: 1; min-width: 0; }
-  #online-host-card .row:has(input) { flex-wrap: nowrap; }
+  #online-host-card .row:has(.link-text) { flex-wrap: nowrap; }
   #online-host-card .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   /* The copy icon beside the link or the code (onlineui.js copyIconButton): a check mark for 2 s once copied. */
   .copy-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: 4px; vertical-align: middle; }
