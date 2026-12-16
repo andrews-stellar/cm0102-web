@@ -296,8 +296,15 @@
   #settings-online-body input[readonly] { flex: 1; min-width: 0; }
   /* The host's invite card (onlineui.js): the link field takes the row; its two buttons side by side. */
   #online-host-card { width: min(380px, calc(100vw - 32px)); box-sizing: border-box; }
-  #online-host-card input[readonly] { flex: 1; min-width: 0; width: 100%; }
-  #online-host-card .row { gap: 8px; flex-wrap: wrap; }
+  #online-host-card input[readonly] { flex: 1; min-width: 0; }
+  #online-host-card .row:has(input) { flex-wrap: nowrap; }
+  #online-host-card .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  /* The copy icon beside the link or the code (onlineui.js copyIconButton): a check mark for 2 s once copied. */
+  .copy-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: 4px; vertical-align: middle; }
+  .copy-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .copy-icon .ci-done, .copy-icon[data-copied] .ci-copy { display: none; }
+  .copy-icon[data-copied] .ci-done { display: block; color: var(--accent); }
+  @media (pointer: coarse) { .copy-icon { min-width: 44px; min-height: 44px; } }
   #browser-tip { left: 16px; right: 16px; max-width: none; z-index: 29; padding-bottom: 8px; }
   #browser-tip:not([hidden]) ~ #online-invite, #browser-tip:not([hidden]) ~ #online-host-card { top: calc(64px + var(--tip-h, 0px)); }
   /* Hosting from a phone (phonehost.js): marked Experimental, in amber beside the Early access badge. */

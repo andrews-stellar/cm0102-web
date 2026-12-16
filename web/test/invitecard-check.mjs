@@ -81,6 +81,12 @@ const until = async (f, ms, what) => {
   check(`${what} (waited ${Math.round(ms / 1000)} s)`, false);
   return false;
 };
+// The copy icon button (copyIconButton): the copy icon, then a check mark with the label "Copied" while it shows.
+const iconIs = async (p, sel, state) => p.locator(sel).evaluate((b, st) => {
+  const vis = (c) => getComputedStyle(b.querySelector(c)).display !== 'none';
+  return st === 'check' ? b.dataset.copied === '1' && vis('.ci-done') && !vis('.ci-copy') && /^(Copied)$/.test(b.getAttribute('aria-label')) && b.title === 'Copied'
+    : !b.dataset.copied && vis('.ci-copy') && !vis('.ci-done') && b.getAttribute('aria-label') === st && b.title === st;
+}, state);
 const visible = (p, sel) => p.locator(sel).isVisible();
 // The engine's calls on a host: its lobby entry, then the relay. The game's code.
 async function hostOnline(p) {
@@ -107,19 +113,22 @@ try {
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
   await host.p.click('#online-host-copy');
   // C162: the card says it at once on its own button (the toasts show one at a time, behind the open game's toast).
-  check('C162: Copy link says "Link copied" on the button at once', await until(async () => /Link copied/.test(await host.p.locator('#online-host-copy').innerText()), 1000, 'the button says Link copied'));
+  check('C162: Copy link turns into a check mark on the icon at once', await until(() => iconIs(host.p, '#online-host-copy', 'check'), 1000, 'the icon is a check mark'));
   await host.p.waitForTimeout(2500);
-  check('C162: then the button is Copy link again', /^Copy link$/.test((await host.p.locator('#online-host-copy').innerText()).trim()));
+  check('C162: then the icon is the copy icon again, labelled Copy link', await iconIs(host.p, '#online-host-copy', 'Copy link'));
   await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Copy link copies the link');
   // The toasts show one at a time: "Link copied" may wait for the open game's own toast (6 s, the host-silent toasts).
   check('Copy link copies the link, and says so', await until(async () => await host.p.getByText('Link copied').count() > 0, 9000, '"Link copied"'));
   // Copy code: the code alone, with the same indication, then the label again.
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
   await host.p.click('#online-host-copy-code');
-  check('Copy code says "Code copied" on the button at once', await until(async () => /Code copied/.test(await host.p.locator('#online-host-copy-code').innerText()), 1000, 'the button says Code copied'));
+  check('Copy code turns into a check mark on the icon at once', await until(() => iconIs(host.p, '#online-host-copy-code', 'check'), 1000, 'the icon is a check mark'));
   check('Copy code copies the code alone', await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === code, 3000, 'the code is copied'));
   await host.p.waitForTimeout(2500);
-  check('then the button is Copy code again', /^Copy code$/.test((await host.p.locator('#online-host-copy-code').innerText()).trim()));
+  check('then the icon is the copy icon again, labelled Copy code', await iconIs(host.p, '#online-host-copy-code', 'Copy code'));
+  check('the copy buttons are icons, not text, beside the code and the link', !(await host.p.locator('#online-host-copy, #online-host-copy-code').allInnerTexts()).join('').trim()
+    && await host.p.evaluate(() => { const c = document.getElementById('online-host-copy-code'), l = document.getElementById('online-host-link'), k = document.getElementById('online-host-copy');
+      return c.previousSibling?.textContent.includes('Code:') && k.previousElementSibling === l; }));
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
   await host.p.click('#online-host-share');
   await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Share with no share sheet copies');
@@ -155,6 +164,8 @@ try {
   await host.p.click('#settings-tab-online');
   await host.p.waitForTimeout(300);
   check('Settings, Online still has the link and Copy link', await host.p.locator('#online-link').inputValue() === link && await visible(host.p, '#online-copy'));
+  await host.p.click('#online-copy');
+  check('Settings, Online: its Copy link icon turns into a check mark too', await until(() => iconIs(host.p, '#online-copy', 'check'), 1000, 'the icon is a check mark'));
   const tab = await host.p.locator('#settings-online-body').innerText();
   check('Settings, Online has Share and the same invite text', await visible(host.p, '#online-share') && /Friends open the link and join free\./.test(tab), tab.slice(0, 200));
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
@@ -181,6 +192,8 @@ try {
   const pcode = await hostOnline(phone.p);
   await until(() => visible(phone.p, '#online-host-card'), 5000, 'the card shows on the iPhone');
   await shot(phone.p, 'invite-card-iphone-15');
+  const lb = await phone.p.locator('#online-host-link').boundingBox(), kb = await phone.p.locator('#online-host-copy').boundingBox();
+  check('on the iPhone the link\'s copy icon sits right beside it, on one line, 44 px', lb && kb && Math.abs((kb.y + kb.height / 2) - (lb.y + lb.height / 2)) < 12 && kb.x >= lb.x + lb.width && kb.width >= 44 && kb.height >= 44, JSON.stringify({ lb, kb }));
   await phone.p.click('#online-host-share');
   const shared = await phone.p.evaluate(() => window.__shares);
   check('Share on a phone: the share sheet gets the title and one text with the link, the Home Screen note and the code',
@@ -217,7 +230,9 @@ try {
   check('the tip fits the screen and the friend\'s card sits below it, not over it', tbox && ibox && tbox.x >= 0 && tbox.x + tbox.width <= tipPhone.p.viewportSize().width && ibox.y >= tbox.y + tbox.height, JSON.stringify({ tbox, ibox }));
   await tipPhone.p.evaluate(() => navigator.clipboard.writeText(''));
   await tipPhone.p.click('#browser-tip-copy');
-  check('Copy code in the tip says "Code copied" on the button', await until(async () => /Code copied/.test(await tipPhone.p.locator('#browser-tip-copy').innerText()), 1000, 'Code copied'));
+  check('Copy code in the tip turns into a check mark on the icon', await until(() => iconIs(tipPhone.p, '#browser-tip-copy', 'check'), 1000, 'the icon is a check mark'));
+  const ib = await tipPhone.p.locator('#browser-tip-copy').boundingBox();
+  check('on a phone the copy icon\'s tap target is at least 44 px', ib && ib.width >= 44 && ib.height >= 44, JSON.stringify(ib));
   check('and copies the code alone', await until(async () => (await tipPhone.p.evaluate(() => navigator.clipboard.readText())) === 'K7M2Q9RT', 3000, 'the code is copied'));
   check('no page errors (tip)', !tipPhone.errors.length, tipPhone.errors.join('; '));
   await tipPhone.ctx.close();

@@ -39,6 +39,12 @@ const RJ_HOST_AWAY = 6;                               // online.js RJ.HOST_AWAY 
 // that shows both would show the link twice.
 export const inviteMessage = (code, url) => t('Join my CM01/02 game: {url}. Have CM01/02 on your Home Screen? Open it there, tap Network Play and enter the code {code}.', { url, code });
 
+// The copy icon beside a value (the link, the code): two overlapping squares, a check mark for 2 s once it is copied
+// (copyText below sets data-copied). The label is its aria-label and title; the text of the value stays beside it.
+export const copyIconButton = (id, label) => `<button type="button" class="copy-icon" id="${id}" aria-label="${esc(label)}" title="${esc(label)}">
+  <svg class="ci-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></svg>
+  <svg class="ci-done" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`;
+
 // Whether the browser tip shows: a phone (phone: phonehost.js phoneKind's) that is not in the installed app, and the tip
 // not closed. dismissed: what the player closed, '1' for the plain tip or the invite's code; a new invite shows it again.
 export function browserTipWanted({ phone, standalone, dismissed = '', joinCode = '' }) {
@@ -137,7 +143,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     else if (info.state === 2 && info.code) {
       status = `<p class="small">${esc(t('Your game is open online. Send your friends this link:'))}</p>
         <p class="row"><input id="online-link" readonly value="${esc(inviteUrl(info.code))}" data-raw>
-        <button type="button" id="online-copy">${esc(t('Copy link'))}</button>
+        ${copyIconButton('online-copy', t('Copy link'))}
         <button type="button" class="primary" id="online-share">${esc(t('Share'))}</button></p>
         <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
         <p class="small">${esc(t('Friends open the link and join free.'))}</p>
@@ -176,10 +182,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       const info = online.hostInfo();
       if (info.code) shareLink(info.code, inviteUrl(info.code), $('online-link'));
     });
-    $('online-copy')?.addEventListener('click', () => {
-      const f = $('online-link');
-      navigator.clipboard?.writeText(f.value).then(() => toast(t('Link copied')), () => { f.select(); });
-    });
+    $('online-copy')?.addEventListener('click', () => copyLink($('online-link').value, $('online-link'), $('online-copy')));
     $('online-plain')?.addEventListener('change', (e) => {
       plainPc = e.target.checked;
       try { storage?.setItem(PLAIN_STORE, plainPc ? '1' : '0'); } catch { /* no storage */ }
@@ -228,15 +231,17 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   const hostCard = $('online-host-card'), inviteOpen = $('online-invite-open');
   let cardSession = 0;
   const hosted = () => { const i = online.hostInfo(); return i.state === 2 && i.code && access() === 'ok' ? i : null; };
-  // One copy for the link and the code: the toast, and the button says "<done>" on itself for 2 s (review C162: the toast
-  // may wait behind another one), then its own label again. field: its input, selected where the browser cannot copy.
+  // One copy for the link and the code: the toast, and the icon button turns into a check mark on itself for 2 s (review
+  // C162: the toast may wait behind another one); its label says "Copied" meanwhile. field: its input, selected where the
+  // browser cannot copy.
   function copyText(text, { field = null, button = null, label, done }) {
     const ok = () => {
       toast(done);
       if (!button) return;
       clearTimeout(button.copiedTimer);
-      button.textContent = done;
-      button.copiedTimer = setTimeout(() => { button.textContent = label; }, 2000);
+      button.dataset.copied = '1';
+      button.setAttribute('aria-label', t('Copied')); button.title = t('Copied');
+      button.copiedTimer = setTimeout(() => { delete button.dataset.copied; button.setAttribute('aria-label', label); button.title = label; }, 2000);
     };
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(ok, () => { field?.select(); });
     else field?.select();
@@ -256,11 +261,9 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     const url = inviteUrl(info.code);
     hostCard.innerHTML = `<button type="button" class="x" id="online-host-close" aria-label="${esc(t('Close'))}">×</button>
       <p><b>${esc(t('Your game is online. Invite a friend'))}</b></p>
-      <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
-      <p class="row"><input id="online-host-link" readonly value="${esc(url)}" data-raw></p>
-      <p class="row"><button type="button" id="online-host-copy">${esc(t('Copy link'))}</button>
-        <button type="button" id="online-host-copy-code">${esc(t('Copy code'))}</button>
-        <button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
+      <p class="row small">${esc(t('Code: {code}', { code: info.code }))} ${copyIconButton('online-host-copy-code', t('Copy code'))}</p>
+      <p class="row"><input id="online-host-link" readonly value="${esc(url)}" data-raw>${copyIconButton('online-host-copy', t('Copy link'))}</p>
+      <p class="row"><button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
       <p class="small">${esc(t('Friends open the link and join free.'))}</p>`;
     $('online-host-close').onclick = () => { hostCard.hidden = true; };
     $('online-host-copy').onclick = () => copyLink(url, $('online-host-link'), $('online-host-copy'));
@@ -293,7 +296,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     tip.innerHTML = `<button type="button" class="x" id="browser-tip-close" aria-label="${esc(t('Close'))}">×</button>
       <p class="small">${esc(t('You\'re in the browser. Have CM01/02 on your Home Screen? Open it there: full screen, with your saves.'))}</p>
       ${code ? `<p class="small">${esc(t('There, tap Network Play and enter the code {code}.', { code }))}
-        <button type="button" id="browser-tip-copy">${esc(t('Copy code'))}</button></p>` : ''}`;
+        ${copyIconButton('browser-tip-copy', t('Copy code'))}</p>` : ''}`;
     tip.hidden = false;
     $('browser-tip-close').onclick = () => { tip.hidden = true; try { storage?.setItem(TIP_STORE, code || '1'); } catch { /* no storage */ } };
     $('browser-tip-copy')?.addEventListener('click', () => copyCode(code, null, $('browser-tip-copy')));
