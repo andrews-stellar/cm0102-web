@@ -359,6 +359,8 @@
   @media (max-width: 480px) { #saves .tabs button { padding: 0 8px; } }   /* three tabs in French or Portuguese on a phone */
   #saves:has(#tactics[hidden]) .tabs [data-tab="tactics"], #saves:has(#sets[hidden]) .tabs [data-tab="sets"] { display: none; }
   #saves:has(#tactics[hidden]):has(#sets[hidden]) .tabs { display: none; }
+  /* Three tabs in the Online window (My games): on a phone in a longer language a label takes two lines, never cut. */
+  #online .tabs [role="tab"] { flex: 0 1 auto; min-width: 0; white-space: normal; height: auto; }
   #saves:not([data-tab="tactics"]) #tactics, #saves:not([data-tab="sets"]) #sets, #saves[data-tab]:not([data-tab="saves"]) .tab-saves { display: none !important; }
   #saves #tactics > h3, #saves #sets > h3:not(.sets-head) { display: none; }   /* the tab names them */
   /* Narrow screens (a phone held upright): each row of a list is a card, its name on the first line, its size, date
