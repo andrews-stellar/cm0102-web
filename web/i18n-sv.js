@@ -1691,4 +1691,5 @@ export default {
   "Open Databases": "Öppna Databaser",
   "Cloud Saves and the Scout. Plans, signing in and your membership:": "Molnsparning och Scout. Planer, inloggning och ditt medlemskap:",
   "Privacy": "Integritet",
+  "Lobby reachable ({ms} ms)": "Lobbyn kan nås ({ms} ms)",
 };

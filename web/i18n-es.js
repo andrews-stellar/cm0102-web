@@ -1691,4 +1691,5 @@ export default {
   "Open Databases": "Abrir Bases de datos",
   "Cloud Saves and the Scout. Plans, signing in and your membership:": "Guardado en la nube y el Ojeador. Planes, inicio de sesión y tu membresía:",
   "Privacy": "Privacidad",
+  "Lobby reachable ({ms} ms)": "Lobby accesible ({ms} ms)",
 };
