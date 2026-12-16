@@ -763,10 +763,10 @@ export function createApp({ hopUrl = null, yearInvite = true, channel = null, ma
         // out (every game file looked at) for each.
         if (Date.now() - released.at >= releaseCacheMs) {
           inv = inventory({ gameDir, buildDir, asyncifyDir, manifestPath });
-          released = { at: Date.now(), release: releaseOf(inv) };
+          released = { at: Date.now(), release: releaseOf(inv), play: playVersionOf(inv) };
         }
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({ release: released.release }));
+        res.end(JSON.stringify({ release: released.release, play: released.play }));   // play: release.js updateAsk
         return;
       }
       if (path === '/files.json') {

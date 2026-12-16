@@ -1386,7 +1386,9 @@ band in six leagues, three seeds each).
   deploy that changes neither keeps it. The page asks every 10 minutes and when it comes back into view; when the
   release changed, a New version button shows in the bar, with one message. It loads the page the way Restart Game
   does (the saves stored first; with a game in play the page asks first). The page never loads itself: a player in the
-  middle of a match decides when.
+  middle of a match decides when. A tab hosting an online game always asks first (`updateAsk`): the reload ends the
+  game for the friends in it, and `/version.json` `play` (the version of online play) tells the host whether online
+  play needs the new version (a page-only deploy: no, finish the game first; an engine: yes, host again after).
 
 ### Look and feel
 

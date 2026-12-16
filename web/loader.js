@@ -42,7 +42,7 @@ import { storageCopiesFiles, sweepDisk } from './disk.js';
 import { mountAnswers } from './answers.js';
 import { mountReport, watchSaveInPlay } from './report.js';
 import { mountPlay } from './play.js';
-import { reloadForNewer, watchRelease } from './release.js';
+import { reloadForNewer, updateAsk, watchRelease } from './release.js';
 import { watchProgress } from './progress.js';
 import { createTacticSync } from './tacticsync.js';
 import { mountDraw } from './drawui.js';
@@ -2255,16 +2255,27 @@ function runEngine(files, info) {
       mountTacticsPanel({ FS, sync, log, cloud: () => tacticSync });
       // A new version on the server (release.js): a button in the bar loads it the way Restart Game does, the saves
       // stored first; with a game in play the page asks first. The page never loads it by itself.
-      watchRelease({ current: info?.release, onNew: (release) => {
-        log(`page: a new version is out (${release}; this page runs ${info.release})`);
+      let newPlay = '';                                 // the new version's version of online play (version.json play)
+      watchRelease({ current: info?.release, onNew: (release, play) => {
+        newPlay = play;
+        log(`page: a new version is out (${release}, online play ${play || '?'}; this page runs ${info.release}, online play ${onlineVersion(info) || '?'})`);
         $('update').hidden = false;
         toast(t('A new version of the game is out. Press New version at the top when it suits you: your saves are stored first.'), { ms: 10000 });
       } });
+      // A tab hosting an online game always asks (release.js updateAsk): the reload ends the game for the friends in it.
+      const updateQuestion = {
+        'host-same': () => t('Reloading ends your online game for your friends. Online play does not need this new version: you can finish the game first and load it after. What you did since your last save is lost. Load the new version now?'),
+        'host-new': () => t('Reloading ends your online game for your friends. Online play needs this new version: after the reload, host the game again, and your friends reload the page to join. What you did since your last save is lost. Load the new version now?'),
+        host: () => t('Reloading ends your online game for your friends. What you did since your last save is lost. Load the new version now?'),
+        game: () => t('Load the new version now? The game in play closes: what you did since your last save is lost.'),
+      };
       $('update').onclick = () => {
         if (!running) { leaving = true; location.reload(); return; }
         // An engine without rt_web_in_game (before Play) cannot say: it asks, as for a game in play.
         const inGame = typeof M._rt_web_in_game === 'function' ? M._rt_web_in_game() : true;
-        if (inGame && !confirm(t('Load the new version now? The game in play closes: what you did since your last save is lost.'))) return;
+        const ask = updateAsk({ hosting: Boolean(online?.hosting()), inGame, play: info?.play ?? '', newPlay });
+        if (ask && !confirm(updateQuestion[ask]())) return;
+        if (ask?.startsWith('host')) log(`page: New version while hosting (${ask}): the host chose to load it`);
         M.rtRestart();
       };
       checkSpace();
