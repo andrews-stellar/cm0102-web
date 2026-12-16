@@ -2132,12 +2132,21 @@ JSPI, when the server offers one: six Firefox players (155 to 162) on the JSPI e
 with `undefined` and no error, three just after the tab was hidden and once after the vault's `too much recursion`
 (`docs/research/2026-12-16-claude-marked-errors.md`, group 4). It reads the game files from the browser's cache as it
 did on JSPI (`asyncifyReads` `webkit` or `all`; `memory` puts them in memory), and the engine log says `Firefox gets
-the Asyncify build`. Its speed in Firefox: `memory-check.mjs --firefox` ("Tests") prints the times
-of the start, the new game and the holiday for either build.
+the Asyncify build`.
+
+For the preview (the owner decides on everyone): Asyncify is slower in Firefox. Firefox 155, the engines of 16 December
+2026, `memory-check.mjs --firefox`: a new game 70.7 s on JSPI, 81.7 s on Asyncify (+16%); 14 days of holiday 24.0 s
+and 32.0 s (+33%); the settings screen about the same (9.8 s, 9.4 s); the two saves byte-identical. The way back to JSPI
+for a Firefox player: the page's address with `?engine=jspi` (a bookmark of it; the address keeps nothing between
+visits), or localStorage `cm0102-engine` = `jspi` (the browser's console) for good; the engine log then says `chosen
+with ?engine=jspi`. `memory-check.mjs --firefox` ("Tests") prints the times of the start, the new game and the holiday
+for either build.
 
 A test switch: `?engine=asyncify` in the address (or localStorage `cm0102-engine` = `asyncify`) makes a browser that
-has JSPI run the Asyncify build too, when the server offers one; `?engine=jspi` (or `?engine=`) is the normal choice
-again, and the address beats the stored value. Like `?vault=0` it keeps nothing: the address is read at each load. A
+has JSPI run the Asyncify build too, when the server offers one; `?engine=` is the normal choice again, and the address
+beats the stored value. The other way: `?engine=jspi` (or localStorage `cm0102-engine` = `jspi`) gives the JSPI build
+in a browser that has JSPI, Firefox included (its way back, above); without JSPI it is the normal choice. Like
+`?vault=0` the address keeps nothing: it is read at each load. A
 forced Asyncify engine reads the game files from the browser's cache (as an iPhone does by default), also on a
 computer and whatever `asyncifyReads` says, and keeps the saves in the vault, as JSPI does. The engine log
 says `chosen with ?engine=asyncify`. Without the option nothing changes.

@@ -12,7 +12,7 @@ test('forcedEngine: the address, the stored value, the address wins', () => {
   assert.equal(forcedEngine('?engine=asyncify', null), 'asyncify');
   assert.equal(forcedEngine('?a=1&engine=Asyncify', null), 'asyncify');
   assert.equal(forcedEngine('', 'asyncify'), 'asyncify');
-  assert.equal(forcedEngine('?engine=jspi', 'asyncify'), null);
+  assert.equal(forcedEngine('?engine=jspi', 'asyncify'), 'jspi');
   assert.equal(forcedEngine('?engine=', 'asyncify'), null);
   assert.equal(forcedEngine('?engine=nonsense', null), null);
   assert.equal(forcedEngine('', 'off'), null);
@@ -90,4 +90,32 @@ test('readsFromCache: Firefox on the Asyncify build reads from the cache as on J
   assert.equal(readsFromCache(ff('all'), { webkit: false }), true);
   assert.equal(readsFromCache(ff('memory'), { webkit: false }), false);
   assert.equal(readsFromCache({ chosen: { suspend: 'asyncify', firefox: true } }, { webkit: false }), false, 'a server from before: memory');
+});
+
+// The way back (review C168): ?engine=jspi, or localStorage cm0102-engine = jspi, gives Firefox the JSPI build again.
+test('forcedEngine: jspi, from the address or stored; the address wins; ?engine= is the normal choice', () => {
+  assert.equal(forcedEngine('?engine=jspi', null), 'jspi');
+  assert.equal(forcedEngine('?engine=JSPI', null), 'jspi');
+  assert.equal(forcedEngine('', 'jspi'), 'jspi');
+  assert.equal(forcedEngine('?engine=asyncify', 'jspi'), 'asyncify');
+  assert.equal(forcedEngine('?engine=', 'jspi'), null);
+});
+
+test('pickEngine: Firefox with ?engine=jspi gets the JSPI build, marked forced', () => {
+  const e = pickEngine(both, true, 'jspi', true);
+  assert.equal(e.suspend, 'jspi');
+  assert.equal(e.base, '/engine/');
+  assert.equal(e.forced, 'jspi');
+  assert.equal(e.firefox, undefined);
+  assert.equal(readsFromCache({ chosen: e }, { suspending: true }), true, 'JSPI reads from the cache, as before');
+});
+
+test('pickEngine: ?engine=jspi in a browser without JSPI, or with no JSPI build offered, is the normal choice', () => {
+  assert.equal(pickEngine(both, false, 'jspi', true).suspend, 'asyncify');
+  assert.equal(pickEngine(both, false, 'jspi', true).forced, undefined);
+  const asyncifyOnly = { engines: [both.engines[1]] };
+  assert.equal(pickEngine(asyncifyOnly, true, 'jspi', true).suspend, 'asyncify');
+  assert.equal(pickEngine(asyncifyOnly, true, 'jspi', true).forced, undefined);
+  // in Chrome it is the JSPI build anyway, marked forced
+  assert.equal(pickEngine(both, true, 'jspi', false).forced, 'jspi');
 });
