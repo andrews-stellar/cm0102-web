@@ -194,6 +194,8 @@ test('version.json: the release of the page and the engines, also in files.json;
   assert.match(release, /^[0-9a-f]{12}$/);
   assert.equal((await (await fetch(`${base}/files.json`)).json()).release, release);
   assert.equal((await (await fetch(`${base}/version.json`)).json()).release, release, 'the same while nothing changed');
+  assert.equal((await (await fetch(`${base}/version.json`)).json()).play, (await (await fetch(`${base}/files.json`)).json()).play,
+    'version.json names the version of online play too (release.js: New version asks a host)');
   const wasm = join(buildDir, 'cm0102_recomp.wasm');
   const { utimesSync } = await import('node:fs');
   const later = new Date(Date.now() + 120000);
