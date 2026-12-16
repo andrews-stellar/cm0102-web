@@ -1179,6 +1179,13 @@ test('a former member: their cloud tactics and data sets can be exported, read o
   assert.equal((await b.get(`/api/datasets/${encodeURIComponent('My 2002')}?file=1&direct=done`)).status, 403, 'no upload finished');
   assert.ok(s3fake.objects.has('tactics/1000611.json') && s3fake.objects.has(`sets/1000611/${Buffer.from('My 2002').toString('base64url')}.zip`), 'all still there');
   assert.equal(JSON.parse(s3fake.objects.get('cloudend/1000611.json').body.toString()).deleteAfter, '2027-01-12T01:00:00.000Z', 'the day unchanged');
+  // A damaged tactics record (review C173): a plain error naming it, never an empty list (a member's sync would merge
+  // over it and write it away); the record stays as it is.
+  put('tactics/1000611.json', Buffer.from('not json'), 'application/json');
+  const bad = await b.get('/api/tactics?file=1');
+  assert.equal(bad.status, 500, 'not read: an error');
+  assert.equal((await bad.json()).error, 'the cloud\'s tactics could not be read');
+  assert.equal(s3fake.objects.get('tactics/1000611.json').body.toString(), 'not json', 'left as it is');
   // Signed out: nothing.
   assert.equal((await browser().get('/api/tactics?file=1')).status, 401);
   assert.equal((await browser().get('/api/datasets?file=1')).status, 401);

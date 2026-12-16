@@ -1389,7 +1389,14 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       if (!r) { send(res, 200, { tactics: [], removed: {}, etag: null, maxTactics: MAX_TACTICS }); return; }
       const chunks = [];
       for await (const c of r) chunks.push(c);
-      const kept = JSON.parse(Buffer.concat(chunks).toString());
+      // A damaged record (review C173): an error that names it, never an empty list (a member's sync would merge over
+      // it and write it away). The record stays as it is.
+      let kept;
+      try { kept = JSON.parse(Buffer.concat(chunks).toString()); } catch (err) {
+        log(`cloud: account ${user.sub}: its tactics record could not be read (${err.message})`);
+        send(res, 500, { error: 'the cloud\'s tactics could not be read' });
+        return;
+      }
       send(res, 200, { tactics: kept.tactics ?? [], removed: kept.removed ?? {}, etag: r.headers.etag, maxTactics: MAX_TACTICS });
       return;
     }
