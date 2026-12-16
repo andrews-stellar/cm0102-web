@@ -49,7 +49,7 @@ import { mountDraw } from './drawui.js';
 import { MEMORY_KEY, blockedNote } from './blockedtext.js';
 import { introSize } from './startintro.js';
 import { ENGINE_NEED_MB, PROBE_MB, growAfterCollection, largestMemoryNow, memoryCheck } from './memcheck.js';
-import { refusedLoad } from './endtext.js';
+import { gameFileUnread, refusedLoad } from './endtext.js';
 import { MOVED_KEY, exportFiles, moveDates, movePhase, moveSummary, receiveMove, sendMove, inventory } from './move.js';
 import { reserveSaveRoom } from './room.js';
 import { reloadOnce, takeReloadNote } from './memreload.js';
@@ -2357,6 +2357,11 @@ function runEngine(files, info) {
           ? { key: '{name} cannot be loaded. {why} After a save it cannot load, the game closes, as the original does. Press Start again and load another save: Saved games keeps the older copies of each save.', vars: { name: r.save, why } }
           : { key: 'That save cannot be loaded. {why} After a save it cannot load, the game closes, as the original does. Press Start again and load another save: Saved games keeps the older copies of each save.', vars: { why } },
         { quiet: true });
+      } else if (gameFileUnread(lines)) {
+        const g = gameFileUnread(lines);
+        fail({ key: 'A game file could not be read' }, g.full
+          ? { key: 'The game file {path} could not be read, and the disk or the browser\'s room for this site is full. Free some space, then load the page again. Your saves stay in this browser.', vars: { path: g.path } }
+          : { key: 'The game file {path} could not be read from the browser\'s cache or the server. Load the page again. Your saves stay in this browser.', vars: { path: g.path } });
       } else {
         const box = fatalBox();
         fail({ key: 'The game ended with code {code}', vars: { code } }, box
@@ -2752,8 +2757,8 @@ async function start() {
   if (!info.chosen) { fail({ key: 'The engine is not built' }, { key: 'Build it first: web/README.md, step 4.' }); return; }
   log(deviceMemoryLine());
   if (editorAlone) log(`page: the editor on its own, for the data set ${editorAlone.set}: the game does not start in this visit`);
-  log(`page: engine ${info.chosen.base} (${info.chosen.suspend ?? 'unknown'} build, version ${info.chosen.version})${info.chosen.forced ? '; chosen with ?engine=asyncify' : hasJspi() ? '' : '; this browser has no JSPI'}`);
-  if (forcedEngine() && !info.chosen.forced) log('page: ?engine=asyncify asked for, but this server has no Asyncify build: the normal engine runs');
+  log(`page: engine ${info.chosen.base} (${info.chosen.suspend ?? 'unknown'} build, version ${info.chosen.version})${info.chosen.forced ? `; chosen with ?engine=${info.chosen.forced}` : info.chosen.firefox ? '; Firefox gets the Asyncify build (its JSPI ended games with no error)' : hasJspi() ? '' : '; this browser has no JSPI'}`);
+  if (forcedEngine() && !info.chosen.forced) log(`page: ?engine=${forcedEngine()} asked for, but this server or browser cannot run that build: the normal engine runs`);
   if (info.missing.length) {
     fail({ key: '{n} game files are missing or of another size', vars: { n: info.missing.length } },
       { key: 'First: {files}. CM_GAME_DIR must hold the clean files (web/README.md, step 3).', vars: { files: info.missing.slice(0, 6).map((m) => m.path).join(', ') } });

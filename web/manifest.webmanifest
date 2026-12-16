@@ -7,6 +7,8 @@
   "display": "fullscreen",
   "display_override": ["fullscreen", "standalone"],
   "orientation": "landscape",
+  "handle_links": "preferred",
+  "launch_handler": { "client_mode": ["navigate-new"] },
   "background_color": "#0b0d10",
   "theme_color": "#0b0d10",
   "icons": [

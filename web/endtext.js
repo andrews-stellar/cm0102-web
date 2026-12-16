@@ -22,3 +22,16 @@ export function refusedLoad(lines) {
   }
   return null;
 }
+
+// { path, full } when the game ended after a game file could not be read (the cache and the server both failed:
+// retry.js gameFileBlob; the game then cannot open it and ends with its own box, e.g. game_config..cpp 131 for
+// Data/language.ldb); full: the log names a full disk (Firefox NS_ERROR_FILE_NO_DEVICE_SPACE) or the browser's room.
+export function gameFileUnread(lines) {
+  let path = null;
+  for (const l of lines.slice(-20)) {
+    const m = /the browser's cache no longer has the game file (.+?)(?:: load the page again)?$/.exec(l);
+    if (m) path = m[1];
+  }
+  if (!path) return null;
+  return { path, full: lines.some((l) => /NS_ERROR_FILE_NO_DEVICE_SPACE|QuotaExceededError/.test(l)) };
+}

@@ -32,6 +32,8 @@ export const GAMES_KEY = 'online-open-games';
 const NICK_STORE = 'cm0102-online-nick', MAX_STORE = 'cm0102-online-max';
 export const GAMES_REFRESH_MS = 20000;               // the finder asks the lobby again while it is in view
 export const PLAIN_KEY = 'online-plain-pc';
+// The browser tip (features.js browser-tip, everyone from the first day: the owner's call of 16 December 2026): on a phone that is in a browser, not in the installed app.
+const TIP_STORE = 'cm0102-browser-tip';
 // CM01/02.app Link's installer, from the site's own address (linkdownload.mjs, the newest link-v release). The page asks
 // it once (HEAD) and shows the download only when there is one.
 export const LINK_DOWNLOAD = '/download/link-windows';
@@ -42,6 +44,25 @@ const LEVELS = ['free', 'supporter', 'squad', 'legend'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const PLAIN_STORE = 'cm0102-online-plain-pc';
 const RJ_HOST_AWAY = 6, RJ_FULL = 5;                 // online.js RJ.HOST_AWAY, RJ.FULL (win/relay.h)
+
+// What Share sends: the link with a short note for a friend who has the game on their Home Screen (a link opens in the
+// browser and never in that app, and its saves are not there). The link is in the text, not beside it: a share sheet
+// that shows both would show the link twice.
+export const inviteMessage = (code, url) => t('Join my CM01/02 game: {url}. Have CM01/02 on your Home Screen? Open it there, tap Network Play and enter the code {code}.', { url, code });
+
+// The copy icon beside a value (the link, the code): two overlapping squares, a check mark for 2 s once it is copied
+// (copyText below sets data-copied). The label is its aria-label and title; the text of the value stays beside it.
+export const copyIconButton = (id, label) => `<button type="button" class="copy-icon" id="${id}" aria-label="${esc(label)}" title="${esc(label)}">
+  <svg class="ci-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></svg>
+  <svg class="ci-done" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`;
+
+// Whether the browser tip shows: a phone (phone: phonehost.js phoneKind's) that is not in the installed app, and the tip
+// not closed. dismissed: what the player closed, '1' for the plain tip or the invite's code; a new invite shows it again.
+export function browserTipWanted({ phone, standalone, dismissed = '', joinCode = '' }) {
+  return Boolean(phone) && !standalone && dismissed !== (joinCode || '1');
+}
+const inApp = () => (globalThis.matchMedia?.('(display-mode: standalone)').matches || globalThis.matchMedia?.('(display-mode: fullscreen)').matches
+  || globalThis.navigator?.standalone === true) === true;
 
 // Whether this player may host, and why not: 'ok', 'locked' (early, not a Club Legend), or 'members' (after the early
 // days, below Squad Player). The server's host pass makes the same check (onlinepass.mjs). phone: phonehost.js
@@ -134,8 +155,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     if (info.offline) status = `<p class="small bad">${esc(offlineText())}</p>`;
     else if (info.state === 2 && info.code) {
       status = `${listHtml()}<p class="small">${esc(t('Your game is open online. Send your friends this link:'))}</p>
-        <p class="row"><input id="online-link" readonly value="${esc(inviteUrl(info.code))}" data-raw>
-        <button type="button" id="online-copy">${esc(t('Copy link'))}</button>
+        <p class="row"><span id="online-link" class="link-text" data-raw>${esc(inviteUrl(info.code))}</span>
+        ${copyIconButton('online-copy', t('Copy link'))}
         <button type="button" class="primary" id="online-share">${esc(t('Share'))}</button></p>
         <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
         <p class="small">${esc(t('Friends open the link and join free.'))}</p>
@@ -317,10 +338,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       const info = online.hostInfo();
       if (info.code) shareLink(info.code, inviteUrl(info.code), $('online-link'));
     });
-    $('online-copy')?.addEventListener('click', () => {
-      const f = $('online-link');
-      navigator.clipboard?.writeText(f.value).then(() => toast(t('Link copied')), () => { f.select(); });
-    });
+    $('online-copy')?.addEventListener('click', () => copyLink($('online-link').textContent, $('online-link'), $('online-copy')));
     $('online-plain')?.addEventListener('change', (e) => {
       plainPc = e.target.checked;
       try { storage?.setItem(PLAIN_STORE, plainPc ? '1' : '0'); } catch { /* no storage */ }
@@ -380,21 +398,28 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   const hostCard = $('online-host-card'), inviteOpen = $('online-invite-open');
   let cardSession = 0;
   const hosted = () => { const i = online.hostInfo(); return i.state === 2 && i.code && access() === 'ok' ? i : null; };
-  // button: says "Link copied" on itself for 2 s (review C162: the toast may wait behind another one), as well as the toast.
-  function copyLink(url, field, button = null) {
-    const done = () => {
-      toast(t('Link copied'));
+  // One copy for the link and the code: the toast, and the icon button turns into a check mark on itself for 2 s (review
+  // C162: the toast may wait behind another one); its label says "Copied" meanwhile. field: its input, selected where the
+  // browser cannot copy.
+  // Where the browser cannot copy: the text is selected for the player to copy by hand.
+  const selectText = (el) => { if (!el) return; const r = document.createRange(); r.selectNodeContents(el); const g = getSelection(); g.removeAllRanges(); g.addRange(r); };
+  function copyText(text, { field = null, button = null, label, done }) {
+    const ok = () => {
+      toast(done);
       if (!button) return;
       clearTimeout(button.copiedTimer);
-      button.textContent = t('Link copied');
-      button.copiedTimer = setTimeout(() => { button.textContent = t('Copy link'); }, 2000);
+      button.dataset.copied = '1';
+      button.setAttribute('aria-label', t('Copied')); button.title = t('Copied');
+      button.copiedTimer = setTimeout(() => { delete button.dataset.copied; button.setAttribute('aria-label', label); button.title = label; }, 2000);
     };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(done, () => { field?.select(); });
-    else field?.select();
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(ok, () => selectText(field));
+    else selectText(field);
   }
+  const copyLink = (url, field, button = null) => copyText(url, { field, button, label: t('Copy link'), done: t('Link copied') });
+  const copyCode = (code, field, button = null) => copyText(code, { field, button, label: t('Copy code'), done: t('Code copied') });
   async function shareLink(code, url, field) {
     if (typeof navigator.share === 'function') {
-      try { await navigator.share({ title: t('Join my CM 01/02 game'), text: t('Join my CM 01/02 game. Code: {code}', { code }), url }); return; }
+      try { await navigator.share({ title: t('Join my CM 01/02 game'), text: inviteMessage(code, url) }); return; }
       catch (e) { if (e?.name === 'AbortError') return; }      // the player closed the share sheet
     }
     copyLink(url, field);
@@ -405,13 +430,13 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     const url = inviteUrl(info.code);
     hostCard.innerHTML = `<button type="button" class="x" id="online-host-close" aria-label="${esc(t('Close'))}">×</button>
       <p><b>${esc(t('Your game is online. Invite a friend'))}</b></p>
-      <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
-      <p class="row"><input id="online-host-link" readonly value="${esc(url)}" data-raw></p>
-      <p class="row"><button type="button" id="online-host-copy">${esc(t('Copy link'))}</button>
-        <button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
+      <p class="row small"><span id="online-host-code">${esc(t('Code: {code}', { code: info.code }))}</span> ${copyIconButton('online-host-copy-code', t('Copy code'))}</p>
+      <p class="row"><span id="online-host-link" class="link-text" data-raw>${esc(url)}</span>${copyIconButton('online-host-copy', t('Copy link'))}</p>
+      <p class="row"><button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
       <p class="small">${esc(t('Friends open the link and join free.'))}</p>`;
     $('online-host-close').onclick = () => { hostCard.hidden = true; };
     $('online-host-copy').onclick = () => copyLink(url, $('online-host-link'), $('online-host-copy'));
+    $('online-host-copy-code').onclick = () => copyCode(info.code, $('online-host-code'), $('online-host-copy-code'));
     $('online-host-share').onclick = () => shareLink(info.code, url, $('online-host-link'));
   }
   function showHostCard() { if (!hostCard || !hosted()) return; drawHostCard(); hostCard.hidden = false; }
@@ -422,6 +447,28 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     if (inviteOpen) inviteOpen.hidden = false;
     if (info.session !== cardSession) { cardSession = info.session; showHostCard(); }
     else if (hostCard && !hostCard.hidden && !hostCard.contains(document.activeElement)) drawHostCard();   // a new code
+  }
+
+
+  // The browser tip (features.js browser-tip, for everyone): on a phone in a browser, a link never opens the Home Screen app, and that
+  // app's saves are not in the browser. A short line, dismissible; from a ?join= link it also gives the code to enter in
+  // Network Play there, with Copy code. Not on a computer, not inside the app.
+  const tip = $('browser-tip');
+  // The friend's and the host's cards sit under the tip (index.html), whatever its height in the player's language.
+  const tipHeight = () => document.documentElement.style.setProperty('--tip-h', `${tip.hidden ? 0 : Math.ceil(tip.getBoundingClientRect().height)}px`);
+  if (tip && typeof ResizeObserver === 'function') new ResizeObserver(tipHeight).observe(tip);
+  const tipDismissed = () => { try { return storage?.getItem(TIP_STORE) ?? ''; } catch { return ''; } };
+  function drawTip() {
+    if (!tip) return;
+    if (!browserTipWanted({ phone, standalone: inApp(), dismissed: tipDismissed(), joinCode: CODE_RE.test(joinCode) ? joinCode : '' })) { tip.hidden = true; return; }
+    const code = CODE_RE.test(joinCode) ? joinCode : '';
+    tip.innerHTML = `<button type="button" class="x" id="browser-tip-close" aria-label="${esc(t('Close'))}">×</button>
+      <p class="small">${esc(t('You\'re in the browser. Have CM01/02 on your Home Screen? Open it there: full screen, with your saves.'))}</p>
+      ${code ? `<p class="small">${esc(t('There, tap Network Play and enter the code {code}.', { code }))}
+        ${copyIconButton('browser-tip-copy', t('Copy code'))}</p>` : ''}`;
+    tip.hidden = false;
+    $('browser-tip-close').onclick = () => { tip.hidden = true; try { storage?.setItem(TIP_STORE, code || '1'); } catch { /* no storage */ } };
+    $('browser-tip-copy')?.addEventListener('click', () => copyCode(code, null, $('browser-tip-copy')));
   }
 
   // A friend: the host switched apps (a phone) and comes back.
@@ -459,10 +506,11 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       else if (outcome) toast(outcomeText(info), { kind: 'bad', ms: 9000 });
     }
   }, 1000);
-  account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); drawGames(); if (gamesState() === 'locked' && online.listingInfo?.().on) online.setListing({ on: false }); });
+  account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); drawTip(); drawGames(); if (gamesState() === 'locked' && online.listingInfo?.().on) online.setListing({ on: false }); });
   // A change of language draws the cards again only when they are open: a closed one stays closed.
-  onLanguage(() => { draw(); drawGames(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); if (hostCard && !hostCard.hidden) drawHostCard(); });
+  onLanguage(() => { draw(); drawTip(); drawGames(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); if (hostCard && !hostCard.hidden) drawHostCard(); });
   draw();
+  drawTip();
   inviteCard();
   return { draw, hostAccess: access, phoneHost, open: openPanel };
 }
