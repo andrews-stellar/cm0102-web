@@ -63,6 +63,4 @@ test('the goodbye when Cloud Saves end: the export steps, before the day, and th
   assert.doesNotMatch(only.text, /\bsaves? in the cloud\b/, 'no save named');
   const pics = cloudEndMail(t, tn, { email: 'a@example.com', saves: 0, pictures: 2, on: '12 January 2027', site, contact, joinUrl });
   assert.ok(pics.text.includes('2 background pictures') && !/\b0 \w/.test(pics.text), 'pictures alone: named, no zero');
-  const none = cloudEndMail(t, tn, { email: 'a@example.com', on: '12 January 2027', site, contact, joinUrl });
-  assert.match(none.text, /Your files in the cloud: Your account's settings for the game\./, 'nothing counted: no empty line, no zero');
 });

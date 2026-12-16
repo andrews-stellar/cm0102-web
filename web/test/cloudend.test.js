@@ -185,3 +185,31 @@ test('an account with only cloud tactics (no save): told, the tactics counted an
     assert.doesNotMatch(`${m.subject}${m.text}${m.html}`, /\b0 saves?\b/);
   } finally { await s.close(); }
 });
+
+// Review C172: a tactics record with no tactics (every tactic removed) is nothing to download: no email (it would send
+// the player to Account for nothing), and the record goes at the second look, as a year ledger alone does. A record that
+// cannot be read is still counted: told, and deleted after the two weeks.
+test('an empty tactics record alone: no email, deleted at the second look; one not readable is still told', async () => {
+  const s = await setUp();
+  try {
+    await s.s3.put('tactics/3.json', Buffer.from(JSON.stringify({ tactics: [], removed: { 'a.tct': 1 } })), { type: 'application/json' });
+    s.at('2026-12-29T00:00:00Z');
+    await s.end.tick();
+    s.at('2026-12-29T01:00:00Z');
+    await s.end.tick();
+    assert.ok(!s.mails.some((m) => m.to === '3@example.com'), 'not told');
+    assert.equal(await s.s3.head('tactics/3.json').catch(() => null), null, 'the empty record deleted');
+    assert.equal(await s.s3.head('cloudend/3.json').catch(() => null), null, 'no record left');
+    assert.ok(s.mails.some((m) => m.to === '2@example.com'), 'the others as before');
+  } finally { await s.close(); }
+  const u = await setUp();
+  try {
+    await u.s3.put('tactics/3.json', Buffer.from('not json'), { type: 'application/json' });
+    u.at('2026-12-29T00:00:00Z');
+    await u.end.tick();
+    u.at('2026-12-29T01:00:00Z');
+    await u.end.tick();
+    assert.ok(u.mails.some((m) => m.to === '3@example.com'), 'an unreadable record: told');
+    assert.ok(await u.s3.head('tactics/3.json'), 'and kept until the two weeks end');
+  } finally { await u.close(); }
+});

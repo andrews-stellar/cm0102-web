@@ -1648,7 +1648,6 @@ export default {
   "{n} data set is still in the cloud: download it to keep it.": {"one":"{n} dataset staat nog in de cloud: download hem om hem te bewaren.","other":"{n} datasets staan nog in de cloud: download ze om ze te bewaren."},
   "{n} tactic, as one .zip": {"one":"{n} tactiek, als één .zip","other":"{n} tactieken, als één .zip"},
   "Your files in the cloud": "Je bestanden in de cloud",
-  "Your account's settings for the game": "De instellingen van je account voor het spel",
   "Deletion can start on {date}: download them before {date}.": "Verwijderen kan beginnen op {date}: download ze vóór {date}.",
   "To download them before {date}: open {site} and sign in with the same Google account, then open Account and press Download beside each file, or Download all.": "Om ze vóór {date} te downloaden: open {site} en log in met hetzelfde Google-account, open dan Account en druk bij elk bestand op Downloaden, of op Alles downloaden.",
   "Saved games downloads only what is in that browser: files that are only in the cloud download from Account. The saves in your browsers stay.": "Savegames downloadt alleen wat in die browser staat: bestanden die alleen in de cloud staan, download je via Account. De saves in je browsers blijven.",

@@ -1648,7 +1648,6 @@ export default {
   "{n} data set is still in the cloud: download it to keep it.": {"one":"{n} dataset finns kvar i molnet: ladda ner det för att behålla det.","other":"{n} dataset finns kvar i molnet: ladda ner dem för att behålla dem."},
   "{n} tactic, as one .zip": {"one":"{n} taktik, som en .zip","other":"{n} taktiker, som en .zip"},
   "Your files in the cloud": "Dina filer i molnet",
-  "Your account's settings for the game": "Ditt kontos inställningar för spelet",
   "Deletion can start on {date}: download them before {date}.": "Raderingen kan börja den {date}: ladda ner dem före {date}.",
   "To download them before {date}: open {site} and sign in with the same Google account, then open Account and press Download beside each file, or Download all.": "Så här laddar du ner dem före {date}: öppna {site} och logga in med samma Google-konto, öppna sedan Konto och tryck på Ladda ner vid varje fil, eller på Ladda ner alla.",
   "Saved games downloads only what is in that browser: files that are only in the cloud download from Account. The saves in your browsers stay.": "Sparade spel laddar bara ner det som finns i den webbläsaren: filer som bara finns i molnet laddas ner från Konto. Sparfilerna i dina webbläsare finns kvar.",
