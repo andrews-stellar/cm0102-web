@@ -858,40 +858,58 @@ export function mountAccount({ log, toast, isRunning, isStandalone, leave }) {
   async function showKept() {
     const box = $('account-kept-list'), k = me?.user?.kept ?? {};
     const json = async (url) => { const r = await fetch(url, { cache: 'no-store', credentials: 'same-origin' }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); };
-    let list = [], tactics = [], sets = [];
-    try {
-      [list, tactics, sets] = await Promise.all([
-        k.count || !(k.tactics || k.sets) ? json('/api/saves').then((j) => j.saves ?? []) : [],
-        k.tactics ? json('/api/tactics?file=1').then((j) => j.tactics ?? []) : [],
-        k.sets ? json('/api/datasets?file=1').then((j) => j.sets ?? []) : []]);
-    } catch { if (box) box.textContent = t('The server did not answer.'); return; }
-    if (!box?.isConnected) return;
-    // Every download of the box, in order: a save, the tactics' zip, a data set.
-    const items = [...list.map((s) => ({ name: s.name, label: `${s.name} · ${(Math.max(s.rawSize ?? s.size, 1) / 1048576).toFixed(1)} MB`, get: () => savedFile(s.name) })),
-      ...(tactics.length ? [{ name: TACTICS_ZIP, label: tn(tactics.length, { one: '{n} tactic, as one .zip', other: '{n} tactics, as one .zip' }), get: () => tacticsZip(tactics) }] : []),
-      ...sets.map((s) => ({ name: `${s.name}.zip`, label: `${s.name} · ${(Math.max(s.size, 1) / 1048576).toFixed(1)} MB`, get: () => setFile(s.name) }))];
-    const onlySaves = !tactics.length && !sets.length;
-    box.innerHTML = `${items.length > 1 ? `<div class="row"><button class="primary" id="account-kept-all">${esc(t('Download all'))}</button>
-      <span>${esc(onlySaves ? t('one save after the other, each a file of its own (the browser may ask once to allow several downloads)')
-        : t('one file after the other (the browser may ask once to allow several downloads)'))}</span></div>` : ''}
-      ${items.map((x, i) => `<div class="row"><span>${esc(x.label)}</span>
-      <button data-kept-save="${i}">${esc(t('Download'))}</button></div>`).join('')}`;
-    const buttons = [...box.querySelectorAll('[data-kept-save]')];
-    for (const b of buttons) b.onclick = () => downloadKept(items[Number(b.dataset.keptSave)], b);
-    // Download all: every file, one after the other (each finished before the next starts).
-    const all = box.querySelector('#account-kept-all');
-    if (all) all.onclick = async () => {
-      all.disabled = true;
-      let got = 0;
-      for (const [i, x] of items.entries()) {
-        say(t('Downloading {done} of {total}: {name}…', { done: i + 1, total: items.length, name: x.name }));
-        if (await downloadKept(x, buttons[i], { quiet: true })) got++;
-      }
-      all.disabled = false;
-      say(got === items.length ? (onlySaves ? t('All {n} saves downloaded.', { n: got }) : t('All {n} files downloaded.', { n: got }))
-        : onlySaves ? t('{got} of {total} saves downloaded: press Download beside the others to try again.', { got, total: items.length })
-        : t('{got} of {total} files downloaded: press Download beside the others to try again.', { got, total: items.length }), got !== items.length);
+    // Each list on its own: one that fails to load says so, with Retry, and the others stay listed and downloadable.
+    const lists = [
+      { kind: 'saves', on: Boolean(k.count || !(k.tactics || k.sets)), load: () => json('/api/saves').then((j) => j.saves ?? []),
+        failed: () => t('The saves in the cloud did not load.') },
+      { kind: 'tactics', on: Boolean(k.tactics), load: () => json('/api/tactics?file=1').then((j) => j.tactics ?? []),
+        failed: () => t('The tactics in the cloud did not load.') },
+      { kind: 'sets', on: Boolean(k.sets), load: () => json('/api/datasets?file=1').then((j) => j.sets ?? []),
+        failed: () => t('The data sets in the cloud did not load.') },
+    ].filter((l) => l.on);
+    const load = async (l) => { try { l.list = await l.load(); l.why = null; } catch (e) { l.list = []; l.why = e.message ?? String(e); log(`page: the ${l.kind} left in the cloud did not load: ${l.why}`); } };
+    await Promise.all(lists.map(load));
+    const render = () => {
+      if (!box?.isConnected) return;
+      const listOf = (key) => lists.find((l) => l.kind === key)?.list ?? [];
+      const list = listOf('saves'), tactics = listOf('tactics'), sets = listOf('sets');
+      // Every download of the box, in order: a save, the tactics' zip, a data set.
+      const items = [...list.map((s) => ({ name: s.name, label: `${s.name} · ${(Math.max(s.rawSize ?? s.size, 1) / 1048576).toFixed(1)} MB`, get: () => savedFile(s.name) })),
+        ...(tactics.length ? [{ name: TACTICS_ZIP, label: tn(tactics.length, { one: '{n} tactic, as one .zip', other: '{n} tactics, as one .zip' }), get: () => tacticsZip(tactics) }] : []),
+        ...sets.map((s) => ({ name: `${s.name}.zip`, label: `${s.name} · ${(Math.max(s.size, 1) / 1048576).toFixed(1)} MB`, get: () => setFile(s.name) }))];
+      const onlySaves = lists.every((l) => l.kind === 'saves');
+      const failed = lists.filter((l) => l.why);
+      box.innerHTML = `${items.length > 1 ? `<div class="row"><button class="primary" id="account-kept-all">${esc(t('Download all'))}</button>
+        <span>${esc(onlySaves ? t('one save after the other, each a file of its own (the browser may ask once to allow several downloads)')
+          : t('one file after the other (the browser may ask once to allow several downloads)'))}</span></div>` : ''}
+        ${items.map((x, i) => `<div class="row"><span>${esc(x.label)}</span>
+        <button data-kept-save="${i}">${esc(t('Download'))}</button></div>`).join('')}
+        ${failed.map((l) => `<div class="row"><span class="bad">${esc(l.failed())}</span>
+        <button data-kept-retry="${l.kind}">${esc(t('Try again'))}</button></div>`).join('')}`;
+      const buttons = [...box.querySelectorAll('[data-kept-save]')];
+      for (const b of buttons) b.onclick = () => downloadKept(items[Number(b.dataset.keptSave)], b);
+      for (const b of box.querySelectorAll('[data-kept-retry]')) b.onclick = async () => {
+        const l = lists.find((x) => x.kind === b.dataset.keptRetry);
+        b.disabled = true;
+        await load(l);
+        render();
+      };
+      // Download all: every file listed, one after the other (each finished before the next starts).
+      const all = box.querySelector('#account-kept-all');
+      if (all) all.onclick = async () => {
+        all.disabled = true;
+        let got = 0;
+        for (const [i, x] of items.entries()) {
+          say(t('Downloading {done} of {total}: {name}…', { done: i + 1, total: items.length, name: x.name }));
+          if (await downloadKept(x, buttons[i], { quiet: true })) got++;
+        }
+        all.disabled = false;
+        say(got === items.length ? (onlySaves ? t('All {n} saves downloaded.', { n: got }) : t('All {n} files downloaded.', { n: got }))
+          : onlySaves ? t('{got} of {total} saves downloaded: press Download beside the others to try again.', { got, total: items.length })
+          : t('{got} of {total} files downloaded: press Download beside the others to try again.', { got, total: items.length }), got !== items.length);
+      };
     };
+    render();
   }
   const TACTICS_ZIP = 'Tactics.zip';
   const fetchOk = async (url) => { const r = await fetch(url, { cache: 'no-store', credentials: 'same-origin' }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r; };

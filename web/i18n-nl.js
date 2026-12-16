@@ -1092,7 +1092,6 @@ export default {
   "That save cannot be loaded. {why} After a save it cannot load, the game closes, as the original does. Press Start again and load another save: Saved games keeps the older copies of each save.": "Die save kan niet worden geladen. {why} Na een save die het niet kan laden, sluit het spel, zoals het origineel. Druk op Opnieuw starten en laad een andere save: Savegames bewaart de oudere kopieën van elke save.",
   "Each one downloads on its own, as the .sav file the game reads (Saved games, Upload a save… takes it back).": "Elke save wordt apart gedownload, als het .sav-bestand dat het spel leest (Savegames, Save uploaden… zet hem terug).",
   "Loading…": "Laden…",
-  "The server did not answer.": "De server antwoordde niet.",
   "Downloading {name}…": "{name} downloaden…",
   "{name} downloaded.": "{name} gedownload.",
   "{name} did not download: {why}. Try again.": "{name} is niet gedownload: {why}. Probeer het opnieuw.",
@@ -1656,4 +1655,7 @@ export default {
   "Your own background pictures do not download from Account: keep your own copies of them.": "Je eigen achtergrondafbeeldingen worden niet via Account gedownload: bewaar zelf kopieën.",
   "Sorry to see you go: download your cloud files before {date}": "Jammer dat je gaat: download je cloudbestanden vóór {date}",
   "{n} background picture": {"one":"{n} achtergrondafbeelding","other":"{n} achtergrondafbeeldingen"},
+  "The saves in the cloud did not load.": "De saves in de cloud zijn niet geladen.",
+  "The tactics in the cloud did not load.": "De tactieken in de cloud zijn niet geladen.",
+  "The data sets in the cloud did not load.": "De datasets in de cloud zijn niet geladen.",
 };

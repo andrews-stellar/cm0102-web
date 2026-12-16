@@ -1092,7 +1092,6 @@ export default {
   "That save cannot be loaded. {why} After a save it cannot load, the game closes, as the original does. Press Start again and load another save: Saved games keeps the older copies of each save.": "Dieser Spielstand kann nicht geladen werden. {why} Nach einem Spielstand, den es nicht laden kann, schließt sich das Spiel, wie das Original. Tippe auf Neu starten und lade einen anderen Spielstand: Spielstände hat die älteren Kopien jedes Spielstands.",
   "Each one downloads on its own, as the .sav file the game reads (Saved games, Upload a save… takes it back).": "Jeder wird einzeln heruntergeladen, als die .sav-Datei, die das Spiel liest (Spielstände, Spielstand hochladen… nimmt ihn zurück).",
   "Loading…": "Wird geladen…",
-  "The server did not answer.": "Der Server hat nicht geantwortet.",
   "Downloading {name}…": "{name} wird heruntergeladen…",
   "{name} downloaded.": "{name} heruntergeladen.",
   "{name} did not download: {why}. Try again.": "{name} wurde nicht heruntergeladen: {why}. Versuche es erneut.",
@@ -1656,4 +1655,7 @@ export default {
   "Your own background pictures do not download from Account: keep your own copies of them.": "Deine eigenen Hintergrundbilder lassen sich nicht über Konto herunterladen: Behalte eigene Kopien davon.",
   "Sorry to see you go: download your cloud files before {date}": "Schade, dass du gehst: Lade deine Cloud-Dateien vor dem {date} herunter",
   "{n} background picture": {"one":"{n} Hintergrundbild","other":"{n} Hintergrundbilder"},
+  "The saves in the cloud did not load.": "Die Spielstände in der Cloud wurden nicht geladen.",
+  "The tactics in the cloud did not load.": "Die Taktiken in der Cloud wurden nicht geladen.",
+  "The data sets in the cloud did not load.": "Die Datenbanken in der Cloud wurden nicht geladen.",
 };

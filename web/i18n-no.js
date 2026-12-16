@@ -1092,7 +1092,6 @@ export default {
   "That save cannot be loaded. {why} After a save it cannot load, the game closes, as the original does. Press Start again and load another save: Saved games keeps the older copies of each save.": "Den lagringen kan ikke lastes. {why} Etter en lagring det ikke kan laste, lukker spillet seg, slik originalen gjør. Trykk Start på nytt og last en annen lagring: Lagrede spill har de eldre kopiene av hver lagring.",
   "Each one downloads on its own, as the .sav file the game reads (Saved games, Upload a save… takes it back).": "Hver lagring lastes ned for seg, som .sav-filen spillet leser (Lagrede spill, Last opp en lagring… tar den tilbake).",
   "Loading…": "Laster…",
-  "The server did not answer.": "Serveren svarte ikke.",
   "Downloading {name}…": "Laster ned {name}…",
   "{name} downloaded.": "{name} lastet ned.",
   "{name} did not download: {why}. Try again.": "{name} ble ikke lastet ned: {why}. Prøv igjen.",
@@ -1656,4 +1655,7 @@ export default {
   "Your own background pictures do not download from Account: keep your own copies of them.": "Dine egne bakgrunnsbilder lastes ikke ned fra Konto: ta vare på egne kopier av dem.",
   "Sorry to see you go: download your cloud files before {date}": "Leit å se deg gå: last ned filene dine i skyen før {date}",
   "{n} background picture": {"one":"{n} bakgrunnsbilde","other":"{n} bakgrunnsbilder"},
+  "The saves in the cloud did not load.": "Lagringene i skyen ble ikke lastet.",
+  "The tactics in the cloud did not load.": "Taktikkene i skyen ble ikke lastet.",
+  "The data sets in the cloud did not load.": "Datasettene i skyen ble ikke lastet.",
 };

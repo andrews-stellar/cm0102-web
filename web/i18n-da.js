@@ -1092,7 +1092,6 @@ export default {
   "That save cannot be loaded. {why} After a save it cannot load, the game closes, as the original does. Press Start again and load another save: Saved games keeps the older copies of each save.": "Det gemte spil kan ikke indlæses. {why} Efter et gemt spil, det ikke kan indlæse, lukker spillet, som originalen gør. Tryk på Start igen, og indlæs et andet gemt spil: Gemte spil har de ældre kopier af hvert gemt spil.",
   "Each one downloads on its own, as the .sav file the game reads (Saved games, Upload a save… takes it back).": "Hvert gemt spil hentes for sig, som den .sav-fil spillet læser (Gemte spil, Upload et gemt spil… tager det tilbage).",
   "Loading…": "Indlæser…",
-  "The server did not answer.": "Serveren svarede ikke.",
   "Downloading {name}…": "Henter {name}…",
   "{name} downloaded.": "{name} hentet.",
   "{name} did not download: {why}. Try again.": "{name} blev ikke hentet: {why}. Prøv igen.",
@@ -1656,4 +1655,7 @@ export default {
   "Your own background pictures do not download from Account: keep your own copies of them.": "Dine egne baggrundsbilleder kan ikke hentes fra Konto: gem dine egne kopier af dem.",
   "Sorry to see you go: download your cloud files before {date}": "Vi er kede af at se dig gå: hent dine filer i skyen inden {date}",
   "{n} background picture": {"one":"{n} baggrundsbillede","other":"{n} baggrundsbilleder"},
+  "The saves in the cloud did not load.": "De gemte spil i skyen blev ikke indlæst.",
+  "The tactics in the cloud did not load.": "Taktikkerne i skyen blev ikke indlæst.",
+  "The data sets in the cloud did not load.": "Datasættene i skyen blev ikke indlæst.",
 };
