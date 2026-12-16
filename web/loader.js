@@ -708,7 +708,7 @@ function restartForPictures() {
 }
 const settings = mountSettings({ module: () => window.Module, running: () => running, log, onPageKey, onAccount: () => account.refresh(),
   access: (key = 'game-options') => featureAccess(key), joining: () => account.waitForLegend(),
-  onOption: (name, value) => optionStore.keep({ [name]: value }), onBackgrounds: () => backgrounds.show(), onOnline: () => onlineUi?.draw() });
+  onOption: (name, value) => optionStore.keep({ [name]: value }), onBackgrounds: () => backgrounds.show() });
 let onlineUi = null;                                  // the Online panel (onlineui.js), once the server names a lobby
 account.onAccountChange(() => settings.refresh());
 // Help's row of the pinch (index.html #help-pinch) and its option in Settings, Options (#pinch-option, a touch screen
@@ -744,6 +744,7 @@ account.onAccountChange(drawPinchHelp);
 $('help').addEventListener('toggle', () => { if ($('help').open) drawPinchHelp(); });
 onLanguage(drawPinchHelp);
 $('settings-open').onclick = () => settings.open('options');
+$('help-account').onclick = () => { $('help').close(); account.open(); };
 $('help-settings').onclick = () => { $('help').close(); settings.open('options'); };
 $('help-colours-go').onclick = () => { $('help').close(); settings.openColours(); };
 mountDraw({ account, toast, log });                     // the monthly draw (drawui.js)
@@ -846,14 +847,36 @@ const behindText = (names) => (names.length === 1
   ? t('{name} is not in the cloud yet. Keep this page open until it says Saved to the cloud before you play on another device.', { name: names[0] })
   : tn(names.length, { one: '{n} save is not in the cloud yet. Keep this page open until it says Saved to the cloud before you play on another device.',
     other: '{n} saves are not in the cloud yet. Keep this page open until it says Saved to the cloud before you play on another device.' }));
+// The bar has one cloud note for the three states (the owner, 16 December 2026: one place): Reload to sync (the sync is
+// paused), Not in the cloud yet, On another device. It opens Saved games, which tells each state in its own line.
+const cloudBar = { paused: null, behind: [], behindShown: false, elsewhere: [] };
+function drawCloudBar() {
+  const el = $('cloud-status');
+  const lines = [];
+  if (cloudBar.paused) lines.push(['reload', t('Reload to sync'), pausedText(cloudBar.paused)]);
+  if (cloudBar.behind.length && cloudBar.behindShown) lines.push(['behind', t('Not in the cloud yet'), behindText(cloudBar.behind)]);
+  if (cloudBar.elsewhere.length) lines.push(['elsewhere', t('On another device'), cloudBar.elsewhere.map(elsewhereText).join('\n')]);
+  el.hidden = !lines.length;
+  if (!lines.length) return;
+  el.dataset.state = lines[0][0];
+  $('cloud-status-label').textContent = lines[0][1];
+  el.title = lines.map((x) => x[2]).join('\n');
+  el.setAttribute('aria-label', el.title);
+}
 let behindTimer = null;
 function drawBehind() {
-  const el = $('cloud-behind'), names = cloud && !cloud.stopped ? cloud.behind() : [];
-  if (!names.length) { clearTimeout(behindTimer); behindTimer = null; el.hidden = true; return; }
-  el.title = behindText(names);
-  if (el.hidden && !behindTimer) behindTimer = setTimeout(() => { behindTimer = null; if (cloud?.behind().length) el.hidden = false; }, 4000);
+  const names = cloud && !cloud.stopped ? cloud.behind() : [];
+  cloudBar.behind = names;
+  const box = $('saves-behind');
+  box.hidden = !names.length;
+  box.innerHTML = names.length ? `<p>${esc(behindText(names))}</p>` : '';
+  if (!names.length) { clearTimeout(behindTimer); behindTimer = null; cloudBar.behindShown = false; drawCloudBar(); return; }
+  if (!cloudBar.behindShown && !behindTimer) behindTimer = setTimeout(() => { behindTimer = null; if (cloud?.behind().length) { cloudBar.behindShown = true; drawCloudBar(); } }, 4000);
+  drawCloudBar();
 }
-$('cloud-behind').addEventListener('click', () => $('saves-open').click());
+// While the sync is paused the button reloads in one click (as the old Reload to sync did; the page asks first if the game runs);
+// the other states open Saved games.
+$('cloud-status').addEventListener('click', () => (cloudBar.paused ? reloadForSync() : $('saves-open').click()));
 onLanguage(drawBehind);
 // The preview site for a player it is not for (files.json 403, preview.js): its box in place of the game, with Sign in;
 // once the account is one it is for (a Club Legend, or an admin while the preview is the owner's beta), the page starts
@@ -885,12 +908,11 @@ const pausedText = (p) => t('The site now runs another version of the game ({rel
 let pausedToast = false;
 function drawPaused() {
   const p = cloud && !cloud.stopped ? cloud.paused : null;
-  const bar = $('cloud-reload'), box = $('saves-reload');
-  bar.hidden = !p;
+  const box = $('saves-reload');
+  cloudBar.paused = p;
+  drawCloudBar();
   box.hidden = !p;
   if (!p) return;
-  bar.title = pausedText(p);
-  bar.setAttribute('aria-label', bar.title);
   box.innerHTML = `<p>${esc(pausedText(p))}</p><div class="row"><button class="primary" data-reload>${esc(t('Reload'))}</button></div>`;
   if (!pausedToast) { pausedToast = true; toast(pausedText(p), { kind: 'bad', ms: 12000 }); }
 }
@@ -900,7 +922,6 @@ function reloadForSync() {
   leaving = true;
   location.reload();
 }
-$('cloud-reload').addEventListener('click', reloadForSync);
 $('saves-reload').addEventListener('click', (e) => { if (e.target.closest('[data-reload]')) reloadForSync(); });
 onLanguage(drawPaused);
 account.onAccountChange(drawPaused);
@@ -918,16 +939,14 @@ let newerShown = [];                                 // the held saves drawn in 
 function drawElsewhere() {
   const newer = cloud && !cloud.stopped ? cloud.newer() : [];
   const notes = cloud && !cloud.stopped ? cloud.elsewhere() : [];
-  const bar = $('cloud-elsewhere'), box = $('saves-elsewhere');
-  bar.hidden = !notes.length;
-  bar.title = notes.map(elsewhereText).join('\n');
-  bar.setAttribute('aria-label', bar.title || t('On another device'));
+  const box = $('saves-elsewhere');
+  cloudBar.elsewhere = notes;
+  drawCloudBar();
   box.hidden = !notes.length && !newer.length;
   box.innerHTML = [...notes.map((n) => `<p>${esc(elsewhereText(n))}</p>`), ...newer.map((n, i) => `<p data-newer>${esc(newerText(n))} <button class="small" data-newer-download="${i}">${esc(t('Download'))}</button></p>`)].join('');
   newerShown = newer;
 }
-$('cloud-elsewhere').addEventListener('click', () => $('saves-open').click());
-$('saves-open').addEventListener('click', drawElsewhere);
+$('saves-open').addEventListener('click', () => { drawElsewhere(); drawBehind(); });
 $('saves-elsewhere').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-newer-download]');
   const n = b && newerShown[Number(b.dataset.newerDownload)];
@@ -2201,7 +2220,7 @@ function runEngine(files, info) {
         onCareer: (career) => yearLedger?.fillFrom(career),     // the year ledger's facts of its seasons (yearbook.js)
         signIn: () => account.open(), joining: () => account.waitForLegend() });
       account.onAccountChange(() => review.redraw());
-      const editor = mountEditor({ opensAlone, backToGame: editorAlone ? gameAgain : null, FS, sync, log, toast, dir: SAVE_DIR, onActivity: (state) => crumbs.editor(state), isRunning: () => running, review: (name) => review.open(name),
+      const editor = mountEditor({ openDatabases: editorAlone ? null : () => { $('editor').close(); $('saves-open').click(); showSavesTab('sets'); }, opensAlone, backToGame: editorAlone ? gameAgain : null, FS, sync, log, toast, dir: SAVE_DIR, onActivity: (state) => crumbs.editor(state), isRunning: () => running, review: (name) => review.open(name),
         access: () => scoutAccess(account.me, keptMember()), inviteKind: () => inviteKind(account.me), invite: () => account.open(), onPageKey,
         // Scout to shortlist: a feature in early access (features.js 'shortlist', early.js).
         // Scout a player: the same, 'scout-request'.
@@ -2725,7 +2744,6 @@ function mountOnline(info) {
   // ?via=open: the invite came from Open games; its join counts against the host's Open games limit (C169).
   const fromOpen = new URLSearchParams(location.search).get('via') === 'open';
   if (joinCode && online.invite(joinCode, { open: fromOpen })) log(`page: online: the invite ${joinCode}${fromOpen ? ' (Open games)' : ''}`);
-  $('settings-tab-online').hidden = !info.online;
   // A phone hosts only with online-phone-host (phonehost.js, an experiment): the screen kept on, and the game saved when
   // the host leaves the page, then stored at once (a phone stops the page soon after).
   if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, toast, log, onPageKey, isRunning: () => running,

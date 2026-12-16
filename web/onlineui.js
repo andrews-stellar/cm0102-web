@@ -8,7 +8,7 @@
 // - My games (features.js online-my-games, Club Legends first; docs/specs/2026-12-16-online-my-games.md): the careers
 //   this browser hosted (code, link, Copy, Share, Host again) and the games it joined (Join again, whether the host is
 //   online now), each with Remove. A career keeps its code, so friends open the same link next time.
-// - Host and join: what was Settings, Online (below). Settings keeps its Online tab, with a button to this panel.
+// - Host and join: what was Settings, Online (below). Settings has no Online tab any more: the bar's Online button is the one place.
 //
 // Host a game (features.js online-play, Club Legends first): the host starts a network game in the game itself (Network
 // Play, Start Network Game); this tab shows its invite link and code while the game is open online. Hosting is for
@@ -409,8 +409,6 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   dialog?.addEventListener('close', () => clearTimeout(gamesTimer));
   if ($('online-close')) $('online-close').onclick = () => dialog.close();
   if ($('online-open')) { $('online-open').hidden = false; $('online-open').onclick = () => openPanel(hosted() ? 'play' : null); }
-  // Settings, Online leads here (it held this tab before the panel had its own button).
-  if ($('settings-online-go')) $('settings-online-go').onclick = () => { $('account')?.close?.(); openPanel('play'); };
 
   function joinHtml() {
     return `<h3>${esc(t('Join a friend\'s game'))}</h3>

@@ -108,11 +108,18 @@ async function dataSets(p, label) {
   check(`${label}: the game's own data stays as it was`, own === fakeStaffLength, `${own}`);
   await shot(p, 'data-set');
   await p.click('#editor-home-button');
-  await p.waitForSelector('[data-delete-set="Test set"]');
-  await p.click('[data-delete-set="Test set"]');
-  await p.waitForFunction(() => !document.querySelector('[data-open-set]'));
-  check(`${label}: Delete takes the data set away`, !(await p.evaluate(() => { try { window.Module.FS.readdir('/user/Databases/Test set'); return true; } catch { return false; } })));
-  await p.click('#editor-close');
+  await p.waitForSelector('[data-open-set="Test set"]');
+  // The owner, 16 December 2026: data sets are managed in one place, Saved games, Databases. Squad Hub's home has no Delete,
+  // and leads there with Open Databases.
+  check(`${label}: Squad Hub's home has no Delete for a data set, and Open Databases`, !(await p.locator('[data-delete-set]').count()) && await p.isVisible('#editor-databases'));
+  await p.click('#editor-databases');
+  await p.waitForSelector('#saves[open] #sets-list');
+  check(`${label}: Open Databases opens Saved games on the Databases tab`, await p.isVisible('#sets') && !(await p.locator('#editor[open]').count()));
+  await p.click('#sets-list tr:has-text("Test set") button[data-more]');
+  await p.click('#sets-list tr:has-text("Test set") [data-set-delete]');
+  await p.waitForFunction(() => !/Test set/.test(document.getElementById('sets-list').textContent));
+  check(`${label}: Delete (in Databases) takes the data set away`, !(await p.evaluate(() => { try { window.Module.FS.readdir('/user/Databases/Test set'); return true; } catch { return false; } })));
+  await p.click('#saves-close');
 }
 
 // The data sets in Saved games: New, Use (with and without the runtime call), Download, Upload of a zip and of the
@@ -264,6 +271,9 @@ async function bigSets() {
   check('the editor on its own: its step is named, and the reload is no sudden stop', alone.step === 'in the editor on its own'
     && !/stopped without the page closing/.test(alone.log) && /the editor on its own, for the data set Big 2025/.test(alone.log), alone.step);
   await shot(p, 'alone');
+  // The owner, 16 December 2026: where Squad Hub is the only window, a data set keeps its Delete there.
+  await p.click('#editor-home-button');
+  check('the editor on its own: the data set list has Delete (no Databases here)', await p.locator('[data-delete-set]').count() > 0 && !(await p.locator('#editor-databases').count()));
   await p.click('#editor-close');
   check('the editor on its own, closed: a box with Back to the game and Squad Hub', await p.isVisible('#alone-back') && await p.isVisible('#alone-editor'));
   await shot(p, 'alone-closed');
