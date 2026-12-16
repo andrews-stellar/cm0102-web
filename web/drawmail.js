@@ -142,8 +142,7 @@ export function cloudEndMail(t, tn, { email, saves = 0, tactics = 0, sets = 0, p
     sets ? tn(sets, { one: '{n} data set', other: '{n} data sets' }) : '',
     pictures ? tn(pictures, { one: '{n} background picture', other: '{n} background pictures' }) : '',
   ].filter(Boolean).join(' · ');
-  // Nothing to count (a tactics record whose tactics were all removed): the box still says what is there.
-  const box = { title: t('Your files in the cloud'), text: files || t('Your account\'s settings for the game'),
+  const box = { title: t('Your files in the cloud'), text: files,
     sub: t('Deletion can start on {date}: download them before {date}.', { date: on }) };
   const steps = [
     t('To download them before {date}: open {site} and sign in with the same Google account, then open Account and press Download beside each file, or Download all.', { date: on, site }),

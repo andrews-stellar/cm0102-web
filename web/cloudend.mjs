@@ -2,7 +2,8 @@
 // weeks after its Cloud Saves end (a membership that ends, a gift taken back), then deleted, unless it has Cloud Saves
 // again by then. Each hour, from the day: an account with cloud files and no Cloud Saves gets cloudend/<id>.json { seen, deleteAfter } and an
 //   email with the day (the two weeks start when the email is accepted; a failed send is tried again each hour and
-//   nothing is deleted meanwhile); one with Cloud Saves again loses its record (kept); at deleteAfter, still without Cloud Saves,
+//   nothing is deleted meanwhile); a year ledger or a tactics record with no tactics alone is nothing to download: it
+//   goes at the second look, with no email (review C95, C172); one with Cloud Saves again loses its record (kept); at deleteAfter, still without Cloud Saves,
 //   its cloud files go (cloud.mjs dropCloudFiles: saves, data sets, tactics, background pictures, the year ledger; a
 //   year ledger alone goes at the second look, an hour on, with no email). Players who stopped
 //   paying before the day get their two weeks from it.
@@ -38,15 +39,16 @@ export function createCloudEnd({ s3, cloud, mail = null, log = () => {}, now = (
   const filesOf = async (sub) => {
     const saves = (await s3.list(`saves/${sub}/`)).length, sets = (await s3.list(`sets/${sub}/`)).length;
     // The tactics are one record (cloud.mjs): the email counts the tactics in it. A record not read counts as one, so
-    // the account is still told (and its file still goes when the two weeks end).
+    // the account is still told (and its file still goes when the two weeks end). A record with no tactics (each one
+    // removed) is nothing to download (review C172): like the year ledger, it goes without an email.
     const record = await s3.getBuffer(`tactics/${sub}.json`).catch(() => null);
     let tactics = 0;
     if (record) { try { tactics = (JSON.parse(record.toString()).tactics ?? []).length; } catch { tactics = 1; } }
-    const tacticsFile = Boolean(record || await s3.head(`tactics/${sub}.json`).catch(() => null));
+    const emptyTactics = Boolean(record) && !tactics;
     const pictures = (await s3.list(`backgrounds/users/${sub}/`)).length;      // a Club Legend's backgrounds (backgrounds.mjs)
     // The year ledger (yearbook.js, cloud.mjs) is no file the player keeps: it goes too, but alone it needs no email.
     const ledger = Boolean(await s3.head(`yearledger/${sub}.json`).catch(() => null));
-    return { saves, tactics, sets, pictures, any: saves + sets + tactics + pictures > 0 || tacticsFile, ledger };
+    return { saves, tactics, sets, pictures, any: saves + sets + tactics + pictures > 0, ledger, emptyTactics };
   };
 
   async function tick() {
@@ -75,7 +77,7 @@ export function createCloudEnd({ s3, cloud, mail = null, log = () => {}, now = (
         // Seen once without Cloud Saves: noted, told only if still so an hour later (a failed read of a membership
         // must not tell a paying member their saves go).
         const f = await filesOf(a.sub);
-        if (f.any || f.ledger) await putJson(key, { seen: new Date(now()).toISOString() });
+        if (f.any || f.ledger || f.emptyTactics) await putJson(key, { seen: new Date(now()).toISOString() });
         continue;
       }
       if (!rec.deleteAfter) {
@@ -84,6 +86,7 @@ export function createCloudEnd({ s3, cloud, mail = null, log = () => {}, now = (
         if (!f.any) {
           // Only the year ledger (review C95): seen twice without Cloud Saves, an hour apart: it goes, without an email.
           if (f.ledger) { await s3.delete(`yearledger/${a.sub}.json`); log(`cloudend: ${a.sub}: no Cloud Saves: its year ledger deleted`); }
+          if (f.emptyTactics) { await s3.delete(`tactics/${a.sub}.json`); log(`cloudend: ${a.sub}: no Cloud Saves: its empty tactics record deleted`); }
           await s3.delete(key);
           continue;
         }

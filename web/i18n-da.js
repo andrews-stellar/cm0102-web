@@ -1648,7 +1648,6 @@ export default {
   "{n} data set is still in the cloud: download it to keep it.": {"one":"{n} datasæt er stadig i skyen: hent det for at beholde det.","other":"{n} datasæt er stadig i skyen: hent dem for at beholde dem."},
   "{n} tactic, as one .zip": {"one":"{n} taktik, som én .zip","other":"{n} taktikker, som én .zip"},
   "Your files in the cloud": "Dine filer i skyen",
-  "Your account's settings for the game": "Din kontos indstillinger for spillet",
   "Deletion can start on {date}: download them before {date}.": "Sletningen kan starte den {date}: hent dem inden {date}.",
   "To download them before {date}: open {site} and sign in with the same Google account, then open Account and press Download beside each file, or Download all.": "Sådan henter du dem inden {date}: åbn {site} og log ind med den samme Google-konto, åbn derefter Konto og tryk på Hent ved hver fil, eller på Hent alle.",
   "Saved games downloads only what is in that browser: files that are only in the cloud download from Account. The saves in your browsers stay.": "Gemte spil henter kun det, der er i den browser: filer, der kun er i skyen, hentes fra Konto. De gemte spil i dine browsere bliver.",

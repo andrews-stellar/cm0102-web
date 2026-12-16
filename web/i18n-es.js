@@ -1648,7 +1648,6 @@ export default {
   "{n} data set is still in the cloud: download it to keep it.": {"one":"{n} base de datos sigue en la nube: descárgala para conservarla.","many":"{n} bases de datos siguen en la nube: descárgalas para conservarlas.","other":"{n} bases de datos siguen en la nube: descárgalas para conservarlas."},
   "{n} tactic, as one .zip": {"one":"{n} táctica, en un solo .zip","many":"{n} tácticas, en un solo .zip","other":"{n} tácticas, en un solo .zip"},
   "Your files in the cloud": "Tus archivos en la nube",
-  "Your account's settings for the game": "Los ajustes de tu cuenta para el juego",
   "Deletion can start on {date}: download them before {date}.": "El borrado puede empezar el {date}: descárgalos antes del {date}.",
   "To download them before {date}: open {site} and sign in with the same Google account, then open Account and press Download beside each file, or Download all.": "Para descargarlos antes del {date}: abre {site} y entra con la misma cuenta de Google, luego abre Cuenta y pulsa Descargar junto a cada archivo, o Descargar todo.",
   "Saved games downloads only what is in that browser: files that are only in the cloud download from Account. The saves in your browsers stay.": "Mis partidas solo descarga lo que está en ese navegador: los archivos que solo están en la nube se descargan desde Cuenta. Las partidas de tus navegadores se quedan.",
