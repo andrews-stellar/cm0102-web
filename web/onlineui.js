@@ -176,12 +176,12 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     let status;
     if (info.offline) status = `<p class="small bad">${esc(offlineText())}</p>`;
     else if (info.state === 2 && info.code) {
-      status = `${listHtml()}<p class="small">${esc(t('Your game is open online. Send your friends this link:'))}</p>
-        <p class="row"><span id="online-link" class="link-text" data-raw>${esc(inviteUrl(info.code))}</span>
-        ${copyIconButton('online-copy', t('Copy link'))}
-        <button type="button" class="primary" id="online-share">${esc(t('Share'))}</button></p>
-        <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
-        <p class="small">${esc(t('Friends open the link and join free.'))}</p>
+      status = `<p class="small"><b>${esc(t('Your game is online. Invite a friend'))}</b></p>
+        <p class="row small"><span id="online-host-code">${esc(t('Code: {code}', { code: info.code }))}</span> ${copyIconButton('online-host-copy-code', t('Copy code'))}</p>
+        <p class="row"><span id="online-host-link" class="link-text" data-raw>${esc(inviteUrl(info.code))}</span>
+        ${copyIconButton('online-host-copy', t('Copy link'))}
+        <button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
+        <p class="small">${esc(t('Friends open the link and join free.'))}</p>${listHtml()}
         ${reloadHtml(info)}${phoneLines}
         <p class="small">${esc(t('To remove a player from your game: Bosman Edition Options, Network tab, Kick.'))}</p>
         ${info.relayDown ? `<p class="small bad" id="online-relay-down">${esc(relayDownText())}</p>` : ''}`;
@@ -340,7 +340,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   }
   dialog?.addEventListener('close', () => clearTimeout(gamesTimer));
   if ($('online-close')) $('online-close').onclick = () => dialog.close();
-  if ($('online-open')) { $('online-open').hidden = false; $('online-open').onclick = () => openPanel(); }
+  if ($('online-open')) { $('online-open').hidden = false; $('online-open').onclick = () => openPanel(hosted() ? 'play' : null); }
   // Settings, Online leads here (it held this tab before the panel had its own button).
   if ($('settings-online-go')) $('settings-online-go').onclick = () => { $('account')?.close?.(); openPanel('play'); };
 
@@ -355,12 +355,10 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   function draw() {
     if (!panel) return;
     panel.innerHTML = `${hostHtml()}${joinHtml()}`;
-    // Share: the same as the invite card's (the owner, 15 December 2026: the tab and the card offer the same thing).
-    $('online-share')?.addEventListener('click', () => {
-      const info = online.hostInfo();
-      if (info.code) shareLink(info.code, inviteUrl(info.code), $('online-link'));
-    });
-    $('online-copy')?.addEventListener('click', () => copyLink($('online-link').textContent, $('online-link'), $('online-copy')));
+    // C176: each button reads the live code when pressed; a window left open (focus inside, so not drawn again) may show an older one.
+    $('online-host-copy')?.addEventListener('click', () => { const i = hosted(); if (i) copyLink(inviteUrl(i.code), $('online-host-link'), $('online-host-copy')); });
+    $('online-host-copy-code')?.addEventListener('click', () => { const i = hosted(); if (i) copyCode(i.code, $('online-host-code'), $('online-host-copy-code')); });
+    $('online-host-share')?.addEventListener('click', () => { const i = hosted(); if (i) shareLink(i.code, inviteUrl(i.code), $('online-host-link')); });
     $('online-plain')?.addEventListener('change', (e) => {
       plainPc = e.target.checked;
       try { storage?.setItem(PLAIN_STORE, plainPc ? '1' : '0'); } catch { /* no storage */ }
@@ -412,12 +410,11 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     inviteCard.timer = setTimeout(() => { card.hidden = true; }, 30000);
   }
 
-  // The host's invite card (the owner, 15 December 2026: the link was only in Settings, Online). Once the hosted game is
-  // open online, a card over the game gives its code and link, Copy link and Share (the phone's share sheet where the
-  // browser has one, else a copy). It shows once for each hosted game (online.js session), not again at a reconnect or
-  // a resume; closed, the bar's Invite opens it again while the game is online. It sits where the friend's card does,
-  // under the page's bar at the right, off the game's Cancel, Next and Continue at the bottom.
-  const hostCard = $('online-host-card'), inviteOpen = $('online-invite-open');
+  // The host's invite (the owner, 15 December 2026: the link was only in Settings, Online; 16 December: Invite and Online
+  // are one region, so one window). The code and the link, with Copy and Share, are on Online, Host and join. The bar's
+  // Online button opens that tab while the game is online, and wears a dot; the window also opens there once for each
+  // hosted game (online.js session), not again at a reconnect or a resume, and not over another open dialog.
+  const onlineBtn = $('online-open');
   let cardSession = 0;
   const hosted = () => { const i = online.hostInfo(); return i.state === 2 && i.code && access() === 'ok' ? i : null; };
   // One copy for the link and the code: the toast, and the icon button turns into a check mark on itself for 2 s (review
@@ -446,29 +443,15 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     }
     copyLink(url, field);
   }
-  function drawHostCard() {
-    const info = hosted();
-    if (!hostCard || !info) return;
-    const url = inviteUrl(info.code);
-    hostCard.innerHTML = `<button type="button" class="x" id="online-host-close" aria-label="${esc(t('Close'))}">×</button>
-      <p><b>${esc(t('Your game is online. Invite a friend'))}</b></p>
-      <p class="row small"><span id="online-host-code">${esc(t('Code: {code}', { code: info.code }))}</span> ${copyIconButton('online-host-copy-code', t('Copy code'))}</p>
-      <p class="row"><span id="online-host-link" class="link-text" data-raw>${esc(url)}</span>${copyIconButton('online-host-copy', t('Copy link'))}</p>
-      <p class="row"><button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
-      <p class="small">${esc(t('Friends open the link and join free.'))}</p>`;
-    $('online-host-close').onclick = () => { hostCard.hidden = true; };
-    $('online-host-copy').onclick = () => copyLink(url, $('online-host-link'), $('online-host-copy'));
-    $('online-host-copy-code').onclick = () => copyCode(info.code, $('online-host-code'), $('online-host-copy-code'));
-    $('online-host-share').onclick = () => shareLink(info.code, url, $('online-host-link'));
-  }
-  function showHostCard() { if (!hostCard || !hosted()) return; drawHostCard(); hostCard.hidden = false; }
-  if (inviteOpen) inviteOpen.onclick = showHostCard;
   function syncHostCard() {
     const info = hosted();
-    if (!info) { if (hostCard) hostCard.hidden = true; if (inviteOpen) inviteOpen.hidden = true; return; }
-    if (inviteOpen) inviteOpen.hidden = false;
-    if (info.session !== cardSession) { cardSession = info.session; showHostCard(); }
-    else if (hostCard && !hostCard.hidden && !hostCard.contains(document.activeElement)) drawHostCard();   // a new code
+    onlineBtn?.classList.toggle('hosting', Boolean(info));
+    if (!info) return;
+    if (info.session !== cardSession) {
+      cardSession = info.session;
+      if (!document.querySelector('dialog[open]')) openPanel('play');
+    } else if (dialog?.open && !$('online-play-panel')?.hidden && !panel.contains(document.activeElement) && !panel.querySelector('[data-copied]')
+      && $('online-host-code')?.textContent !== t('Code: {code}', { code: info.code })) draw();   // a new code
   }
 
 
@@ -567,7 +550,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   }, 1000);
   account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); drawTip(); drawGames(); if (gamesState() === 'locked' && online.listingInfo?.().on) online.setListing({ on: false }); });
   // A change of language draws the cards again only when they are open: a closed one stays closed.
-  onLanguage(() => { draw(); drawTip(); drawGames(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); if (hostCard && !hostCard.hidden) drawHostCard(); });
+  onLanguage(() => { draw(); drawTip(); drawGames(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); });
   draw();
   drawTip();
   inviteCard();

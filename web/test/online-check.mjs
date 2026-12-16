@@ -57,7 +57,7 @@ async function onlineTab(base, me, { path = '/', shotName = null, download = tru
   const tab = await p.isVisible('#online-open');
   let text = '', badge = false, plain = false, tabHref = null;
   if (tab) {
-    await p.click('#online-open');
+    if (!(await p.locator('#online[open]').count())) await p.click('#online-open');   // it opens by itself once a hosted game is online
     await p.waitForSelector('#online[open]');
     await p.click('#online-tab-play');
     await p.waitForTimeout(300);
@@ -110,7 +110,7 @@ try {
     await p.waitForFunction(() => window.__fake, null, { timeout: 30000 });
     await p.waitForTimeout(800);
     await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
-    await p.click('#online-open');
+    if (!(await p.locator('#online[open]').count())) await p.click('#online-open');   // it opens by itself once a hosted game is online
     await p.click('#online-tab-play');
     await p.fill('#online-code', 'K7M2Q9RT');
     let asked = '';
@@ -177,7 +177,7 @@ try {
     // browser cannot reach the relay: after three failed tries the tab and a toast say friends cannot reach the game.
     if (relay) { await p.evaluate(() => { const o = window.Module.cmOnline, st = o.lobbyState(); o.relayHost(st.code, st.token); }); await p.waitForTimeout(10000); }   // the toast of the open game first (6 s)
     await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
-    await p.click('#online-open');
+    if (!(await p.locator('#online[open]').count())) await p.click('#online-open');   // it opens by itself once a hosted game is online
     await p.click('#online-tab-play');
     await p.waitForTimeout(300);
     let listed = '';
@@ -342,7 +342,7 @@ try {
     await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
     const shot = async (n) => { if (SHOTS && shotName) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: resolve(SHOTS, `online-${shotName}-${n}.png`) }); } };
     await shot('bar');
-    await p.click('#online-open');
+    if (!(await p.locator('#online[open]').count())) await p.click('#online-open');   // it opens by itself once a hosted game is online
     await p.waitForSelector('#online[open]');
     await p.click('#online-tab-games');
     await p.waitForTimeout(600);
