@@ -110,7 +110,7 @@ static char reason[400];            /* the reason of the last refused join, for 
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-const char *hn_web_version(void);   /* host/net_web.c: the site's release, so both tabs of a game run one engine */
+const char *hn_web_version(void);   /* host/net_web.c: the version of online play (the game and the engines), so both tabs of a game run one engine */
 #endif
 
 static const char *version(void)
@@ -239,9 +239,36 @@ static void refuse(const char *text)
 }
 
 /* The text of a reason (net_errors.c) as the reason of the refused join. */
+#ifdef __EMSCRIPTEN__
+#include "cp1252.h"
+/* A join refused for another version, in the browser: both tabs load the site's game, so the PC's "Install Bosman
+ * Edition <version>" means nothing there. The page's words (web/online.js versionLine, in the page's language): the
+ * host and you run different versions of the site's game, reload the page (the owner's report of 16 December 2026). */
+EM_JS(int, js_version_line, (char *out, int room), {
+    const o = Module['cmOnline'];
+    const l = o && o.versionLine ? String(o.versionLine() || '') : '';
+    if (!l) return 0;
+    stringToUTF8(l, out, room);
+    return 1;
+});
+#endif
+
 static void refuse_for(NetError e, const char *host_version, int code)
 {
     char t[400];
+#ifdef __EMSCRIPTEN__
+    if (e == NE_VERSION) {
+        char utf8[400];
+        if (!js_version_line(utf8, (int)sizeof utf8))
+            snprintf(utf8, sizeof utf8, "The host and you run different versions of the site's game. Reload the page, "
+                     "then join again. If it still does not work, the host should reload the page and host the game again.");
+        cp1252_from_utf8(t, sizeof t, utf8);
+        fprintf(stderr, "recomp: join refused: versions %s (host) and %s (this tab)\n", host_version ? host_version : "",
+                version());
+        refuse(t);
+        return;
+    }
+#endif
     net_error_text(t, sizeof t, e, version(), host_version, code);
     refuse(t);
 }

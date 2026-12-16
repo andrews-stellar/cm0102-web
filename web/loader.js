@@ -21,7 +21,7 @@ import { createSetSync, listDataSets } from './datasets.js';
 import { createCloudSync, downloadCloudSave, keepInCloud, legalLinks, mountAccount, plansHtml, tidyCopies } from './account.js';
 import { inviteKind, keptAccess, scoutAccess } from './scout.js';
 import { badgeHtml, earlyState, lockedHtml } from './early.js';
-import { createOnline, fetchHostPass } from './online.js';
+import { createOnline, fetchHostPass, onlineVersion } from './online.js';
 import { mountOnlineUi } from './onlineui.js';
 import { phoneKind } from './phonehost.js';
 import { mountGameColours } from './gamecolours.js';
@@ -2712,11 +2712,13 @@ function mountOnline(info) {
   // through this. It is on where the server names a lobby (CM_ONLINE_URL). Joining a friend's game is free for every
   // player; hosting is for members, and for Club Legends while it is early (onlineui.js hostAccess; the server's host
   // pass says the same). ?join=<code> opens a friend's invite: the game walks its own screens to the game (win/invite.c).
-  online = createOnline({ base: info.online ?? '', version: info.release ?? '', log,
+  online = createOnline({ base: info.online ?? '', version: onlineVersion(info), log,
     hostPass: () => fetchHostPass() });
   online.configure({ enabled: Boolean(info.online) });
   // The Network tab's Test (Options box): its success line in the page's language (the engine's box draws it).
   online.configure({ testLine: (ms) => t('Lobby reachable ({ms} ms)', { ms }) });
+  // A join refused for another version (a tab of another engine): the game's box says it in the page's language.
+  online.configure({ versionLine: () => t("The host and you run different versions of the site's game. Reload the page, then join again. If it still does not work, the host should reload the page and host the game again.") });
   // A host who closes the tab or leaves the page ends the game at once (review C145): the lobby entry goes (a DELETE with
   // keepalive) and the relay connection closes normally, so the friends get "the host left" and not ten minutes of the
   // host away. A phone that switches apps fires no pagehide: its game waits for it (the relay's host away).

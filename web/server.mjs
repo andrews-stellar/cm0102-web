@@ -127,6 +127,22 @@ function releaseOf(inv) {
   return h.digest('hex').slice(0, 12);
 }
 
+// The version of online play (online.js, the engine's net_lobby.c version()): what the host's tab and a joiner's must
+// share for a network game to stay in step, the game's release (game.txt, else bosman-base.txt) and the engines' builds
+// (their wasm's time, kept across page-only deploys by cloud-deploy.sh), never the page files: a deploy of the page alone
+// keeps every running game joinable (the owner's report of 16 December 2026). The JSPI and the Asyncify engine of one
+// build share it: they are the same C code, and only how the engine waits for the browser differs (saves byte-identical,
+// the network bytes too), so a Firefox player (Asyncify) still joins a Chrome host (JSPI). In the lobby's alphabet
+// (online.mjs version: 0-9 A-Z a-z . + -, at most 24), "<game>+<10 hex>", never the 12 hex of a release, so a page of
+// before this change (which sends the release) never matches and gets the version refusal, not a desync. '' with no
+// engine (the page then sends the release).
+export function playVersionOf(inv) {
+  const builds = (inv.engines ?? []).filter((e) => e.version).map((e) => `${e.suspend ?? e.base}:${e.version}`).sort();
+  if (!builds.length) return '';
+  const game = /^[0-9A-Za-z.-]{1,12}$/.test(inv.game ?? '') ? inv.game : 'web';
+  return `${game}+${createHash('sha256').update(`${game}\n${builds.join('\n')}\n`).digest('hex').slice(0, 10)}`;
+}
+
 // version: the version of the file sent (X-CM-Version), so a page that asked for another one can tell (retry.js).
 function sendFile(req, res, disk, type, immutable = false, version = null) {
   const br = /\bbr\b/.test(req.headers['accept-encoding'] ?? '') && existsSync(`${disk}.br`);
@@ -775,6 +791,7 @@ export function createApp({ hopUrl = null, yearInvite = true, channel = null, ma
           move: moveInfo,                                                  // the move to a new address (move.js)
           hop: canonical ? hopUrl : null,                                  // the site's other address, for a fresh process (/hop above)
           release: releaseOf(inv),
+          play: playVersionOf(inv),                                        // the version of online play (online.js)
           game: inv.game,                                                  // the release of the engines (preview.mjs)
           channel,                                                         // 'preview' on the Club Legends preview
           online: onlineUrl,                                               // online play's lobby and relay (CM_ONLINE_URL, online.js)

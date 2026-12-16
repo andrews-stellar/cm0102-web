@@ -1691,4 +1691,5 @@ export default {
   "The tactics in the cloud did not load.": "Taktikerna i molnet laddades inte.",
   "The data sets in the cloud did not load.": "Dataseten i molnet laddades inte.",
   "Lobby reachable ({ms} ms)": "Lobbyn kan nås ({ms} ms)",
+  "The host and you run different versions of the site's game. Reload the page, then join again. If it still does not work, the host should reload the page and host the game again.": "Värden och du kör olika versioner av sidans spel. Ladda om sidan och gå med igen. Fungerar det fortfarande inte ska värden ladda om sidan och vara värd för spelet igen.",
 };

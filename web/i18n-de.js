@@ -1691,4 +1691,5 @@ export default {
   "The tactics in the cloud did not load.": "Die Taktiken in der Cloud wurden nicht geladen.",
   "The data sets in the cloud did not load.": "Die Datenbanken in der Cloud wurden nicht geladen.",
   "Lobby reachable ({ms} ms)": "Lobby erreichbar ({ms} ms)",
+  "The host and you run different versions of the site's game. Reload the page, then join again. If it still does not work, the host should reload the page and host the game again.": "Der Host und du nutzt unterschiedliche Versionen des Spiels der Seite. Lade die Seite neu und tritt dann erneut bei. Wenn es immer noch nicht klappt, sollte der Host die Seite neu laden und das Spiel erneut hosten.",
 };

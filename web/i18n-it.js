@@ -1691,4 +1691,5 @@ export default {
   "The tactics in the cloud did not load.": "Le tattiche nel cloud non si sono caricate.",
   "The data sets in the cloud did not load.": "I set di dati nel cloud non si sono caricati.",
   "Lobby reachable ({ms} ms)": "Lobby raggiungibile ({ms} ms)",
+  "The host and you run different versions of the site's game. Reload the page, then join again. If it still does not work, the host should reload the page and host the game again.": "Tu e chi ospita usate versioni diverse del gioco del sito. Ricarica la pagina e unisciti di nuovo. Se ancora non funziona, chi ospita deve ricaricare la pagina e ospitare di nuovo la partita.",
 };
