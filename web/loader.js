@@ -2750,7 +2750,7 @@ async function start() {
   if (!info.chosen) { fail({ key: 'The engine is not built' }, { key: 'Build it first: web/README.md, step 4.' }); return; }
   log(deviceMemoryLine());
   if (editorAlone) log(`page: the editor on its own, for the data set ${editorAlone.set}: the game does not start in this visit`);
-  log(`page: engine ${info.chosen.base} (${info.chosen.suspend ?? 'unknown'} build, version ${info.chosen.version})${info.chosen.forced ? '; chosen with ?engine=asyncify' : hasJspi() ? '' : '; this browser has no JSPI'}`);
+  log(`page: engine ${info.chosen.base} (${info.chosen.suspend ?? 'unknown'} build, version ${info.chosen.version})${info.chosen.forced ? '; chosen with ?engine=asyncify' : info.chosen.firefox ? '; Firefox gets the Asyncify build (its JSPI ended games with no error)' : hasJspi() ? '' : '; this browser has no JSPI'}`);
   if (forcedEngine() && !info.chosen.forced) log('page: ?engine=asyncify asked for, but this server has no Asyncify build: the normal engine runs');
   if (info.missing.length) {
     fail({ key: '{n} game files are missing or of another size', vars: { n: info.missing.length } },

@@ -16,15 +16,22 @@ export function forcedEngine(search = typeof location === 'object' ? location.se
   return stored === 'asyncify' ? 'asyncify' : null;
 }
 
+// Firefox, on a computer or Android (not Firefox on an iPhone: WebKit, FxiOS). Its JSPI ended six players' games with
+// the run's promise rejected with undefined and no error, three just after the tab was hidden, one after "too much
+// recursion" (docs/research/2026-12-16-claude-marked-errors.md, group 4), so it gets the Asyncify build (pickEngine).
+export const isFirefox = (ua = typeof navigator === 'object' ? navigator.userAgent ?? '' : '') => /\bFirefox\//.test(ua);
+
 // The JSPI build where the browser has JSPI, else the Asyncify build; with neither that fits, the first (the page's
 // requirements then say why it cannot run). A build whose kind is unknown (no CMakeCache.txt) counts as JSPI.
 // forced = 'asyncify' (forcedEngine) takes the Asyncify build when the server offers one, marked forced; with none
-// offered it is the normal choice (the switch does nothing).
-export function pickEngine(info, jspi = hasJspi(), forced = forcedEngine()) {
+// offered it is the normal choice (the switch does nothing). Firefox (firefox) takes the Asyncify build when the server
+// offers one, marked firefox; with none offered, its JSPI as before.
+export function pickEngine(info, jspi = hasJspi(), forced = forcedEngine(), firefox = isFirefox()) {
   const list = info.engines ?? (info.engine
     ? [{ base: '/engine/', suspend: info.suspend ?? null, version: info.engineVersion, bytes: info.engineBytes ?? 0 }] : []);
   const asyncify = list.find((e) => e.suspend === 'asyncify');
   if (forced === 'asyncify' && asyncify) return { ...asyncify, forced: 'asyncify' };
+  if (firefox && asyncify) return { ...asyncify, firefox: true };
   return (jspi && list.find((e) => e.suspend !== 'asyncify')) || asyncify || list[0] || null;
 }
 
@@ -34,7 +41,8 @@ export const engineUrl = (engine, name) => `${engine.base}${name}?v=${engine.ver
 
 // Whether this engine reads the large game files from the browser's cache (web/README.md, "The game files out of
 // memory"), or every file comes into memory. JSPI: where the browser has WebAssembly.Suspending. Asyncify: as the server
-// says (CM_ASYNCIFY_READS, files.json asyncifyReads): webkit (an iPhone, iPad or Safari: the webkit flag), all, or memory
+// says (CM_ASYNCIFY_READS, files.json asyncifyReads): webkit (an iPhone, iPad or Safari: the webkit flag; and Firefox,
+// chosen.firefox, which read from the cache on JSPI and keeps doing so), all, or memory
 // (the switch back, every file in memory); a server from before says nothing, which is memory. Report 7ksrt3.
 // An Asyncify engine chosen with ?engine=asyncify (chosen.forced) reads from the cache whatever the browser and the
 // server say, on a computer too (the test is the point); an engine built before 8 December 2026 still falls back to memory.
@@ -43,7 +51,7 @@ export function readsFromCache(info, { suspending = typeof WebAssembly === 'obje
   if (chosen?.suspend === 'jspi') return suspending;
   if (chosen?.suspend !== 'asyncify') return false;
   if (chosen.forced) return true;
-  return info.asyncifyReads === 'all' || (info.asyncifyReads === 'webkit' && webkit);
+  return info.asyncifyReads === 'all' || (info.asyncifyReads === 'webkit' && (webkit || Boolean(chosen.firefox)));
 }
 
 // Where the saves live (vault.js): in the vault, out of the page's memory, when the vault hooked the engine's open and

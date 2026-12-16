@@ -2127,6 +2127,14 @@ Safari, and every browser of an iPad on iPadOS 26 or before, need a second build
 of JSPI. The server serves both, and each
 browser gets the one it can run (`web/engine.js`): JSPI where the browser has it, else Asyncify.
 
+Firefox (on a computer or Android; not Firefox on an iPhone, which is WebKit) gets the Asyncify build although it has
+JSPI, when the server offers one: six Firefox players (155 to 162) on the JSPI engine had the run's promise rejected
+with `undefined` and no error, three just after the tab was hidden and once after the vault's `too much recursion`
+(`docs/research/2026-12-16-claude-marked-errors.md`, group 4). It reads the game files from the browser's cache as it
+did on JSPI (`asyncifyReads` `webkit` or `all`; `memory` puts them in memory), and the engine log says `Firefox gets
+the Asyncify build`. Its speed in Firefox: `memory-check.mjs --firefox` ("Tests") prints the times
+of the start, the new game and the holiday for either build.
+
 A test switch: `?engine=asyncify` in the address (or localStorage `cm0102-engine` = `asyncify`) makes a browser that
 has JSPI run the Asyncify build too, when the server offers one; `?engine=jspi` (or `?engine=`) is the normal choice
 again, and the address beats the stored value. Like `?vault=0` it keeps nothing: the address is read at each load. A
@@ -2570,6 +2578,8 @@ shows nothing and takes nothing (no `features.js` key; the story that reads it w
   moment. `--host-full`: only that a block too large for the engine's own region stops the game with its message.
   `--desktop-layout`: the same run for an engine with the layout of 0.8.1 (its 1,920 MB), for the numbers before and
   for a save to compare (`tests/smoke/smoke_run.py` `moved_compare`). It needs the game files, so it runs in no CI.
+  `--firefox`: in Playwright's Firefox (`PLAYWRIGHT_BROWSERS_PATH=<folder with firefox>`), with the times of the start,
+  the new game and the holiday printed: the two builds' speed in Firefox.
 - `PLAYWRIGHT_BROWSERS_PATH=<folder with webkit> NODE_PATH=$(npm root -g) node web/test/upload-memory-check.mjs [--mb n]
   [--chromium [--private]]`: in WebKit, the upload step of Saved games (sortUpload, storeUploadedSave, a vault) on a picked save of
   646 MB, as `.sav`, `.zip` and `.sav.gz`, each in a browser of its own; it passes when each is stored whole, the log
