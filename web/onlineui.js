@@ -395,7 +395,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     if (!dialog?.open || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
     if (e.target !== dialog && !dialog.querySelector('.tabs').contains(e.target)) return;
     const i = tabs.findIndex((b) => b.getAttribute('aria-selected') === 'true');
-    const next = tabs[(i + 1) % tabs.length];
+    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];   // C179: as settings.js
     e.preventDefault();
     showTab(next.dataset.tab);
     if (e.target !== dialog) next.focus();
