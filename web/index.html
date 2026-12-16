@@ -292,16 +292,18 @@
   #sets-lib tr.lib-locked .lib-card, #sets-lib tr.lib-locked [data-raw], #sets-lib tr.lib-locked td:not(:first-child) { opacity: .55; }
   .early-locked { margin-top: 4px; }
   /* A friend's invite (onlineui.js): how to join from the standard PC game instead. */
-  #online-invite, #online-host-card, #browser-tip { position: fixed; right: 16px; top: 56px; z-index: 30; max-width: min(420px, calc(100vw - 32px));
+  #online-invite, #browser-tip { position: fixed; right: 16px; top: 56px; z-index: 30; max-width: min(420px, calc(100vw - 32px));
     background: var(--panel, #161b22); color: var(--text, #e6edf3); border: 1px solid var(--line, #30363d); border-radius: 12px;
     padding: 12px 36px 4px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
-  #online-invite .x, #online-host-card .x, #browser-tip .x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; }
+  #online-invite .x, #browser-tip .x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; }
   /* The invite link as plain text (onlineui.js), beside its copy icon: it breaks anywhere rather than overflow the card. */
   .link-text { flex: 0 1 auto; min-width: 0; font-size: 14px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-  /* The host's invite card (onlineui.js): the link field takes the row; its two buttons side by side. */
-  #online-host-card { width: min(380px, calc(100vw - 32px)); box-sizing: border-box; }
-  #online-host-card .row:has(.link-text) { flex-wrap: nowrap; }
-  #online-host-card .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  /* The host's invite (onlineui.js, Online, Host and join): the link takes the row; its copy icon and Share beside it. */
+  #settings-online-body .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #settings-online-body .row:has(.link-text) { flex-wrap: nowrap; }
+  /* The bar's Online button while the hosted game is online: a dot, as Sign in and Help have. */
+  #online-open .dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: -2px; }
+  #online-open.hosting .dot { display: inline-block; }
   /* The copy icon beside the link or the code (onlineui.js copyIconButton): a check mark for 2 s once copied. */
   .copy-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: 4px; vertical-align: middle; }
   .copy-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -309,7 +311,7 @@
   .copy-icon[data-copied] .ci-done { display: block; color: var(--accent); }
   @media (pointer: coarse) { .copy-icon { min-width: 44px; min-height: 44px; } }
   #browser-tip { left: 16px; right: 16px; max-width: none; z-index: 29; padding-bottom: 8px; }
-  #browser-tip:not([hidden]) ~ #online-invite, #browser-tip:not([hidden]) ~ #online-host-card { top: calc(64px + var(--tip-h, 0px)); }
+  #browser-tip:not([hidden]) ~ #online-invite { top: calc(64px + var(--tip-h, 0px)); }
   /* Hosting from a phone (phonehost.js): marked Experimental, in amber beside the Early access badge. */
   /* Open games (onlineui.js, features.js online-open-games): a row for each listed game, the whole row a button. */
   #online-games-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
@@ -1037,12 +1039,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V9Z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 4.5c0 1 1 1 1 2M11.5 4.5c0 1 1 1 1 2"/></svg><span data-t>Buy me a coffee</span></a>
     <button id="update" hidden class="primary" aria-label="New version" title="A new version of the game is out: load it (your saves are stored first)" data-t-attr="aria-label,title">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5V8h-3.5"/></svg><span data-t>New version</span></button>
-    <!-- Online play (onlineui.js): while this page hosts a game that is online, it opens the invite card again. -->
-    <button id="online-invite-open" hidden aria-label="Invite" data-t-attr="aria-label">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.8-3.3 3.3-5.2 6.5-5.2s5.7 1.9 6.5 5.2M18.5 8v6M15.5 11h6"/></svg><span data-t>Invite</span></button>
     <!-- Online play (onlineui.js): its own panel, Open games and Host and join; only where the server names a lobby. -->
     <button id="online-open" hidden aria-label="Online" data-t-attr="aria-label">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3Z"/></svg><span data-t>Online</span></button>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3Z"/></svg><span data-t>Online</span><i class="dot" aria-hidden="true"></i></button>
     <button id="settings-open" aria-label="Settings" data-t-attr="aria-label">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg><span data-t>Settings</span></button>
     <button id="help-open" aria-label="Help" data-t-attr="aria-label">
@@ -1213,7 +1212,6 @@
        settings, moved from Help with their ids, and the game's options). -->
   <div id="browser-tip" role="status" hidden></div>
   <div id="online-invite" role="status" hidden></div>
-  <div id="online-host-card" role="dialog" aria-label="Invite a friend" data-t-attr="aria-label" hidden></div>
   <dialog id="account" aria-labelledby="account-title">
     <h2 id="account-title" data-t>Settings</h2>
     <div id="settings-tabs" class="ed-tabs" role="tablist">
