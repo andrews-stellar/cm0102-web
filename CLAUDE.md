@@ -7,6 +7,12 @@ a new release comes in with the skill `bosman-update`. Every new feature is Club
 `early-access` (its line in `web/features.js`, the gate, the period, the checks). A new option of the game is a feature
 too: its own key in `web/features.js` and on its row in `web/settings.js` (GROUPS, the fifth field).
 
+Online play (the Online window, Open games, the relay, Link): the skill `online-play`. Deploys with a preview running: the
+skill `deploy-preview-and-live`.
+
+One area of the site, one button and one window: do not add a second bar button or Settings tab for an area that already
+has a window (the owner, 16 December 2026: Invite went inside the Online window).
+
 Nothing players have is taken away by the way. A change that removes or replaces something a player can see or do
 (a feature, an option, a column, a screen's behaviour), even to take the original's version of it, is the owner's
 decision: the author lists it under "Needs the owner" in the report to the orchestrator, and the orchestrator asks the
