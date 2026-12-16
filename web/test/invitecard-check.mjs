@@ -37,9 +37,8 @@ origins.push(site.BASE);
 const LATER = new Date(Date.now() + 5 * 86400e3).toISOString().slice(0, 10);
 const offer = { price: '$5 a month', free: false, coffee: true, url: 'https://example.com/coffee' };
 const LEGEND = { auth: true, user: { email: 'legend@example.com', level: 'legend', cloud: true }, offer, maxSaves: 30,
-  early: { legend: true, features: { 'online-play': LATER, 'online-plain-pc': LATER, 'online-phone-host': LATER, 'browser-tip': LATER }, opened: {} } };
+  early: { legend: true, features: { 'online-play': LATER, 'online-plain-pc': LATER, 'online-phone-host': LATER }, opened: {} } };
 const FREE = { auth: true, user: { email: 'free@example.com', level: 'free', cloud: false }, offer, maxSaves: 30, early: { legend: false, features: {}, opened: {} } };
-const LOCKED = { ...FREE, early: { legend: false, features: { 'browser-tip': LATER }, opened: {} } };
 let games = 0;
 const GAME = () => JSON.stringify({ gameId: `save-web-${String(++games).padStart(4, '0')}`, name: 'Sunday League', hostName: 'Matt',
   version: 'r100', database: '3.9.68', season: 2001, day: '2001-07-14', humanClubs: ['Arsenal'], awayClubs: [], freeSeats: 15,
@@ -226,27 +225,10 @@ try {
   await inApp.p.waitForTimeout(1500);
   check('inside the installed app: no tip', !(await visible(inApp.p, '#browser-tip')));
   await inApp.ctx.close();
-  const lockedPhone = await open(LOCKED, { device: 'iPhone 15', name: 'lockedtip' });
-  await until(() => visible(lockedPhone.p, '#browser-tip'), 5000, 'the locked tip shows');
-  const lt = await lockedPhone.p.locator('#browser-tip').innerText();
-  check('below Club Legend while it is early: the locked line, no code button', /Club Legends have it now/.test(lt) && !(await visible(lockedPhone.p, '#browser-tip-copy')), lt.slice(0, 120));
-  await lockedPhone.ctx.close();
   const openPhone = await open(FREE, { device: 'iPhone 15', name: 'opentip' });
   await until(() => visible(openPhone.p, '#browser-tip'), 5000, 'the open tip shows');
-  check('open to everyone: the tip, no badge, no locked line', !/Early access|Club Legends have it/.test(await openPhone.p.locator('#browser-tip').innerText()));
+  check('a phone browser, not a member: the tip, no badge, no locked line', !/Early access|Club Legends have it/.test(await openPhone.p.locator('#browser-tip').innerText()));
   await openPhone.ctx.close();
-
-  // ---- the host card's Copy code is the invite card's, not the tip's: a host with no browser-tip key has it ----
-  const noTip = await open({ ...LEGEND, early: { legend: true, features: { 'online-play': LATER }, opened: {} } }, { name: 'notip' });
-  await hostOnline(noTip.p);
-  await until(() => visible(noTip.p, '#online-host-card'), 5000, 'the card shows');
-  check('a host without browser-tip: the host card has Copy code', await visible(noTip.p, '#online-host-copy-code'));
-  await noTip.ctx.close();
-  const lockedHost = await open({ ...LEGEND, early: { legend: false, features: { 'browser-tip': LATER }, opened: {} }, user: { ...LEGEND.user, level: 'squad' } }, { name: 'lockedhost' });
-  await hostOnline(lockedHost.p);
-  await until(() => visible(lockedHost.p, '#online-host-card'), 5000, 'the card shows');
-  check('a host who is locked out of the tip still has Copy code on the card', await visible(lockedHost.p, '#online-host-copy-code'));
-  await lockedHost.ctx.close();
 
   // ---- a share sheet that the player closes: nothing else happens (no copy) ----
   const closer = await open(LEGEND, { share: 'abort', name: 'closer' });

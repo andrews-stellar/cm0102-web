@@ -21,8 +21,7 @@ import { KEY as PHONE_KEY, createPhoneHost } from './phonehost.js';
 
 export const KEY = 'online-play';
 export const PLAIN_KEY = 'online-plain-pc';
-// The browser tip (features.js browser-tip, Club Legends first): on a phone that is in a browser, not in the installed app.
-export const TIP_KEY = 'browser-tip';
+// The browser tip (features.js browser-tip, everyone from the first day: the owner's call of 16 December 2026): on a phone that is in a browser, not in the installed app.
 const TIP_STORE = 'cm0102-browser-tip';
 // CM01/02.app Link's installer, from the site's own address (linkdownload.mjs, the newest link-v release). The page asks
 // it once (HEAD) and shows the download only when there is one.
@@ -279,7 +278,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   }
 
 
-  // The browser tip (features.js browser-tip): on a phone in a browser, a link never opens the Home Screen app, and that
+  // The browser tip (features.js browser-tip, for everyone): on a phone in a browser, a link never opens the Home Screen app, and that
   // app's saves are not in the browser. A short line, dismissible; from a ?join= link it also gives the code to enter in
   // Network Play there, with Copy code. Not on a computer, not inside the app.
   const tip = $('browser-tip');
@@ -289,13 +288,11 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   const tipDismissed = () => { try { return storage?.getItem(TIP_STORE) ?? ''; } catch { return ''; } };
   function drawTip() {
     if (!tip) return;
-    const state = earlyState(me(), TIP_KEY);
     if (!browserTipWanted({ phone, standalone: inApp(), dismissed: tipDismissed(), joinCode: CODE_RE.test(joinCode) ? joinCode : '' })) { tip.hidden = true; return; }
     const code = CODE_RE.test(joinCode) ? joinCode : '';
     tip.innerHTML = `<button type="button" class="x" id="browser-tip-close" aria-label="${esc(t('Close'))}">×</button>
-      <p class="small">${state === 'early' ? `${badgeHtml()} ` : ''}${esc(t('You\'re in the browser. Have CM01/02 on your Home Screen? Open it there: full screen, with your saves.'))}</p>
-      ${state === 'locked' ? lockedHtml(me()?.early?.features?.[TIP_KEY], { signedIn: Boolean(me()?.user), offer: me()?.offer ?? null }) : ''}
-      ${code && state !== 'locked' ? `<p class="small">${esc(t('There, tap Network Play and enter the code {code}.', { code }))}
+      <p class="small">${esc(t('You\'re in the browser. Have CM01/02 on your Home Screen? Open it there: full screen, with your saves.'))}</p>
+      ${code ? `<p class="small">${esc(t('There, tap Network Play and enter the code {code}.', { code }))}
         <button type="button" id="browser-tip-copy">${esc(t('Copy code'))}</button></p>` : ''}`;
     tip.hidden = false;
     $('browser-tip-close').onclick = () => { tip.hidden = true; try { storage?.setItem(TIP_STORE, code || '1'); } catch { /* no storage */ } };

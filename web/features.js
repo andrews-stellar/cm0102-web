@@ -98,11 +98,11 @@ export const FEATURES = [
   // Everyone's from the first day (everyone: true): no day, no gate, never locked; the line records it and its check.
   { key: 'year-story', name: 'Your 2026 in CM: the year story', everyone: true },   // Help and the note of 24 December: the year story and its card (yearcard.js; the owner, 10 December 2026: a Christmas gift, signed in or not)
   { key: 'year-invite', name: 'Your 2026 in CM: the invite before the game', everyone: true },   // before the game, once, for a player with a save, then the pill (loader.js yearInvite, yearPill; the owner, 12 December 2026)
+  { key: 'browser-tip', name: 'Online play: the browser tip', everyone: true },   // A phone in a browser: a dismissible line about the Home Screen app, with the code of a ?join= link and its Copy code (onlineui.js drawTip; the owner, 16 December 2026: for everyone at once, joining is free)
   // The Club Legends' for good (legends: true): no day, never opens to everyone (the owner, 7 December 2026).
   { key: 'online-play', name: 'Online play: host a game',
     title: 'Online play', where: 'online',
     line: "Host a network game in your browser and invite friends: they join free." },   // Settings, Online: the invite link, and the game's Start Network Game (onlineui.js; hosting stays for members after the early days)
-  { key: 'browser-tip', name: 'Online play: the browser tip' },   // A phone in a browser: a dismissible line about the Home Screen app, with the code of a ?join= link and its Copy code (onlineui.js drawTip). The host card's Copy code is part of online-play's invite card, not this key
   { key: 'online-plain-pc', name: 'Online play: friends on the PC game' },   // Settings, Online: "Friends on the PC game may join" (CM01/02.app Link; untested with real 3.9.68)
   { key: 'online-phone-host', name: 'Online play: host from a phone (experimental)' },   // Settings, Online on an iPhone, iPad or Android: Host a game, marked Experimental; the screen kept on and the save on leaving the page (phonehost.js)
   { key: 'preview', name: 'Preview of the next update', legends: true },   // Settings, Account: Open the preview (preview.js); the preview site itself (preview.mjs)

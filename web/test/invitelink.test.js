@@ -24,8 +24,8 @@ test('the browser tip: a phone in a browser only, until it is dismissed', () => 
   assert.equal(browserTipWanted({ ...base, dismissed: 'ABCD2345', joinCode: 'ABCD2345' }), false);
 });
 
-test('the browser tip is a feature of its own, Club Legends first', () => {
-  assert.ok(FEATURES.some((f) => f.key === 'browser-tip' && !f.everyone));
+test('the browser tip is for everyone from the first day (the owner, 16 December 2026)', () => {
+  assert.ok(FEATURES.some((f) => f.key === 'browser-tip' && f.everyone === true));
 });
 
 test('the manifest opens in-scope links in the installed app and keeps ?join=', () => {
