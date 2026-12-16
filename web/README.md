@@ -621,8 +621,10 @@ gzip-compressed, under the account's Google id. The page (`account.js`):
   behind it (`BIG_SAVE`, `BIG_EVERY_MS` in `account.js`). Its first upload goes at once. On an iPhone, an iPad or an
   Android phone a large save does not wait (`holdBig: false`): they stop a page seconds after it is left, too soon for
   a large upload, so the save stayed here and the other device played the older copy.
-- While the last version of a save is only in this browser (on its way, waiting its time, or not taken), the bar shows
-  "Not in the cloud yet" (after 4 seconds; its title names the saves, its click opens Saved games; with the cloud full,
+- While the last version of a save is only in this browser (on its way, waiting its time, or not taken), the bar's one
+  cloud note (`#cloud-status`, `loader.js` `drawCloudBar`; the owner, 16 December 2026, "one place": it replaced three
+  buttons) says "Not in the cloud yet" (after 4 seconds; its title names the saves, its click opens Saved games, whose
+  `#saves-behind` line says it too; with the cloud full,
   only new versions of saves it holds), so a player does not go on with an older copy on another device (`loader.js`
   `drawBehind`). A page that comes back into view sends what is behind at once, not at the next minute; on an iPhone,
   an iPad or an Android phone (leaving stopped its upload) a message also says it is not in the cloud yet.
@@ -630,7 +632,7 @@ gzip-compressed, under the account's Google id. The page (`account.js`):
   of it on the server with a keepalive request (`account.js` `leaveNotes`, `POST /api/saves/<name>?unsent`: the save's
   name, the time of its version, this device's id and name, no save bytes; once per version, and again at the next hide when the server did not take it). The store keeps one per
   save and device (`unsent/<account>/<name>.<device>.json`). The account's other devices get the notes in the saves
-  list (`unsent`) and show one quiet warning, in the bar ("On another device", its title the whole sentence, its click
+  list (`unsent`) and show one quiet warning, in the bar's cloud note ("On another device", its title the whole sentence, its click
   opens Saved games) and at the head of Saved games: "<save> on <device> isn't in the cloud yet. Open the game there to
   finish uploading it." It asks nothing and blocks nothing; "newer replaces older" is unchanged. A note goes when that
   version or a newer one reaches the cloud (an upload through the server or straight clears it; the list drops one the
@@ -961,7 +963,8 @@ has its row in "Features and their checks" as every other key.
   a deletion and the direct links. The player's own download to a file (`?file=1`) and the note of a save not in the
   cloud yet (`?unsent`) are no sync and still go. An upload is stamped with the tab's release, which the check makes the
   server's. The page then pauses its sync for the tab's life (`paused`), asks nothing more, and shows **Reload to sync**
-  in the bar and the sentence with **Reload** in Saved games (a toast once). Play, save, load, Upload a save and Download
+  as the bar's cloud note (the most urgent of its three states; while it shows, one click on it reloads, the page asking
+  first if the game runs: the owner, 16 December 2026) and the sentence with **Reload** in Saved games (a toast once). Play, save, load, Upload a save and Download
   go on in the browser as before, and nothing here is deleted or replaced; the saves not in the cloud go up at the
   reload's sync. A page from before the header (no `x-cm-game`) counts as `PAGES_BEFORE_RELEASE_HEADER`, 0.8.1, the
   release live when the header came (7 December 2026): it syncs as before until a promote, then it is asked to reload.
@@ -1191,7 +1194,7 @@ The **Editor** button in the bar opens the editors: a saved game (as above), or 
 - **Save the data set** writes the changed files; the data set's other files stay.
 - On a phone the head's Save button reads "Save (23)" (the full label is its title), so Close stays in view (the owner,
   7 December 2026; `test/ownclub-check.mjs` and `test/editor-check.mjs` check it).
-- The Editor's home lists the data sets, with Delete.
+- The Editor's home lists the data sets with Edit and New data set. Delete and the rest of the managing are in Saved games, Databases (the owner, 16 December 2026: one home), which the home leads to with Open Databases; only the editor on its own (a big data set, `bigset.js`), where Saved games is not there, keeps a Delete in the home (`test/editor-check.mjs`, `test/uiarea.test.js`).
 - **A large data set on an iPhone or iPad** (`bigset.js`; the triage of 10 December 2026, 3d: iOS closed the tab when
   a data set of 152,479 players opened beside the running engine, of 1,920 MB then). For a data set of 150,000 players or more
   (index.dat's player count; none stopped at 139,769) with the game running there, the page asks in its own box, with
@@ -2246,8 +2249,8 @@ them and sends clicks. In the browser the network under it is new:
   with `CM_ONLINE_URL` (`files.json` `online`); without it online play is off.
 - **The Online panel** (the owner, 16 December 2026: players could not find others to play with): the bar's Online
   button (only where the server names a lobby) opens a panel with two tabs, Open games and Host and join. Host and join
-  is what was Settings, Online, as it was; Settings keeps its Online tab, which says Online has its own button and has
-  Open Online (to Host and join). What's new's Show me for `online-play` opens Host and join.
+  is what was Settings, Online, as it was; Settings has no Online tab any more (the owner, 16 December 2026: the Online
+  button is the one place). What's new's Show me for `online-play` opens Host and join.
 - **Open games** (features.js `online-open-games`, Club Legends first; `onlineui.js`, `online.mjs`; the owner, 16
   December 2026, with a tester's feedback: most want one against one, and a career's places should stay its managers'):
   - **The host** (Host and join): "List my game in Open games" is on by default, and while the game is online a bold
@@ -2675,3 +2678,11 @@ the access, with `recomp: guard: an access to guest …` in the log and the stac
   backend, not on an iPad itself: the device's own keyboard and Safari can still differ.
 - The Asyncify engine (Other browsers) is checked with the stand-in engine only: a real build of it, its size and speed,
   and its memory on a real iPad are still to try.
+
+## One area each (the owner, 16 December 2026, "all"; `test/uiarea.test.js`)
+
+- **Settings and Account** are one dialog (`#account`) with two views: the bar's Account button opens the Account view
+  (title Account, no tabs); the gear opens Settings (Options, Patches, Backgrounds; no Account tab). `data-view` on the
+  dialog (settings.js `show`, account.js `selectTab`) decides; `account.open()` from anywhere opens the Account view.
+- **Help's Membership** is one line with a link to Account and a Privacy link; Account holds the plans and the buying.
+- Bar and Online: see "The host's invite"; Cloud and Databases: above.
