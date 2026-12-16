@@ -34,7 +34,7 @@ not, no account needed.
 Click *Online*, then *Open games* to see games other players have listed, and join one. When you host, your game is listed by
 default (tick it off if you'd rather keep it to friends; a career with several human managers is not listed unless
 you tick it). You choose how many players can come from the list, 2 to 16 (2 means one against one), and an optional nickname, never your email. Friends
-with your link or code can always join, up to 16. Open games is a Club Legends first, until 30 December.
+with your link or code can always join, up to 16. Open games is for Club Legends first, until 30 December.
 
 **🔒 Passwords and your career**
 Set a game password in the game (Bosman Edition Options, Network tab) and only people who know it get in. Your career keeps
