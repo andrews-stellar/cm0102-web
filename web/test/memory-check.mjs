@@ -17,6 +17,8 @@
 // --data-set <folder>: a data set's folder (as the page's Databases tab keeps one, unpacked): the new game plays it as
 //   a custom data set (database = folder:<name>), with changing rules on. For the engine's own region with a large set.
 // --minutes n: give up after n minutes of holiday (default 90).
+// --firefox: Playwright's Firefox instead of Chromium (its Firefox has JSPI too): the engine Firefox players get, and its
+//   speed (the times of the start, the new game and the holiday are printed). Needs `playwright install firefox`.
 // --host-full: only this: the engine asks its own heap for 300 MB at its start (RECOMP_TEST_HOST_HEAP_MB), more than
 //   its region below the game stack holds, and must stop with its message (host/web.c __wrap_sbrk) and the page's box
 //   ("The game ended with code 70").
@@ -33,7 +35,7 @@ import { createStats } from '../stats.mjs';
 import { ENGINE_NEED_MB } from '../memcheck.js';
 
 const require = createRequire(`${process.env.NODE_PATH ?? ''}/`);
-const { chromium } = require('playwright');
+const { chromium, firefox } = require('playwright');
 const HERE = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -79,11 +81,15 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}/`;
 const me = { auth: false };
 
-const browser = await chromium.launch();
+const browser = await (flag('--firefox') ? firefox : chromium).launch();
+const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
 try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(me) }));
   await ctx.route('**/api/report', (r) => r.fulfill({ status: 204, body: '' }));
+  // Firefox asks the player before it keeps the site's storage (loader.js keepStorage): headless, nobody answers and
+  // persist() never ends. The check answers no.
+  if (flag('--firefox')) await ctx.addInitScript(() => { if (navigator.storage?.persist) navigator.storage.persist = async () => false; });
   // The engine's memory, as the page's own code never holds it: kept when the engine is instantiated. And each
   // WebAssembly.Memory the page makes itself (none: the check's is made in a Worker).
   await ctx.addInitScript(() => {
@@ -167,8 +173,10 @@ try {
   await p.goto(BASE);
   await p.evaluate(() => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); localStorage.setItem('cm0102-stats', 'off'); });
   await p.reload();
+  const tPage = Date.now();
   await start(p);
   await p.waitForFunction(() => window.Module?.FS && /recomp: rules table/.test(document.getElementById('log')?.textContent ?? ''), null, { timeout: 900000 });
+  console.log(`… time: the page to the settings screen ${secs(Date.now() - tPage)} (${await p.evaluate(() => navigator.userAgent)})`);
   let text = await logText(p);
   const engineLine = text.split('\n').find((l) => /page: engine /.test(l)) ?? '';
   check(`the page plays the ${asyncify ? 'Asyncify' : 'JSPI'} engine`, engineLine.includes(`(${asyncify ? 'asyncify' : 'jspi'} build`), engineLine.slice(0, 120));
@@ -230,8 +238,10 @@ try {
     } });
   }, { steps: STEPS, days, regions: REGIONS });
   await p.reload();
+  const tNew = Date.now();
   await start(p);
   await p.waitForFunction(() => /script reached first-news/.test(document.getElementById('log')?.textContent ?? ''), null, { timeout: 3600000 });
+  console.log(`… time: the start, the clicks and the new game to its first news ${secs(Date.now() - tNew)}`);
   m = await measure(p);
   row('new game, first news', m);
   if (!all) check(`a new game of the base game leaves the memory at ${START_MB} MB`, m.size === START_MB * MB, `${m.size / MB} MB`);
@@ -250,6 +260,7 @@ try {
       if (now) row(`holiday, ${Math.round((Date.now() - t0) / 60000)} min`, now);
     }
   }
+  if (exit) console.log(`… time: ${days} days of holiday, the save and the end ${secs(Date.now() - t0)}`);
   check(`the game played ${days} days of holiday, saved and ended`, exit?.code === 0 && Boolean(exit.files?.['samesave.sav']),
     exit ? `exit code ${exit.code}${exit.error ? `, ${exit.error}` : ''}` : `still playing after ${minutes} minutes`);
   text = exit?.log ?? await logText(p).catch(() => '');
