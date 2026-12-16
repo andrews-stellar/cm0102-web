@@ -2720,7 +2720,9 @@ function mountOnline(info) {
   // A host who closes the tab or leaves the page ends the game at once (review C145): the lobby entry goes (a DELETE with
   // keepalive) and the relay connection closes normally, so the friends get "the host left" and not ten minutes of the
   // host away. A phone that switches apps fires no pagehide: its game waits for it (the relay's host away).
-  addEventListener('pagehide', () => online.stop());
+  // With online-reload-pause (reloadpause.js, Club Legends first) a reload or a close is a pause: the relay holds the
+  // game 5 minutes and the next page offers to resume it.
+  addEventListener('pagehide', () => { if (onlineUi?.reloadPause) onlineUi.reloadPause.pageHide(); else online.stop(); });
   const joinCode = String(new URLSearchParams(location.search).get('join') ?? '').toUpperCase();
   // ?via=open: the invite came from Open games; its join counts against the host's Open games limit (C169).
   const fromOpen = new URLSearchParams(location.search).get('via') === 'open';

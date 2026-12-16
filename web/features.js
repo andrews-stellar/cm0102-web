@@ -105,6 +105,7 @@ export const FEATURES = [
     line: "Host a network game in your browser and invite friends: they join free." },   // the Online panel, Host and join: the invite link, and the game's Start Network Game (onlineui.js; hosting stays for members after the early days)
   { key: 'online-plain-pc', name: 'Online play: friends on the PC game' },   // the Online panel, Host and join: "Friends on the PC game may join" (CM01/02.app Link; untested with real 3.9.68)
   { key: 'online-phone-host', name: 'Online play: host from a phone (experimental)' },   // Online, Host and join on an iPhone, iPad or Android: Host a game, marked Experimental; the screen kept on and the save on leaving the page (phonehost.js)
+  { key: 'online-reload-pause', name: 'Online play: a host\'s reload is a pause' },   // Online, Host and join: the line about a reload while the game is open; the online save every 5 minutes, the relay's 5-minute hold, the Resume your online game box, the friends' join again (reloadpause.js; docs/specs/2026-12-16-online-reload-pause.md)
   { key: 'online-open-games', name: 'Online play: Open games',
     title: 'Open games', where: 'online-games',
     line: "Find a game other players have opened online, and join it." },   // the Online panel, Open games: the games hosts listed, each joins as a code does; "List my game in Open games" on Host and join (onlineui.js; the list pass, onlinepass.mjs)

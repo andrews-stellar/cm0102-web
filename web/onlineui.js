@@ -25,6 +25,8 @@
 import { onLanguage, t } from './i18n.js';
 import { badgeHtml, earlyDate, earlyState, lockedHtml } from './early.js';
 import { KEY as PHONE_KEY, createPhoneHost } from './phonehost.js';
+import { KEY as RELOAD_KEY, RESUME_MS, createReloadPause } from './reloadpause.js';
+import { openModal } from './modal.js';
 import { browserStorage } from './online.js';
 
 export const KEY = 'online-play';
@@ -92,6 +94,9 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   const me = () => account.me;
   const access = () => hostAccess(me(), KEY, phone);
   const phoneHost = phone ? createPhoneHost({ online, kind: phone, wakeLock, toast, t, log, onChange: () => draw() }) : null;
+  // A host's reload is a pause (reloadpause.js; features.js online-reload-pause, Club Legends first).
+  const reloadState = () => earlyState(me(), RELOAD_KEY);
+  const reloadPause = createReloadPause({ online, allowed: () => access() === 'ok' && reloadState() !== 'locked', storage, log });
   let plainPc = false;
   try { plainPc = storage?.getItem(PLAIN_STORE) === '1'; } catch { /* no storage */ }
 
@@ -111,7 +116,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   // two apps: switching apps pauses the host's page). The game's box says it in English; the toast in the player's language.
   online.configure({ onJoinRefused: (state, { open = false } = {}) => { if (state === RJ_FULL && open) toast(t('This game\'s places in Open games are taken: its host chose how many. A friend with the host\'s link can still join.'), { kind: 'bad', ms: 9000 });
     if (state === RJ_HOST_AWAY) toast(t('The host\'s game is paused: the host left the page or switched apps. Try again when they are back. Hosting and joining on one phone does not work: the host\'s page pauses when you switch apps.'), { kind: 'bad', ms: 12000 }); } });
-  online.configure({ host: () => access() === 'ok', onHostRefused: () => toast(refusedText()), onSaved: (ok) => { phoneHost?.saved(ok); if (ok) onSaved(); } });
+  online.configure({ host: () => access() === 'ok', onHostRefused: () => toast(refusedText()), onSaved: (ok) => { phoneHost?.saved(ok); if (ok) onSaved(); },
+    onOnlineSaved: (ok, files) => { reloadPause.saved(ok, files); if (ok) onSaved(); } });
   apply();
 
   function refusedText() {
@@ -143,6 +149,22 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     <p class="small">${esc(t('Hosting from a phone is an experiment: Club Legends try it first.'))}</p>
     ${lockedHtml(me()?.early?.features?.[PHONE_KEY], { signedIn: Boolean(me()?.user), offer: me()?.offer ?? null })}`;
 
+  // While the game is open online: what a reload or a close of this page does. With online-reload-pause the game waits
+  // RESUME_MS and saves itself as "<career> (online)"; without it, closing the page ends the game (C145), and a player
+  // below Club Legend sees the locked line of the feature.
+  function reloadHtml(info) {
+    const keep = `<p class="small"><b>${esc(t('Keep this page open while your friends play: closing it ends the game for them.'))}</b></p>`;
+    const rs = reloadState();
+    if (rs === 'locked') {
+      return `${keep}<p class="small">${esc(t('A reload of this page pauses the game for your friends, and the game saves itself while you host.'))}</p>
+        ${lockedHtml(me()?.early?.features?.[RELOAD_KEY], { signedIn: Boolean(me()?.user), offer: me()?.offer ?? null })}`;
+    }
+    const files = reloadPause.state.files;
+    return `<p class="small" id="online-reload-line"><b>${esc(t('If this page reloads or closes, the game waits {minutes} minutes for you, and your friends join again when you are back.', { minutes: RESUME_MS / 60000 }))}</b>${rs === 'early' ? ` ${badgeHtml()}` : ''}</p>
+      <p class="small">${esc(files ? t('The game saves itself every 5 minutes as {name}, beside your own save, which it never changes.', { name: `${files.online}.sav` })
+        : t('The game saves itself every 5 minutes, beside your own save, which it never changes.'))}</p>`;
+  }
+
   function hostHtml() {
     const a = access();
     if (a === 'phone-locked') return phoneLocked();
@@ -160,7 +182,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
         <button type="button" class="primary" id="online-share">${esc(t('Share'))}</button></p>
         <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
         <p class="small">${esc(t('Friends open the link and join free.'))}</p>
-        <p class="small"><b>${esc(t('Keep this page open while your friends play: closing it ends the game for them.'))}</b></p>${phoneLines}
+        ${reloadHtml(info)}${phoneLines}
         <p class="small">${esc(t('To remove a player from your game: Bosman Edition Options, Network tab, Kick.'))}</p>
         ${info.relayDown ? `<p class="small bad" id="online-relay-down">${esc(relayDownText())}</p>` : ''}`;
     } else if (info.state === 1) status = `<p class="small">${esc(t('Opening your game online…'))}</p>`;
@@ -471,13 +493,48 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     $('browser-tip-copy')?.addEventListener('click', () => copyCode(code, null, $('browser-tip-copy')));
   }
 
-  // A friend: the host switched apps (a phone) and comes back.
-  let away = false;
+  // A friend: the host switched apps (a phone) and comes back. A host's page that reloaded (online-reload-pause): the
+  // game waits for it, and once the host is back this page joins again by itself (the invite link, the saves stored).
+  let away = false, reloading = false, rejoining = false;
   setInterval(() => {
-    const now = online.hostAway();
-    if (now !== away) toast(now ? t('The host has paused the game. It goes on when they are back.') : t('The host is back.'));
-    away = now;
+    const now = online.hostAway(), rl = online.hostReloading?.() ?? false;
+    if (rl && !reloading) toast(t('The host\'s page reloaded or closed. The game waits up to {minutes} minutes for them.', { minutes: RESUME_MS / 60000 }), { ms: 9000 });
+    else if (now !== away && !(now && rl)) toast(now ? t('The host has paused the game. It goes on when they are back.') : online.rejoinWaiting?.() ? t('The host is back: joining the game again…') : t('The host is back.'));
+    away = now, reloading = rl;
+    const again = rejoining ? null : online.takeRejoin?.();
+    if (again) {
+      rejoining = true;
+      log(`page: online: the host is back: joining ${again.code} again`);
+      toast(t('The host is back: joining the game again…'), { ms: 9000 });
+      restartTo(`${base().replace(/\/+$/, '')}/?join=${again.code}${again.open ? '&via=open' : ''}`);
+    }
   }, 1000);
+
+  // The host's next page (reloadpause.js pending): "Resume your online game", once the game runs, for the player who
+  // has the feature. Resume: the engine restores the career as a network game (win/play.c rt_web_play_network).
+  let resumeAsked = false;
+  function offerResume() {
+    if (resumeAsked || !isRunning() || access() !== 'ok' || reloadState() === 'locked') return;
+    const r = reloadPause.pending();
+    const dlg = $('online-resume');
+    if (!r || !dlg) return;
+    resumeAsked = true;
+    $('online-resume-badge').innerHTML = reloadState() === 'early' ? badgeHtml() : '';
+    $('online-resume-text').textContent = `${t('Your online game {game} waits for you: your friends join again when it is back.', { game: r.game })} ${
+      t('The game opens the newest of {online} and {career}.', { online: `${r.career} (online).sav`, career: `${r.career}.sav` })}`;
+    $('online-resume-no').onclick = () => { reloadPause.clear(); dlg.close(); log('page: online: the host did not resume its online game'); };
+    $('online-resume-go').onclick = () => {
+      dlg.close();
+      reloadPause.clear();
+      const M = globalThis.Module;
+      let code = -2;
+      try { code = typeof M?._rt_web_play_network === 'function' ? M.ccall('rt_web_play_network', 'number', ['string', 'string'], [r.career, r.game]) : -2; } catch { code = -2; }
+      log(`page: online: resume ${r.game} (${r.career}): ${code === -1 ? 'the game restores it' : `refused (${code})`}`);
+      if (code === -1) toast(t('Opening {name}…', { name: r.game }));
+      else toast(t('Your online game could not open by itself. On the start screen: Network Play, Restore Network Game.'), { kind: 'bad', ms: 9000 });
+    };
+    openModal(dlg);
+  }
 
   // A host with an open game: closing the page ends it for the friends; the browser asks first.
   addEventListener('beforeunload', (e) => {
@@ -489,6 +546,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   let lastState = -1, lastOutcome = '', relayToast = false;
   setInterval(() => {
     phoneHost?.tick();
+    reloadPause.tick();
+    offerResume();
     syncHostCard();
     const info = online.hostInfo();
     const key = `${info.state}:${info.refusal ?? ''}:${info.offline ? 1 : 0}:${info.relayDown ? 1 : 0}`;
@@ -512,5 +571,5 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   draw();
   drawTip();
   inviteCard();
-  return { draw, hostAccess: access, phoneHost, open: openPanel };
+  return { draw, hostAccess: access, phoneHost, reloadPause, open: openPanel };
 }

@@ -250,6 +250,71 @@ try {
   } });
   check('joining while the host is away: a toast says the host\'s game is paused, and why on one phone', /host's game is paused/.test(away.toast) && /one phone/.test(away.toast), away.toast);
   check('hosting: no page errors', [down, out, off, open, away].every((r) => !r.errors.length), [down, out, off, open].flatMap((r) => r.errors).join('; '));
+  // A host's reload is a pause (features.js online-reload-pause, Club Legends first; reloadpause.js). While the game is
+  // open online, Host and join says what a reload does (a Club Legend, with the badge) or shows the feature's locked
+  // line (below Club Legend, with the old "closing it ends the game"). A page that hosted and went less than 5 minutes
+  // ago (its note in the browser) offers "Resume your online game", only to a player who has the feature.
+  const RELOAD = { 'online-reload-pause': LATER };
+  async function reloadCase(me, { note = null, hostGame = false } = {}) {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+    await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(me) }));
+    await ctx.route('**/api/online/host-pass', json(200, { pass: 'p', expireSeconds: 3600 }));
+    await ctx.route('https://online.example.com/**', lobbyOk);
+    const p = await ctx.newPage();
+    const errors = [];
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(site.BASE);
+    await p.evaluate((n) => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31');
+      if (n) localStorage.setItem('cm0102-online-resume', JSON.stringify({ ...n, left: Date.now() })); }, note);
+    await p.reload();
+    await p.getByRole('button', { name: 'Got it' }).click({ timeout: 8000 }).catch(() => {});
+    await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+    if (await p.locator('#go').isVisible().catch(() => false)) await p.click('#go');
+    await p.waitForFunction(() => window.Module?.cmOnline, null, { timeout: 30000 });
+    const toasts = [];
+    await p.exposeFunction('__toastSeen', (t) => toasts.push(t));
+    await p.evaluate(() => new MutationObserver(() => { const t = document.getElementById('toasts')?.innerText; if (t) window.__toastSeen(t); })
+      .observe(document.getElementById('toasts'), { childList: true, subtree: true, characterData: true }));
+    await p.waitForTimeout(2500);
+    const resume = await p.isVisible('#online-resume');
+    const resumeText = resume ? await p.locator('#online-resume').innerText() : '';
+    const resumeBadge = resume && await p.locator('#online-resume .early-badge').count() > 0;
+    if (SHOTS && resume) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: resolve(SHOTS, `online-resume-${me.user?.level ?? 'out'}.png`) }); }
+    if (resume) { await p.click('#online-resume-go'); await p.waitForTimeout(800); }
+    let text = '', lineBadge = false;
+    if (hostGame) {
+      await p.evaluate(() => window.Module.cmOnline.lobbyHost(JSON.stringify({ gameId: 'be-x', name: 'Sunday', hostName: 'PC-1', version: 'r', database: '3.9.68',
+        season: 2025, day: '2025-07-21', humanClubs: ['Arsenal'], awayClubs: [], freeSeats: 15, managersOnline: 1, pingMs: 0 })));
+      await p.waitForTimeout(2500);
+      await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
+      await p.click('#online-open');
+      await p.click('#online-tab-play');
+      await p.waitForTimeout(300);
+      text = await p.locator('#settings-online-body').innerText();
+      lineBadge = await p.locator('#online-reload-line .early-badge').count() > 0;
+      if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: resolve(SHOTS, `online-reload-${me.user?.level ?? 'out'}.png`) }); }
+    }
+    await ctx.close();
+    return { resume, resumeText, resumeBadge, text, lineBadge, toast: toasts.join(' | '), errors };
+  }
+  const rLegend = await reloadCase(who('legend', { ...EARLY, ...RELOAD }, true), { hostGame: true });
+  check('reload pause, a Club Legend hosting: the line says a reload waits 5 minutes, with the Early access badge',
+    /If this page reloads or closes, the game waits 5 minutes for you/.test(rLegend.text) && /saves itself every 5 minutes, beside your own save/.test(rLegend.text)
+    && rLegend.lineBadge && !/closing it ends the game for them/.test(rLegend.text), rLegend.text.slice(0, 300));
+  const rSquad = await reloadCase(who('squad', RELOAD), { hostGame: true });
+  check('reload pause, a member hosting before the day: the locked line, and closing still ends the game',
+    locked.test(rSquad.text) && /A reload of this page pauses the game/.test(rSquad.text) && /closing it ends the game for them/.test(rSquad.text)
+    && !/If this page reloads or closes/.test(rSquad.text), rSquad.text.slice(0, 300));
+  const rOpen = await reloadCase(who('squad', {}), { hostGame: true });
+  check('reload pause, open to everyone: a member hosting has the line, no badge', /If this page reloads or closes/.test(rOpen.text) && !rOpen.lineBadge, rOpen.text.slice(0, 200));
+  const note = { career: 'Sunday', game: 'Sunday', database: '3.9.68', code: 'K7M2Q9RT' };
+  const rResume = await reloadCase(who('legend', { ...EARLY, ...RELOAD }, true), { note });
+  check('reload pause, the page after a reload: "Resume your online game" with the badge, naming both saves',
+    rResume.resume && /Resume your online game/.test(rResume.resumeText) && rResume.resumeBadge && /Sunday \(online\)\.sav/.test(rResume.resumeText) && /Sunday\.sav/.test(rResume.resumeText), rResume.resumeText);
+  check('reload pause, Resume with an engine that cannot restore: a toast says how to do it by hand', /Network Play, Restore Network Game/.test(rResume.toast), rResume.toast);
+  const rNoResume = await reloadCase(who('squad', RELOAD), { note });
+  check('reload pause, a member before the day: no Resume box', !rNoResume.resume);
+  check('reload pause: no page errors', [rLegend, rSquad, rOpen, rResume, rNoResume].every((r) => !r.errors.length), [rLegend, rSquad, rOpen, rResume, rNoResume].flatMap((r) => r.errors).join('; '));
   // Open games (features.js online-open-games, Club Legends first; the owner, 16 December 2026: players could not find
   // others to play with). The bar's Online button opens the panel; its Open games tab lists the games hosts listed (the
   // lobby's GET /v1/open-games, played here), each a button that joins as a code does. A host lists on Host and join.

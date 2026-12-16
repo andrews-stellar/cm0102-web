@@ -46,6 +46,7 @@
  * online save, + 0x113 gets the career's name back after the load, so Save Game offers the career's own file. */
 #include "win.h"
 #include "cp1252.h"
+#include "../host.h"
 
 #include <SDL.h>
 #include <stdio.h>
