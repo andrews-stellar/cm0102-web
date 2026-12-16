@@ -37,11 +37,16 @@ export function createCloudEnd({ s3, cloud, mail = null, log = () => {}, now = (
   const langOf = async (sub) => { const e = await getJson(`draw/entries/${sub}.json`); return tables[e?.lang] ? e.lang : 'en'; };
   const filesOf = async (sub) => {
     const saves = (await s3.list(`saves/${sub}/`)).length, sets = (await s3.list(`sets/${sub}/`)).length;
-    const tactics = (await s3.head(`tactics/${sub}.json`).catch(() => null)) ? 1 : 0;
+    // The tactics are one record (cloud.mjs): the email counts the tactics in it. A record not read counts as one, so
+    // the account is still told (and its file still goes when the two weeks end).
+    const record = await s3.getBuffer(`tactics/${sub}.json`).catch(() => null);
+    let tactics = 0;
+    if (record) { try { tactics = (JSON.parse(record.toString()).tactics ?? []).length; } catch { tactics = 1; } }
+    const tacticsFile = Boolean(record || await s3.head(`tactics/${sub}.json`).catch(() => null));
     const pictures = (await s3.list(`backgrounds/users/${sub}/`)).length;      // a Club Legend's backgrounds (backgrounds.mjs)
     // The year ledger (yearbook.js, cloud.mjs) is no file the player keeps: it goes too, but alone it needs no email.
     const ledger = Boolean(await s3.head(`yearledger/${sub}.json`).catch(() => null));
-    return { saves, any: saves + sets + tactics + pictures > 0, ledger };
+    return { saves, tactics, sets, pictures, any: saves + sets + tactics + pictures > 0 || tacticsFile, ledger };
   };
 
   async function tick() {
@@ -87,7 +92,7 @@ export function createCloudEnd({ s3, cloud, mail = null, log = () => {}, now = (
         const deleteAfter = new Date(now() + GRACE_DAYS * DAY).toISOString();
         const lang = await langOf(a.sub);
         const sent = Boolean(a.email && mail?.on) && await mail.send({ to: a.email, ...(contact ? { replyTo: contact } : {}),
-          ...cloudEndMail(tOf(lang), tnOf(lang), { email: a.email, saves: f.saves, on: dayText(deleteAfter, lang), site, contact, joinUrl: joinUrl || site }) })
+          ...cloudEndMail(tOf(lang), tnOf(lang), { email: a.email, saves: f.saves, tactics: f.tactics, sets: f.sets, pictures: f.pictures, on: dayText(deleteAfter, lang), site, contact, joinUrl: joinUrl || site }) })
           .catch(() => false);
         if (!sent) {
           await putJson(key, { ...rec, tries: (rec.tries ?? 0) + 1, lastTry: new Date(now()).toISOString() });

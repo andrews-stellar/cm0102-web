@@ -43,8 +43,9 @@ test('from the day: an account with cloud saves and no Cloud Saves is told the d
     s.at('2026-12-29T01:00:00Z');
     await s.end.tick();
     assert.deepEqual(s.mails.map((m) => m.to), ['2@example.com'], 'only the account that stopped paying (not the member, not the winner, not one with nothing)');
-    assert.match(s.mails[0].subject, /Sorry to see you go: your cloud saves are kept until 12 January 2027/);
-    assert.match(s.mails[0].text, /2 saves/);
+    assert.match(s.mails[0].subject, /Sorry to see you go: download your cloud files before 12 January 2027/);
+    assert.match(s.mails[0].text, /2 saves · 1 data set\./, 'each kind named');
+    assert.match(s.mails[0].text, /Deletion can start on 12 January 2027: download them before 12 January 2027/);
     assert.match(s.mails[0].text, /hello@cm0102\.app/, 'where to write');
     assert.equal(s.mails[0].replyTo, 'hello@cm0102.app', 'a reply reaches the developer');
     assert.match(s.mails[0].html, /Join again/);
@@ -81,7 +82,7 @@ test('joining again within the two weeks keeps the cloud saves; ending again lat
     s.at('2027-01-20T01:00:00Z');
     await s.end.tick();
     assert.equal(s.mails.length, before + 1, 'ended again: told again');
-    assert.match(s.mails.at(-1).subject, /until 3 February 2027/);
+    assert.match(s.mails.at(-1).subject, /before 3 February 2027/);
     // A member whose membership could not be read once: never told.
     s.plans[1] = { cloud: false };              // as planOf answers when the membership's read failed
     s.at('2027-01-21T00:00:00Z');
@@ -105,7 +106,7 @@ test('the two weeks start only when the email is accepted: a failed send is trie
     s.mailer.fail = false;
     s.at('2027-01-20T01:00:00Z'); await s.end.tick();
     assert.equal(s.mails.length, 1, 'sent at last');
-    assert.match(s.mails[0].subject, /until 3 February 2027/, 'two weeks from the day it was sent');
+    assert.match(s.mails[0].subject, /before 3 February 2027/, 'two weeks from the day it was sent');
     s.at('2027-02-02T00:00:00Z'); await s.end.tick();
     assert.deepEqual(s.dropped, []);
     s.at('2027-02-03T01:30:00Z'); await s.end.tick();
@@ -166,5 +167,21 @@ test('C124: a prize drawn before the cut-off that the draw has not decided yet (
     for (let d = 0; d < 21; d++) for (const h of ['00:10', '01:20']) { s.at(new Date(Date.parse(`2026-12-31T${h}:00Z`) + d * 86400000).toISOString()); await s.end.tick(); }
     assert.ok(!s.mails.some((m) => m.to === '4@example.com'), 'no goodbye');
     assert.ok(!s.dropped.includes('4'), 'nothing deleted in three weeks');
+  } finally { await s.close(); }
+});
+
+test('an account with only cloud tactics (no save): told, the tactics counted and named, never "0 saves"', async () => {
+  const s = await setUp();
+  try {
+    const tct = Buffer.alloc(1476, 1).toString('base64');
+    await s.s3.put('tactics/3.json', Buffer.from(JSON.stringify({ tactics: [{ name: 'a.tct', data: tct, mtime: 1 }, { name: 'b.tct', data: tct, mtime: 2 }], removed: {} })), { type: 'application/json' });
+    s.at('2026-12-29T00:00:00Z');
+    await s.end.tick();
+    s.at('2026-12-29T01:00:00Z');
+    await s.end.tick();
+    const m = s.mails.find((x) => x.to === '3@example.com');
+    assert.ok(m, 'told');
+    assert.match(m.text, /Your files in the cloud: 2 tactics\./);
+    assert.doesNotMatch(`${m.subject}${m.text}${m.html}`, /\b0 saves?\b/);
   } finally { await s.close(); }
 });
