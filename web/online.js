@@ -34,6 +34,8 @@ export async function fetchHostPass(fetch = globalThis.fetch?.bind(globalThis)) 
 export const PING_MS = 30000, RETRY_MS = 60000, REPLAY_BYTES = 256 * 1024, WAKE_PONG_MS = 5000;
 export const HOST_FRAME = 1024 * 1024, MANAGER_FRAME = 64 * 1024;                              // online.mjs caps
 const CODES_STORE = 'cm0102-online-codes', CODES_KEPT = 20;
+// The browser's storage, or null where reading it throws (storage denied: a private window, site data blocked; C171).
+export const browserStorage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 export const UNLIST_RETRY_MS = [1000, 3000, 9000];         // an unlist that failed for a while: tried again after these
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
@@ -42,7 +44,7 @@ const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 // their own).
 export function createOnline({ base = '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
   WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
-  log = () => {}, wakePongMs = WAKE_PONG_MS, storage = globalThis.localStorage, listDefault = () => false } = {}) {
+  log = () => {}, wakePongMs = WAKE_PONG_MS, storage = browserStorage(), listDefault = () => false } = {}) {
   const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {}, onJoinRefused: () => {},
     onSaved: () => {}, listDefault };
   let saveAsk = false, hostOff = false;

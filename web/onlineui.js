@@ -25,6 +25,7 @@
 import { onLanguage, t } from './i18n.js';
 import { badgeHtml, earlyDate, earlyState, lockedHtml } from './early.js';
 import { KEY as PHONE_KEY, createPhoneHost } from './phonehost.js';
+import { browserStorage } from './online.js';
 
 export const KEY = 'online-play';
 export const GAMES_KEY = 'online-open-games';
@@ -62,7 +63,7 @@ export function hostAccess(me, key = KEY, phone = null) {
 // phone: phonehost.js phoneKind's (null on a PC). wakeLock: navigator.wakeLock (tests give their own).
 export function mountOnlineUi({ online, account, joinCode = '', base = () => location.origin, restartTo = (url) => { location.href = url; },
   isRunning = () => false, confirmFn = (text) => globalThis.confirm(text),
-  toast = () => {}, storage = globalThis.localStorage, phone = null, wakeLock = globalThis.navigator?.wakeLock, log = () => {}, onSaved = () => {},
+  toast = () => {}, storage = browserStorage(), phone = null, wakeLock = globalThis.navigator?.wakeLock, log = () => {}, onSaved = () => {},
   fetchFn = (...a) => globalThis.fetch(...a), onPageKey = null }) {
   const $ = (id) => document.getElementById(id);
   const panel = $('settings-online-body');           // the Host and join tab of the Online panel

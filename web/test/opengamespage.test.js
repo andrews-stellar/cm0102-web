@@ -225,3 +225,20 @@ test('a listed game: its heartbeats say listed: true', async () => {
     assert.ok(f.seen.filter((x) => x.url.endsWith('/heartbeat')).every((b) => JSON.parse(b.body).listed === true));
   } finally { s.stop(); }
 });
+
+test('C171: a browser that denies storage (reading localStorage throws): createOnline still starts, and hosting works with no stored code', async () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new DOMException('denied', 'SecurityError'); } });
+  const s = await setup();
+  try {
+    let p;
+    assert.doesNotThrow(() => { p = createOnline({ base: s.base, version: 'r100', hostPass: async () => ({ pass: signPass(SECRET, 'g1'), listPass: signListPass(SECRET, 'g1') }) }); });
+    p.configure({ enabled: true });
+    p.lobbyHost(game());
+    await until(() => p.lobbyState().state === STATE.OPEN);
+    p.stop();
+  } finally {
+    s.stop();
+    if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
+  }
+});
