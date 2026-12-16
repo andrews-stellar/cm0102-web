@@ -179,18 +179,20 @@ try {
   await writeSave0(cut, cutMine);
   await waitFor('the other device\'s version kept, this one\'s refused', async () => cloudBytes(cutOther)?.equals(cutTheirs)
     && /Cut 2001-09-01\.sav up: HTTP 502; it goes at the next sync/.test(await a.textContent('#log')), 60000);
-  await waitFor('the bar\'s note', () => a.isVisible('#cloud-behind'), 10000);
+  await waitFor('the bar\'s note', () => a.isVisible('#cloud-status'), 10000);
   check('a save the cloud did not take: the bar says Not in the cloud yet, its title names it',
-    await a.isVisible('#cloud-behind') && /Cut 2001-09-01\.sav is not in the cloud yet\. Keep this page open/.test(await a.getAttribute('#cloud-behind', 'title') ?? ''),
-    await a.getAttribute('#cloud-behind', 'title'));
+    await a.isVisible('#cloud-status') && /Cut 2001-09-01\.sav is not in the cloud yet\. Keep this page open/.test(await a.getAttribute('#cloud-status', 'title') ?? ''),
+    await a.getAttribute('#cloud-status', 'title'));
+  check('one cloud note in the bar: its label says Not in the cloud yet; Saved games tells it too (#saves-behind)', (await a.textContent('#cloud-status-label')) === 'Not in the cloud yet'
+    && !(await a.locator('#cloud-behind, #cloud-elsewhere, #cloud-reload').count()) && /Cut 2001-09-01\.sav is not in the cloud yet/.test(await a.textContent('#saves-behind') ?? ''));
   s3fake.faults.failPuts = 0;
   await writeSave0('Nudge 2001-09-02.sav', fakeSaveBytes(63));                 // a save: the next sync
   await waitFor('this device\'s version up', () => cloudBytes(cut)?.equals(cutMine), 40000);
   check('the next sync sends this device\'s version over the cloud\'s, which is kept already: no "(other device) (2)"',
     cloudBytes(cut)?.equals(cutMine) && cloudBytes(cutOther)?.equals(cutTheirs) && !cloudBytes(cutOther2) && !(await localNames(a)).includes(cutOther2),
     (await localNames(a)).filter((n) => n.startsWith('Cut')).join(', '));
-  await waitFor('the note gone', async () => !(await a.isVisible('#cloud-behind')), 10000);
-  check('and the bar\'s note goes once all are up', !(await a.isVisible('#cloud-behind')));
+  await waitFor('the note gone', async () => !(await a.isVisible('#cloud-status')), 10000);
+  check('and the bar\'s note goes once all are up', !(await a.isVisible('#cloud-status')));
   // The fingerprint (SHA-256 of the save's bytes, worked out in a worker while the save is packed) goes up with each
   // save. The same bytes saved on two devices at other times are the same save: no copy, nothing moves.
   const twin = 'Twin 2001-09-03.sav', twinFirst = fakeSaveBytes(64), twinBytes = fakeSaveBytes(65);
@@ -214,10 +216,10 @@ try {
   check('a note of a save not in the cloud yet is taken (a keepalive request, no save bytes)', noteLeft === 204, String(noteLeft));
   const awayText = "Away 2001-09-04.sav on iPhone (Safari) isn't in the cloud yet. Open the game there to finish uploading it.";
   await writeSave0('Nudge 2001-09-05.sav', fakeSaveBytes(66));                 // a save: a sync, and the cloud's list
-  await waitFor('the other device\'s note in the bar', () => a.isVisible('#cloud-elsewhere'), 20000);
+  await waitFor('the other device\'s note in the bar', () => a.isVisible('#cloud-status'), 20000);
   check('the bar says a save on another device is not in the cloud yet, its title the whole sentence',
-    await a.isVisible('#cloud-elsewhere') && (await a.getAttribute('#cloud-elsewhere', 'title')) === awayText, await a.getAttribute('#cloud-elsewhere', 'title'));
-  await a.click('#cloud-elsewhere');
+    await a.isVisible('#cloud-status') && (await a.getAttribute('#cloud-status', 'title')) === awayText, await a.getAttribute('#cloud-status', 'title'));
+  await a.click('#cloud-status');
   await a.waitForSelector('#saves[open]');
   check('Saved games shows the same warning, asks nothing, and has no Early access badge', (await a.isVisible('#saves-elsewhere')) && (await a.textContent('#saves-elsewhere')).trim() === awayText
     && !(await a.$('#saves-elsewhere button')) && !(await a.$('#saves-elsewhere .early-badge, #saves-elsewhere .early-locked')), await a.textContent('#saves-elsewhere'));
@@ -226,10 +228,10 @@ try {
   // The other device's upload lands (that version, as its page would send it): the next sync's list has no note.
   await putFromElsewhere(away, fakeSaveBytes(67), awaySaved);
   await writeSave0('Nudge 2001-09-05.sav', fakeSaveBytes(68));
-  await waitFor('the warning gone', async () => !(await a.isVisible('#cloud-elsewhere')), 20000);
+  await waitFor('the warning gone', async () => !(await a.isVisible('#cloud-status')), 20000);
   await a.click('#saves-open');
   check('once that version is in the cloud the warning goes, from the bar and from Saved games',
-    !(await a.isVisible('#cloud-elsewhere')) && !(await a.isVisible('#saves-elsewhere')), await a.textContent('#saves-elsewhere'));
+    !(await a.isVisible('#cloud-status')) && !(await a.isVisible('#saves-elsewhere')), await a.textContent('#saves-elsewhere'));
   await a.click('#saves-close');
   // Out of the way of the checks below (the cloud holds 10 saves here).
   for (const n of [away, 'Nudge 2001-09-05.sav']) {
@@ -1122,17 +1124,27 @@ try {
     });
     const p = await rctx.newPage();
     p.on('pageerror', (e) => errors.push(`reload: ${e.message}`));
-    p.on('dialog', (d) => d.accept());           // Reload with the game running asks first
+    let holdReload = false, reloadAsked = '';   // one click of the bar's button is only watched: the page asks, the check says no
+    p.on('dialog', (d) => { if (holdReload) { reloadAsked = d.message(); d.dismiss(); } else d.accept(); });           // Reload with the game running asks first
     google.user = PLAYER;
     await p.goto(`${BASE}/auth/google/start?mode=page`);
     await p.waitForSelector('#go');
     await p.click('#go');
     await p.waitForFunction(() => window.__fake, null, { timeout: 30000 });
     const tabGame = await p.evaluate(async () => (await (await fetch('/files.json')).json()).game);
-    await waitFor('the pause', async () => p.isVisible('#cloud-reload'));
+    await waitFor('the pause', async () => p.isVisible('#cloud-status'));
     check('a tab of another release: the sync names the tab\'s release on each call', games.length > 0 && games.every((g) => g === tabGame), `${games.join(', ')} (tab ${tabGame})`);
-    check('the bar shows Reload to sync, its title the whole sentence', await p.isVisible('#cloud-reload')
-      && /Cloud sync is paused until you reload the page/.test(await p.getAttribute('#cloud-reload', 'title') ?? ''));
+    check('the bar shows Reload to sync, its title the whole sentence', await p.isVisible('#cloud-status')
+      && /Cloud sync is paused until you reload the page/.test(await p.getAttribute('#cloud-status', 'title') ?? '') && (await p.textContent('#cloud-status-label')) === 'Reload to sync');
+    // The owner, 16 December 2026: Reload to sync stays one click: the bar's button reloads (the page asks first, the game runs).
+    holdReload = true;
+    await p.click('#cloud-status');
+    await p.waitForTimeout(500);
+    holdReload = false;
+    check('while the sync is paused, the bar\'s button reloads in one click (it asks first)', /Reload the page now\?/.test(reloadAsked) && !(await p.isVisible('#saves[open]')), reloadAsked);
+    await p.click('#saves-open');
+    check('Saved games still has its Reload line', await p.isVisible('#saves-reload [data-reload]'));
+    await p.keyboard.press('Escape');
     const asked = games.length;
     // The saves here go on: the game writes a save, the page keeps it, and the sync asks nothing more.
     await p.evaluate(() => window.Module.FS.writeFile('/user/Paused.sav', new Uint8Array([1, 2, 3])));

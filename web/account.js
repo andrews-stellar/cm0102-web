@@ -1037,6 +1037,8 @@ export function mountAccount({ log, toast, isRunning, isStandalone, leave }) {
   // The Account tab of Settings (settings.js): this dialog with that tab chosen.
   const open = () => { say(''); render(); selectTab(); openModal(dialog); };
   const selectTab = () => {
+    dialog.dataset.view = 'account';
+    dialog.setAttribute('aria-labelledby', 'account-title-account');
     for (const b of document.querySelectorAll('#settings-tabs [role="tab"]')) {
       const on = b.dataset.tab === 'account';
       b.setAttribute('aria-selected', String(on));

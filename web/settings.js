@@ -88,7 +88,7 @@ const GROUPS = () => [
 // (loader.js featureAccess: { state, badge, locked }); joining(): a player who goes to become a Club Legend; onOption(name,
 // value): a change the engine took, to keep for the player (gameoptions.js).
 export function mountSettings({ module, running, log, onAccount = () => {}, access = () => ({ state: 'open', badge: '', locked: '' }),
-  joining = () => {}, onOption = () => {}, onBackgrounds = () => {}, onOnline = () => {}, onPageKey = null }) {
+  joining = () => {}, onOption = () => {}, onBackgrounds = () => {}, onPageKey = null }) {
   // access(key): the early access of features.js key (the section's own without one).
   const OPEN = { state: 'open', badge: '', locked: '' };
   const accessOf = (key) => (key ? access(key) ?? OPEN : access());
@@ -96,7 +96,10 @@ export function mountSettings({ module, running, log, onAccount = () => {}, acce
   const boxes = [gameBox, patchBox];
   const held = new Set();                         // options changed here since the tab was last drawn
   const tabs = [...document.querySelectorAll('#settings-tabs [role="tab"]')];
+  const visibleTabs = () => tabs.filter((b) => b.dataset.tab !== 'account');
   const show = (name) => {
+    dialog.dataset.view = name === 'account' ? 'account' : 'settings';
+    dialog.setAttribute('aria-labelledby', name === 'account' ? 'account-title-account' : 'account-title');
     for (const b of tabs) {
       const on = b.dataset.tab === name;
       b.setAttribute('aria-selected', String(on));
@@ -105,17 +108,18 @@ export function mountSettings({ module, running, log, onAccount = () => {}, acce
       if (on) b.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });   // a phone: the chosen tab in view
     }
     if (name === 'options' || name === 'patches') { held.clear(); drawGame(); } else if (name === 'backgrounds') onBackgrounds();
-    else if (name === 'online') onOnline(); else onAccount();
+    else onAccount();
   };
   for (const b of tabs) b.onclick = () => show(b.dataset.tab);
   // Left and Right between the tabs: from a tab (it takes the focus) and from the dialog itself, which has the focus when it
   // opens (modal.js: no tab is outlined; it stays so). keyboard.js hands the keys of an open dialog to onPageKey.
   const tabKeys = (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (dialog.dataset.view === 'account') return;                 // the Account view has no tabs
     const onDialog = e.target === dialog;
     if (!onDialog && !$('settings-tabs').contains(e.target)) return;
-    const i = tabs.findIndex((b) => b.getAttribute('aria-selected') === 'true');
-    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    const vt = visibleTabs(), i = vt.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+    const next = vt[(i + (e.key === 'ArrowRight' ? 1 : vt.length - 1)) % vt.length];
     e.preventDefault();
     show(next.dataset.tab);
     if (!onDialog) next.focus();

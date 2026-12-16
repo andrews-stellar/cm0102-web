@@ -510,3 +510,25 @@ test('reload pause: the online save is asked and taken once, and its answer reac
     assert.deepEqual(saved, [[true, { online: 'Sunday (online)', career: 'Sunday' }]]);
   } finally { s.stop(); }
 });
+
+// A join refused for another version (net_lobby.c NE_VERSION in the browser): the game's box shows the page's words, in
+// the page's language (loader.js configures versionLine with t()), not the PC's "Install Bosman Edition <hash>".
+test('the refusal of another version: in browser words, from the page', () => {
+  const p = createOnline({ base: '', version: '0.8.1+abc' });
+  const line = p.versionLine();
+  assert.match(line, /different version/);
+  assert.match(line, /[Rr]eload the page/);
+  assert.match(line, /host/);
+  assert.doesNotMatch(line, /Install|Bosman Edition [0-9a-f]/);
+  p.configure({ versionLine: () => 'DE:reload:ED' });
+  assert.equal(p.versionLine(), 'DE:reload:ED');
+  p.stop();
+});
+
+test('the version a page sends: the version of online play, else the site\'s release (a server of before it)', async () => {
+  const { onlineVersion } = await import('../online.js');
+  assert.equal(onlineVersion({ play: '0.8.1+abc', release: '9e57fe46df78' }), '0.8.1+abc');
+  assert.equal(onlineVersion({ release: '9e57fe46df78' }), '9e57fe46df78');
+  assert.equal(onlineVersion({}), '');
+  assert.equal(onlineVersion(null), '');
+});

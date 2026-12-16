@@ -367,7 +367,7 @@ try {
     await ctx.close();
     return { games, rows, badge, play, listBox, joined, asked: askedBefore, errors };
   }
-  const release = (await (await fetch(`${site.BASE}/files.json`)).json()).release ?? '';
+  const info = await (await fetch(`${site.BASE}/files.json`)).json(), release = info.play || info.release || '';   // online.js onlineVersion
   const EARLY_GAMES = { ...EARLY, 'online-open-games': LATER };
   const gLegend = await openGames(who('legend', EARLY_GAMES, true), { shotName: 'legend' });
   check('Open games, a Club Legend: the finder with the Early access badge, and the listed game', gLegend.rows === 1 && gLegend.badge
@@ -398,14 +398,15 @@ try {
     await p.waitForTimeout(800);
     await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
     await p.click('#settings-open');
-    await p.click('#settings-tab-online');
-    const said = await p.locator('#settings-online-panel').innerText();
-    if (SHOTS) await p.screenshot({ path: resolve(SHOTS, 'online-settings-link.png') });
-    await p.click('#settings-online-go');
-    await p.waitForTimeout(300);
-    check('Settings, Online: says Online has its own button, and Open Online opens it on Host and join',
-      /its own button/.test(said) && await p.locator('#online[open]').count() === 1 && !(await p.locator('#account[open]').count())
-      && await p.locator('#online-tab-play[aria-selected="true"]').count() === 1 && join.test(await p.locator('#settings-online-body').innerText()), said);
+    // The owner, 16 December 2026: Settings has no Online tab; the bar's Online button is the one place.
+    const tabs = await p.locator('#settings-tabs [role="tab"]').allInnerTexts();
+    if (SHOTS) await p.screenshot({ path: resolve(SHOTS, 'online-settings-no-tab.png') });
+    check('Settings has no Online tab (the bar\'s Online is the one place)', !tabs.some((x) => /^online$/i.test(x.trim())) && !(await p.locator('#settings-online-panel, #settings-online-go').count()), tabs.join('|'));
+    await p.keyboard.press('Escape');
+    await p.click('#online-open');
+    await p.click('#online-tab-play');
+    check('the bar\'s Online reaches Host and join (it opens there by itself while Open games is locked)', await p.locator('#online-tab-play[aria-selected="true"]').count() === 1
+      && join.test(await p.locator('#settings-online-body').innerText()));
     await ctx.close();
   }
   const none = await onlineTab(bare.BASE, ME.legend);

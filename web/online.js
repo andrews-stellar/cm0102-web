@@ -46,14 +46,23 @@ export const browserStorage = () => { try { return globalThis.localStorage ?? nu
 export const UNLIST_RETRY_MS = [1000, 3000, 9000];         // an unlist that failed for a while: tried again after these
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
+// The version this page sends to the lobby and the engine (files.json): the version of online play (server.mjs
+// playVersionOf: the game's release and the engines, not the page files), else the site's release (a server of before it).
+export const onlineVersion = (info) => String(info?.play || info?.release || '');
+
+// The refusal of a join for another version (net_lobby.c NE_VERSION in the browser), as the game's box shows it.
+const VERSION_LINE = "The host and you run different versions of the site's game. Reload the page, then join again. If it "
+  + 'still does not work, the host should reload the page and host the game again.';
+
 // base: the lobby's address (https://online.cm0102.app). site: the page's own address, for the ?join= link. hostPass(): a promise of fetchHostPass's answer (a plain pass
-// string is taken too), or null. version: the site's release. fetch, WebSocket, now, setTimeout, clearTimeout: the browser's (tests give
+// string is taken too), or null. version: the version of online play (onlineVersion). fetch, WebSocket, now, setTimeout, clearTimeout: the browser's (tests give
 // their own).
 export function createOnline({ base = '', site = globalThis.location?.origin ?? '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
   WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
   log = () => {}, testMs = TEST_MS, wakePongMs = WAKE_PONG_MS, storage = browserStorage(), listDefault = () => false } = {}) {
   const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {}, onJoinRefused: () => {},
-    onSaved: () => {}, onOnlineSaved: () => {}, listDefault, testLine: (ms) => `Lobby reachable (${ms} ms)` };
+    onSaved: () => {}, onOnlineSaved: () => {}, listDefault, testLine: (ms) => `Lobby reachable (${ms} ms)`,
+    versionLine: () => VERSION_LINE };
   let saveAsk = false, onlineSaveAsk = false, rejoin = null, hostOff = false, test = { state: NT.NONE, ms: 0 }, testTry = 0;
   const wsBase = () => cfg.base.replace(/^http/, 'ws').replace(/\/+$/, '');
   const api = (path) => `${cfg.base.replace(/\/+$/, '')}${path}`;
@@ -556,6 +565,8 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     canHost: () => self.enabled() && Boolean(cfg.host()),
     hostRefused: () => { try { cfg.onHostRefused(); } catch { /* the page's own */ } },
     version: () => cfg.version,
+    // The words of a join refused for another version, in the page's language (loader.js); the engine draws them.
+    versionLine: () => String(cfg.versionLine() || VERSION_LINE),
     takeLink() { if (!self.enabled()) return ''; const l = cfg.pendingLink; cfg.pendingLink = ''; return l; },   // waits for the account
 
     lobbyHost(json) {

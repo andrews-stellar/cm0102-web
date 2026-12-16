@@ -502,7 +502,8 @@
   #saves-list:has(tr + tr + tr + tr + tr + tr + tr + tr) { min-height: min(46vh, 360px); }
   /* Little room left in the browser for saves (saves.js, lowOnSpace): a mark on the bar's button. */
   /* A save only in this browser while Cloud Saves is on (loader.js, drawBehind). */
-  #cloud-behind, #cloud-elsewhere, #cloud-reload { color: var(--warn); border-color: var(--warn); }
+  #cloud-status { color: var(--warn); border-color: var(--warn); }
+  #saves-behind p { margin: 0.2em 0; color: var(--warn); }
   #saves-reload p { margin: 0.2em 0; color: var(--warn); }
   #saves-elsewhere p { margin: 0.2em 0; color: var(--warn); }
   #saves-open.low::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: 2px; }
@@ -849,6 +850,10 @@
   .ed-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
   @media (pointer: coarse) { .ed-tabs button { height: 44px; } }
   /* Settings' four tabs on a phone: closer together, and the row scrolls sideways when a language's words need more. */
+  /* One dialog, two ways in (the owner, 16 December 2026): the bar's Account opens the Account view (its own title, no tabs),
+     the gear opens Settings (Options, Patches, Backgrounds, no Account tab). settings.js show() and account.js open set data-view. */
+  #account:not([data-view="account"]) #account-title-account, #account[data-view="account"] #account-title,
+  #account[data-view="account"] #settings-tabs, #account:not([data-view="account"]) #settings-tab-account { display: none; }
   #settings-tabs { overflow-x: auto; scrollbar-width: none; }
   #settings-tabs::-webkit-scrollbar { display: none; }
   #settings-tabs button { flex: none; white-space: nowrap; }
@@ -1025,12 +1030,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7.5M6 10.5h12"/><path d="M12.6 3.6a5.4 5.4 0 0 1 4.8 5.4v.9h-4.8z" fill="currentColor" stroke="none"/></svg><span data-t>Right click</span></button>
     <button id="saves-open" hidden aria-label="Saved games" data-t-attr="aria-label">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0-3.5-3.5M12 14l3.5-3.5M5 17v1.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V17"/></svg><span data-t>Saved games</span></button>
-    <button id="cloud-behind" hidden aria-label="Not in the cloud yet" data-t-attr="aria-label">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.5 4.5 0 0 0 7 18.5Z"/><path d="M12 9.5v5M12 17h.01"/></svg><span data-t>Not in the cloud yet</span></button>
-    <button id="cloud-elsewhere" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.5 4.5 0 0 0 7 18.5Z"/><path d="M12 9.5v5M12 17h.01"/></svg><span data-t>On another device</span></button>
-    <button id="cloud-reload" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span data-t>Reload to sync</span></button>
+    <!-- One cloud note in the bar (loader.js drawCloudBar): Reload to sync, Not in the cloud yet or On another device;
+         it opens Saved games, where each of the three has its own line. -->
+    <button id="cloud-status" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.5 4.5 0 0 0 7 18.5Z"/><path d="M12 9.5v5M12 17h.01"/></svg><span id="cloud-status-label"></span></button>
     <button id="editor-open" hidden aria-label="Squad Hub" data-t-attr="aria-label">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m14 8 2 2"/></svg><span data-t>Squad Hub</span></button>
     <button id="account-open" hidden aria-label="Sign in">
@@ -1100,6 +1103,7 @@
     <p class="small"><span id="saves-where">Your saves stay in this browser.</span> <span data-t>Download one to keep a copy on your
     device or to play it on another one; upload a .sav file to play it here.</span></p>
     <p id="saves-risk" class="small warn"></p>
+    <div id="saves-behind" class="small" hidden></div>
     <div id="saves-elsewhere" class="small" hidden></div>
     <div id="saves-reload" class="small" hidden></div>
     <p id="saves-promo" class="small promo" hidden><span></span><button class="link" data-t>See Membership</button></p>
@@ -1214,13 +1218,12 @@
   <div id="online-invite" role="status" hidden></div>
   <dialog id="account" aria-labelledby="account-title">
     <h2 id="account-title" data-t>Settings</h2>
+    <h2 id="account-title-account" data-t>Account</h2>
     <div id="settings-tabs" class="ed-tabs" role="tablist">
       <button type="button" role="tab" id="settings-tab-account" data-tab="account" aria-selected="true" aria-controls="account-panel" data-t>Account</button>
       <button type="button" role="tab" id="settings-tab-options" data-tab="options" aria-selected="false" aria-controls="settings-options" tabindex="-1" data-t>Options</button>
       <button type="button" role="tab" id="settings-tab-patches" data-tab="patches" aria-selected="false" aria-controls="settings-patches-panel" tabindex="-1" data-t>Patches</button>
       <button type="button" role="tab" id="settings-tab-backgrounds" data-tab="backgrounds" aria-selected="false" aria-controls="settings-backgrounds-panel" tabindex="-1" data-t>Backgrounds</button>
-      <!-- Online play (onlineui.js): only where the server names a lobby. -->
-      <button type="button" role="tab" id="settings-tab-online" data-tab="online" aria-selected="false" aria-controls="settings-online-panel" tabindex="-1" hidden data-t>Online</button>
     </div>
     <div class="dlg-body">
     <div id="account-panel" role="tabpanel" aria-labelledby="settings-tab-account">
@@ -1229,10 +1232,6 @@
     <div id="account-draw"></div>
     <p id="account-note" class="small" role="status"></p>
     </div>
-    <!-- Online play moved to its own button in the bar (the owner, 16 December 2026); this tab leads there. -->
-    <div id="settings-online-panel" role="tabpanel" aria-labelledby="settings-tab-online" hidden>
-      <p class="small" data-t>Online play has its own button in the bar now: Online. Host a game, join by code, or find an open game there.</p>
-      <p class="row"><button type="button" class="primary" id="settings-online-go" data-t>Open Online</button></p></div>
     <div id="settings-options" role="tabpanel" aria-labelledby="settings-tab-options" hidden>
     <h3 data-t>This page</h3>
     <p class="row lang-row"><label for="help-lang" data-t>Language</label> <select id="help-lang"></select></p>
@@ -1323,10 +1322,8 @@
     new game, download it as a zip, or upload one (an Update Team database, for example).</p>
     <div id="help-cloud" hidden>
       <h3 data-t>Membership</h3>
-      <p class="small"><span data-t>Membership holds Cloud Saves (each save goes to the cloud, and the game started on another
-      computer or iPad gets it) and the Scout (in Squad Hub, a saved game's players by age, potential and attributes). Sign
-      in with Google (Sign in, in the bar) to become a member.</span> <a href="/pricing" target="_blank" rel="noopener">Pricing</a> ·
-      <a href="/privacy" target="_blank" rel="noopener">Privacy</a> <span class="legal-en" data-t>(English)</span></p>
+      <p class="small"><span data-t>Cloud Saves and the Scout. Plans, signing in and your membership:</span> <button id="help-account" class="link" data-t>Account</button>
+        · <a href="/privacy" target="_blank" rel="noopener" data-t>Privacy</a> <span class="legal-en" data-t>(English)</span></p>
     </div>
     <h3 data-t>As an app</h3>
     <p class="small" data-t>Add the page to the home screen (on an iPad: Share, then Add to Home Screen) or install it from the
