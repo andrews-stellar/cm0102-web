@@ -221,11 +221,11 @@ try {
   const lobbyOk = json(201, { code: 'K7M2Q9RT', hostToken: 'x'.repeat(43), heartbeatSeconds: 30 }, { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' });
   const listing = await hosting('open-games-listed', { list: 'change', pass: json(200, { pass: 'p', listPass: 'l', expireSeconds: 3600 }), lobby: lobbyOk });
   check('Open games, a host: listed by default, 2 players, no nickname, and a plain line says so',
-    /^Listed in Open games: anyone can join, up to 2 players/.test(listing.listed) && /\| true \|/.test(listing.listed)
+    /^Listed in Open games: up to 2 players from there, you included\. Friends with your link or code can always join/.test(listing.listed) && /\| true \|/.test(listing.listed)
     && /^POST \{"max":2,"listPass":"l"\}$/.test(listing.listBodies[0] ?? ''), `${listing.listed} / ${listing.listBodies.join(',')}`);
   check('Open games, a host: a nickname and a limit of 4 go to the lobby; unticked, the game is unlisted and the line says so',
     listing.listBodies.some((b) => /"nick":"Kenny"/.test(b) && /"max":4/.test(b)) && listing.listBodies.at(-1)?.startsWith('DELETE')
-    && /Not listed: only friends with your link or code can join/.test(listing.listed), `${listing.listed} / ${listing.listBodies.join(',')}`);
+    && /Not listed now, but this game's code was in Open games: anyone who saw it can still join/.test(listing.listed), `${listing.listed} / ${listing.listBodies.join(',')}`);
   check('Open games, a host: how to remove a player (Kick on the Network tab)', /Network tab, Kick/.test(listing.text));
   const unlistFails = await hosting('open-games-unlist-fails', { list: 'unlist-fails', pass: json(200, { pass: 'p', listPass: 'l', expireSeconds: 3600 }),
     lobby: (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 503, contentType: 'application/json', headers: { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' }, body: '{"error":"unavailable"}' }) : lobbyOk(r)) });
@@ -318,7 +318,7 @@ try {
   }
   const gOpen = await openGames(ME.freeOpen, { shotName: 'free-open', click: true });
   check('Open games, open to everyone: a free player sees the finder, no badge', gOpen.rows === 1 && !gOpen.badge, gOpen.games.slice(0, 160));
-  check('Open games: a tap on a game joins it as a code does (?join=<code>)', /[?&]join=K7M2Q9RT/.test(gOpen.joined), gOpen.joined);
+  check('Open games: a tap on a game joins it as a code does (?join=<code>)', /[?&]join=K7M2Q9RT/.test(gOpen.joined) && /[?&]via=open/.test(gOpen.joined), gOpen.joined);
   check('Open games: no page errors', [gLegend, gOpen].every((r) => !r.errors.length), [gLegend, gOpen].flatMap((r) => r.errors).join('; '));
   if (SHOTS) await openGames(who('legend', EARLY_GAMES, true), { shotName: 'phone', viewport: { width: 390, height: 844 } });
   // Settings keeps its Online tab, with a way to the panel (nobody loses it).

@@ -78,16 +78,18 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   // register (the lobby restarted and forgot it). state: off, waiting (no open game yet), sending, on, refused (error:
   // the lobby's code, no_list_pass when the site gave no list pass), removing (unticked: until the lobby confirms),
   // stuck (the lobby did not confirm: still listed, until a heartbeat with listed: false or Try again).
-  const listing = { choice: null, on: false, nick: '', max: 2, state: 'off', error: '', n: 0 };
+  const listing = { choice: null, on: false, nick: '', max: 2, state: 'off', error: '', n: 0, was: false };   // was: listed this hosting
   // One code for a career (the owner, 16 December 2026: a friend's old link works next time): the code and host token
   // of each game name and database, in the browser (storage), at most CODES_KEPT. The lobby takes a code back with its
   // token (online.mjs register); a code another hosting holds now is refused, and the game gets a new one.
   const careerKey = (g) => `${g?.name ?? ''}|${g?.database ?? ''}`;
   function storedCodes() { try { return JSON.parse(storage?.getItem(CODES_STORE) ?? '{}') ?? {}; } catch { return {}; } }
-  function keepCode(g, code, token) {
+  // listed: the code has been in Open games (C170): it is kept only for a hosting that is listed too.
+  function keepCode(g, code, token, listed = null) {
     const all = storedCodes();
+    const was = all[careerKey(g)];
     delete all[careerKey(g)];
-    all[careerKey(g)] = { code, token };
+    all[careerKey(g)] = { code, token, listed: listed ?? (was?.code === code && Boolean(was?.listed)) };
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - CODES_KEPT))) delete all[k];
     try { storage?.setItem(CODES_STORE, JSON.stringify(all)); } catch { /* no storage */ }
@@ -212,7 +214,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     listing.state = 'sending';
     const r = await call('POST', `/v1/games/${host.code}/listing`, { token: host.token, body: { ...(listing.nick ? { nick: listing.nick } : {}), max: listing.max, listPass: host.listPass } });
     if (n !== listing.n || stale(sess)) return;
-    if (r.result === LH.OK) listing.state = 'on', listing.error = '';
+    if (r.result === LH.OK) { listing.state = 'on', listing.error = ''; keepCode(host.game, host.code, host.token, true); listing.was = true; }
     else listing.state = 'refused', listing.error = r.code || 'unavailable';
     log(`online: Open games: ${listing.state}${listing.error ? ` (${listing.error})` : ''}`);
   }
@@ -418,7 +420,8 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   const joinCode = { unknown_game: RJ.GONE, version_mismatch: RJ.VERSION, wrong_password: RJ.PASSWORD,
     too_many_attempts: RJ.ATTEMPTS, name_not_allowed: RJ.NAME, bad_request: RJ.NAME, plain_not_allowed: RJ.GONE, game_full: RJ.FULL };
   async function join(j) {
-    const r = await call('POST', `/v1/games/${j.code}/join`, { body: { version: j.version, name: j.name, password: j.password || undefined } });
+    const r = await call('POST', `/v1/games/${j.code}/join`, { body: { version: j.version, name: j.name, password: j.password || undefined,
+      ...(cfg.inviteOpen && j.code === cfg.invite ? { via: 'open' } : {}) } });
     if (j.cancelled) return;
     if (r.result === LH.FULL_TODAY) { j.state = RJ.FULL_TODAY; return; }
     if (r.result !== LH.OK) {
@@ -479,10 +482,11 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     // ---- the page ----
     configure(c = {}) { Object.assign(cfg, c); },
     // A friend's invite: the engine's next idle walks the original's screens to the game (win/invite.c).
-    invite(code) {
+    // open: the invite came from Open games (?via=open): its join counts against the host's Open games limit (C169).
+    invite(code, { open = false } = {}) {
       const c = String(code ?? '').toUpperCase();
       if (!CODE_RE.test(c)) return false;
-      cfg.invite = c, cfg.pendingLink = `cm0102://join/${c}/`;
+      cfg.invite = c, cfg.pendingLink = `cm0102://join/${c}/`, cfg.inviteOpen = Boolean(open);
       return true;
     },
     // relayDown: the host's relay connection failed 3 times in a row: friends cannot reach the game (onlineui.js says so).
@@ -503,7 +507,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       const idle = host.state === STATE.NONE || host.state === STATE.CLOSED || host.closed;
       const on = idle ? listing.choice ?? true : listing.on;
       return { on, nick: listing.nick, max: listing.max, state: idle ? (on ? 'waiting' : 'off') : listing.state, error: idle ? '' : listing.error,
-        byDefault: listing.choice === null, reserved: !idle && (host.game?.humanClubs?.length ?? 0) > 1 };
+        byDefault: listing.choice === null, reserved: !idle && (host.game?.humanClubs?.length ?? 0) > 1, wasListed: !idle && listing.was };
     },
     openGames,
 
@@ -524,10 +528,12 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       host.game = g;
       if (fresh) {
         const kept = storedCodes()[careerKey(g)];
-        if (kept && CODE_RE.test(kept.code) && typeof kept.token === 'string') host.code = kept.code, host.token = kept.token;
         try { listing.on = listing.choice ?? Boolean(cfg.listDefault(g)); } catch { listing.on = false; }
+        // C170 (the owner, 16 December 2026): a code that was in Open games, which anyone could read, is not the code of
+        // an unlisted hosting: that one gets a new code, which becomes the career's.
+        if (kept && CODE_RE.test(kept.code) && typeof kept.token === 'string' && (!kept.listed || listing.on)) host.code = kept.code, host.token = kept.token;
         listing.n++;
-        listing.state = listing.on ? 'waiting' : 'off', listing.error = '';
+        listing.state = listing.on ? 'waiting' : 'off', listing.error = '', listing.was = false;
       }
       const again = host.state === STATE.FULL_TODAY || host.state === STATE.UNAVAILABLE
         || (host.state === STATE.REFUSED && PASS_REFUSALS.has(host.refusal));     // the pass is asked again now and then
@@ -602,7 +608,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       if (j.state >= 0) {
         joins.delete(id);
         // The page says it in the player's language too (onlineui.js: the host away, a phone that switched apps).
-        if (j.state !== RJ.OK) { try { cfg.onJoinRefused(j.state); } catch { /* the page's own */ } }
+        if (j.state !== RJ.OK) { try { cfg.onJoinRefused(j.state, { open: Boolean(cfg.inviteOpen && j.code === cfg.invite) }); } catch { /* the page's own */ } }
       }
       return { state: j.state, link: j.link, hostVersion: j.hostVersion };
     },

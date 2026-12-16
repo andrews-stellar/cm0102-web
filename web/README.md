@@ -2239,16 +2239,20 @@ them and sends clicks. In the browser the network under it is new:
     (the original takes them back when they rejoin: `setup_assign_restored_network_managers` 0x8387e0 makes a manager
     with a password computer controlled until its owner returns, 0x83888d..0x8388a5, and a rejoin opens Manager
     Status, `setup_on_network_player_joined` 0x838a80; from docs/research/2026-10-27-network-code-reading.md, section
-    7); its line says why, and the host may tick it. "Players, you included": 2 (one against one) to 16, 2 by default;
-    the original has no limit of its own but its 16 places (section 1). An optional nickname (kept in the browser,
+    7); its line says why, and the host may tick it. "Players from Open games, you included": 2 (one against one) to
+    16, 2 by default; the original has no limit of its own but its 16 places (section 1). The limit is Open games'
+    only (C169, the owner, 16 December 2026): friends with the link or code always join, up to 16. An optional nickname (kept in the browser,
     never an email: the lobby refuses one with `@` and filters it as names are); with none, the finder shows the clubs.
   - **The lobby**: `POST /v1/games/<code>/listing { nick?, max, listPass }` with the host token, `DELETE` to unlist. The
     list pass (`onlinepass.mjs`, `l1.…`, its own key) comes with the host pass when the account may list: a Club Legend
     while Open games is early (or has no day yet), then every host; the lobby lists a game only with a list pass of the
-    game's own account. Players: the larger of the host with its human managers connected and the career's human
-    clubs (16 less the free seats). A listed game at its limit leaves the list at once, and the lobby and the relay
-    refuse a friend past it (`game_full`, the game's "game full" box and a toast that the host chose the number);
-    unlisted, a game takes friends by code up to 16 as before. A listing shows for `LIST_SECONDS` (70) after the
+    game's own account. Players: the host and the human managers who joined from Open games (a finder row loads
+    `?join=<code>&via=open`; the join says `via: "open"`, its ticket and relay channel are marked). Friends with the
+    link or code, and the places a career keeps for its managers, do not count. Once Open games' places are taken,
+    the game leaves the list at once, and the lobby and the relay refuse an Open games join (`game_full`: the game's
+    "game full" box and a toast that a friend with the host's link can still join); a join by link or code is taken
+    up to 16 as before. A stranger who reads a code in the list and joins with it as a code counts as a friend: the
+    lobby cannot tell them apart. A listing shows for `LIST_SECONDS` (70) after the
     listing or the host's last heartbeat that says `listed: true`, while the host is connected to the relay; it goes
     with the game. A heartbeat with `listed: false` ends it, and one without `listed` keeps nothing. Listing and
     unlisting are the lobby's writes (20 a minute from one address).
@@ -2263,7 +2267,10 @@ them and sends clicks. In the browser the network under it is new:
   - **One code for a career** (`online.js`): the code and host token of each game name and database are kept in the
     browser (`cm0102-online-codes`, at most 20); hosting the same game name again registers with them, so a friend's
     old link or code works next time. A code another hosting holds now is refused (`code_in_use`) and the game gets
-    a new one, as when the lobby does not know the token.
+    a new one, as when the lobby does not know the token. A code that has been in Open games (C170) is kept only for
+    a hosting that is listed too: an unlisted hosting of that career gets a new code, which becomes its code. Unticked
+    during a hosting, the code stays that game's, and the line says that anyone who saw it can still join (a game
+    password, or a new hosting, makes it private).
   - **Kick**: removing a joined player is the game's own Kick (Bosman Edition Options, Network tab), which Host and join
     names while a game is online.
 - **Who** (Online, Host and join: `onlineui.js`): joining a friend's game is free for everyone, signed in or not. Hosting is

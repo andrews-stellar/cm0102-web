@@ -2715,7 +2715,9 @@ function mountOnline(info) {
   // host away. A phone that switches apps fires no pagehide: its game waits for it (the relay's host away).
   addEventListener('pagehide', () => online.stop());
   const joinCode = String(new URLSearchParams(location.search).get('join') ?? '').toUpperCase();
-  if (joinCode && online.invite(joinCode)) log(`page: online: the invite ${joinCode}`);
+  // ?via=open: the invite came from Open games; its join counts against the host's Open games limit (C169).
+  const fromOpen = new URLSearchParams(location.search).get('via') === 'open';
+  if (joinCode && online.invite(joinCode, { open: fromOpen })) log(`page: online: the invite ${joinCode}${fromOpen ? ' (Open games)' : ''}`);
   $('settings-tab-online').hidden = !info.online;
   // A phone hosts only with online-phone-host (phonehost.js, an experiment): the screen kept on, and the game saved when
   // the host leaves the page, then stored at once (a phone stops the page soon after).

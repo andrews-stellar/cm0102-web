@@ -88,7 +88,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   const apply = () => online.configure({ plainPc: plainPc && plainAllowed() });
   // A friend's join that found the host away (the owner's test of 15 December 2026: host and friend on one phone, in
   // two apps: switching apps pauses the host's page). The game's box says it in English; the toast in the player's language.
-  online.configure({ onJoinRefused: (state) => { if (state === RJ_FULL) toast(t('This game is full: its host chose how many players it takes.'), { kind: 'bad', ms: 9000 });
+  online.configure({ onJoinRefused: (state, { open = false } = {}) => { if (state === RJ_FULL && open) toast(t('This game\'s places in Open games are taken: its host chose how many. A friend with the host\'s link can still join.'), { kind: 'bad', ms: 9000 });
     if (state === RJ_HOST_AWAY) toast(t('The host\'s game is paused: the host left the page or switched apps. Try again when they are back. Hosting and joining on one phone does not work: the host\'s page pauses when you switch apps.'), { kind: 'bad', ms: 12000 }); } });
   online.configure({ host: () => access() === 'ok', onHostRefused: () => toast(refusedText()), onSaved: (ok) => { phoneHost?.saved(ok); if (ok) onSaved(); } });
   apply();
@@ -177,20 +177,21 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
         ${gamesState() === 'early' ? badgeHtml() : ''}</p>
       <p class="small${l.on ? '' : ' bad'}" id="online-list-state"><b>${esc(listText())}</b></p>
       <p class="row" id="online-list-retry-row"${l.state === 'stuck' ? '' : ' hidden'}><button type="button" id="online-list-retry">${esc(t('Try again'))}</button></p>
-      <p class="row"><label for="online-max" class="small">${esc(t('Players, you included'))}</label> <select id="online-max">${options}</select></p>
+      <p class="row"><label for="online-max" class="small">${esc(t('Players from Open games, you included'))}</label> <select id="online-max">${options}</select></p>
       <p class="row"><label for="online-nick" class="small">${esc(t('Your nickname there (optional)'))}</label>
         <input id="online-nick" maxlength="24" autocomplete="nickname" spellcheck="false" value="${esc(nick)}" placeholder="${esc(t('Not your email'))}" data-raw></p>`;
   }
   function listText() {
     const l = online.listingInfo?.() ?? { state: 'off' };
     if (l.state === 'off') return l.byDefault && l.reserved ? t('Not listed: this career keeps places for its human managers. Tick it to list the game anyway.')
-      : t('Not listed: only friends with your link or code can join.');
+      : l.wasListed ? t('Not listed now, but this game\'s code was in Open games: anyone who saw it can still join. For a private game, set a game password, or host again for a new code.')
+        : t('Not listed: only friends with your link or code can join.');
     if (l.state === 'waiting') return t('Listed in Open games once your game is online.');
     if (l.state === 'sending') return t('Listing your game…');
     // Unticked: not "not listed" until the lobby says so (the owner's report of 16 December 2026).
     if (l.state === 'removing') return t('Removing your game from Open games…');
     if (l.state === 'stuck') return t('Still listed in Open games: removing it did not work. Try again.');
-    if (l.state === 'on') return t('Listed in Open games: anyone can join, up to {max} players. It leaves the list when it is full or you stop hosting.', { max: l.max });
+    if (l.state === 'on') return t('Listed in Open games: up to {max} players from there, you included. Friends with your link or code can always join. It leaves the list when its places are taken or you stop hosting.', { max: l.max });
     if (l.error === 'no_list_pass') return t('Listing in Open games is for Club Legends for now.');
     if (l.error === 'name_not_allowed') return t('That nickname is not allowed: no email address or rude words.');
     return t('Open games did not take your game ({why}).', { why: l.error || '?' });
@@ -248,7 +249,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       <p class="row"><button type="button" id="online-games-refresh">${esc(t('Refresh'))}</button></p>
       <p class="small">${esc(t('Your own game is listed here when you host it, unless you untick "List my game in Open games" on Host and join.'))}</p>`;
     $('online-games-refresh').onclick = () => loadGames();
-    for (const b of gamesBody.querySelectorAll('.online-game')) b.onclick = () => joinCodeNow(b.dataset.code);
+    for (const b of gamesBody.querySelectorAll('.online-game')) b.onclick = () => joinCodeNow(b.dataset.code, { open: true });
   }
   async function loadGames() {
     if (gamesState() === 'locked') { drawGames(); return; }
@@ -343,11 +344,12 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   }
 
   // Join a game by its code (Join, or a game of Open games): the page loads again with the invite.
-  function joinCodeNow(code) {
+  // open: a game of Open games (?via=open): its join counts against the host's Open games limit (C169).
+  function joinCodeNow(code, { open = false } = {}) {
     if (!CODE_RE.test(code)) return;
     // The page loads again: a running game loses what is not saved (review C152). The player says yes first.
     if (isRunning() && !confirmFn(t('Joining loads the page again: anything not saved since your last save is lost. Join now?'))) return;
-    restartTo(`/?join=${code}`);
+    restartTo(`/?join=${code}${open ? '&via=open' : ''}`);
   }
 
   // The invite card of a friend's link: how a friend on the standard PC game joins.

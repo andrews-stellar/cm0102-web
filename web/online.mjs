@@ -12,8 +12,10 @@
 //   account may list: onlinepass.mjs), and unlist it with DELETE. GET /v1/open-games gives the listed games with a
 //   place free and a host connected to the relay: the nickname, the clubs, the database, the date, the players of the
 //   host's limit (max, 2 to 16; 2 when none, one against one; the original has no limit of its own but its 16 places)
-//   and whether PC players may join. While listed, the lobby and the relay refuse a friend past the limit (game_full); a
-//   full game leaves the list at once. A listing shows for LIST_SECONDS after the listing or the host's last heartbeat (a host
+//   and whether PC players may join. The limit is Open games' only (C169, the owner, 16 December 2026): it counts the
+//   host and the players who joined from Open games (a join with via: "open", its ticket and channel marked so);
+//   friends with the link or code always join, up to the original's 16. Once Open games' places are taken, the game
+//   leaves the list at once, and the lobby and the relay refuse an Open games join (game_full). A listing shows for LIST_SECONDS after the listing or the host's last heartbeat (a host
 //   whose page stopped beating is not shown, and is again at its next heartbeat); it goes with the game. Off by default: a game is never listed unless its host asks.
 // - Everything is in memory. A restart ends the games; a host registers again with its code and token (the token is
 //   a keyed hash of the code, so it still checks after a restart), and its human managers join again.
@@ -184,7 +186,9 @@ export function parseJoin(body) {
   if (o.client !== undefined && o.client !== 'plain') throw new FieldError('client');
   const plain = o.client === 'plain';
   // The standard game has no Bosman version: a plain join sends none, or any.
-  return { version: plain && o.version === undefined ? null : version(o), name: playerName(o, 'name'), password: password(o), plain };
+  if (o.via !== undefined && o.via !== 'open') throw new FieldError('via');
+  return { version: plain && o.version === undefined ? null : version(o), name: playerName(o, 'name'), password: password(o), plain,
+    open: !plain && o.via === 'open' };
 }
 
 // --- Helpers ---
@@ -267,10 +271,10 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
 
   // --- Games ---
   const view = (g) => ({ code: g.code, ...g.info, password: g.password !== null });
-  // Open games. Players: the host and its human managers connected, or the career's human clubs (rows a restored game
-  // keeps for its managers, MAX_MANAGERS less the free seats), the larger. A listed game takes friends up to its limit.
-  const players = (g) => Math.max(1 + g.managers.size, MAX_MANAGERS - g.info.freeSeats);
-  const atLimit = (g) => Boolean(g.listing) && 1 + g.managers.size >= g.listing.max;
+  // Open games. Players: the host and the human managers who came from Open games (C169). Friends with the link or
+  // code, and the places a career keeps for its managers, are the host's own and do not count.
+  const players = (g) => 1 + g.openChans.size;
+  const atLimit = (g) => Boolean(g.listing) && players(g) >= g.listing.max;     // Open games' places are taken
   const listed = (g, t) => g.listing && g.listing.until > t && g.host && !g.awayUntil && g.info.freeSeats > 0 && players(g) < g.listing.max
     && g.managers.size < MAX_MANAGERS;
   const openView = (g) => ({ code: g.code, nick: g.listing.nick, clubs: g.info.humanClubs, database: g.info.database, season: g.info.season,
@@ -280,6 +284,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     for (const ws of g.managers.values()) safeClose(ws, CLOSE_HOST_LEFT, 'host_left');
     g.managers.clear();
     g.plain.clear();
+    g.openChans.clear();
     g.chans.clear();
     g.awayUntil = 0;
     if (g.host) safeClose(g.host, hostCode, hostReason);
@@ -337,12 +342,12 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
   }
   function newGame(code, gameId, account, info, pw, plainPc = false) {
     return { code, gameId, account, info, plainPc, password: passwordRecord(pw), lastSeen: now(), host: null, managers: new Map(),
-      plain: new Set(), chans: new Map(), resume: false, resumed: true, awayUntil: 0, listing: null,
+      plain: new Set(), openChans: new Set(), chans: new Map(), resume: false, resumed: true, awayUntil: 0, listing: null,
       usedTickets: new Map(), failed: { since: 0, count: 0 }, failedBy: new Map() };
   }
 
   function join(g, input, addrKey) {
-    if (atLimit(g)) return ['game_full'];
+    if (input.open && atLimit(g)) return ['game_full'];
     if (input.plain && !g.plainPc) return ['plain_not_allowed'];
     if (!input.plain && input.version !== g.info.version) return ['version_mismatch', { hostVersion: g.info.version }];
     if (g.password !== null) {
@@ -355,12 +360,12 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       const ok = input.password !== null && timingSafeEqual(hashPassword(input.password, g.password.salt), g.password.hash);
       if (!ok) { mine.count++; g.failed.count++; return ['wrong_password']; }
     }
-    const exp = now() + TICKET_SECONDS * 1000, nonce = b64(randomBytes(12)), kind = input.plain ? 'p' : 'm';
+    const exp = now() + TICKET_SECONDS * 1000, nonce = b64(randomBytes(12)), kind = input.plain ? 'p' : input.open ? 'o' : 'm';
     return [null, `${exp}.${nonce}.${kind}.${b64(keyed(secret, 'ticket', `${g.code}|${exp}|${nonce}|${kind}`))}`];
   }
   function checkTicket(g, ticket) {
     const p = String(ticket ?? '').split('.');
-    if (p.length !== 4 || !/^\d{1,16}$/.test(p[0]) || !/^[mp]$/.test(p[2])) return null;
+    if (p.length !== 4 || !/^\d{1,16}$/.test(p[0]) || !/^[mpo]$/.test(p[2])) return null;
     const exp = Number(p[0]), t = now();
     if (exp <= t || exp > t + TICKET_SECONDS * 1000) return null;
     if (!sameText(p[3], b64(keyed(secret, 'ticket', `${g.code}|${exp}|${p[1]}|${p[2]}`)))) return null;
@@ -368,7 +373,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     for (const [n, e] of g.usedTickets) if (e <= t) g.usedTickets.delete(n);
     if (g.usedTickets.has(p[1])) return null;
     g.usedTickets.set(p[1], exp);
-    return { plain: p[2] === 'p' };
+    return { plain: p[2] === 'p', open: p[2] === 'o' };
   }
 
   // --- Routes ---
@@ -465,7 +470,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (method !== 'GET') { fail(req, res, 'method_not_allowed'); return; }
       if (!g) { fail(req, res, 'unknown_game'); return; }
       const host = g.host && !g.awayUntil ? 'connected' : g.awayUntil > now() ? 'away' : 'not_connected';
-      json(req, res, 200, { host, seats: atLimit(g) ? 0 : Math.max(0, MAX_MANAGERS - g.managers.size) });
+      json(req, res, 200, { host, seats: Math.max(0, MAX_MANAGERS - g.managers.size) });
       return;
     }
     req.resume();
@@ -499,12 +504,12 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       let ch = 0;
       while (g.managers.has(ch)) ch++;
       if (ch >= MAX_MANAGERS) return refuseUpgrade(socket, 'relay_full');
-      if (atLimit(g)) return refuseUpgrade(socket, 'game_full');
+      if (atLimit(g) && url.searchParams.get('ticket')?.split('.')[2] === 'o') return refuseUpgrade(socket, 'game_full');
       const ticket = checkTicket(g, url.searchParams.get('ticket'));
       if (!ticket) return refuseUpgrade(socket, 'bad_ticket');
       g.managers.set(ch, null);                        // the channel is taken while the upgrade finishes
       socket.on('close', () => { if (g.managers.get(ch) === null) g.managers.delete(ch); });
-      wss.handleUpgrade(req, socket, head, (ws) => managerOpened(g, ws, ch, ticket.plain));
+      wss.handleUpgrade(req, socket, head, (ws) => managerOpened(g, ws, ch, ticket.plain, ticket.open));
       return;
     }
     refuseUpgrade(socket, 'bad_request');
@@ -539,6 +544,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     const m = g.managers.get(ch);
     g.managers.delete(ch);
     g.plain.delete(ch);
+    g.openChans.delete(ch);
     g.chans.delete(ch);
     safeClose(m, code, reason);
     if (live(g)) sendText(g.host, { t: 'close', ch });
@@ -630,10 +636,11 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     m.waiting = (m.waiting ?? 0) + out.length;
     g.host.send(out, () => { m.waiting -= out.length; });
   }
-  function managerOpened(g, ws, ch, plain) {
+  function managerOpened(g, ws, ch, plain, fromOpen = false) {
     if (games.get(g.code) !== g || !live(g)) { g.managers.delete(ch); safeClose(ws, CLOSE_HOST_LEFT, 'host_left'); return; }
     g.managers.set(ch, ws);
     if (plain) g.plain.add(ch); else g.plain.delete(ch);
+    if (fromOpen) g.openChans.add(ch); else g.openChans.delete(ch);
     g.chans.delete(ch);
     sendText(g.host, openLine(g, ch));
     ws.on('message', (data, binary) => {
@@ -661,6 +668,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (g.managers.get(ch) !== ws) return;
       g.managers.delete(ch);
       g.plain.delete(ch);
+      g.openChans.delete(ch);
       g.chans.delete(ch);
       if (live(g)) sendText(g.host, { t: 'close', ch });
     });

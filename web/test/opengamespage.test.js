@@ -131,20 +131,46 @@ test('listed by default (the owner, 16 December 2026), with a limit of 2; a care
   } finally { s.stop(); }
 });
 
-test('a join past the limit: the game is full (RJ.FULL)', async () => {
+test('C169: a join from Open games (the invite marked open) counts against the limit; a join by code does not', async () => {
   const s = await setup();
   try {
     const { h, code } = await host(s, { listDefault: () => true });
     await until(() => h.listingInfo().state === 'on');
-    const j = s.page({ account: 'g8' });
-    let id = j.joinStart(code, 'r100', 'Sam', ''), st;
-    await until(() => (st = j.joinState(id)).state >= 0);
-    assert.equal(st.state, RJ.OK);
-    await new Promise((r) => setTimeout(r, 50));
-    const k = s.page({ account: 'g7' });
-    id = k.joinStart(code, 'r100', 'Kim', '');
-    await until(() => (st = k.joinState(id)).state >= 0);
-    assert.equal(st.state, RJ.FULL);
+    const joinFrom = async (account, open) => {
+      const j = s.page({ account });
+      j.invite(code, { open });
+      const id = j.joinStart(code, 'r100', 'Sam', '');
+      let st;
+      await until(() => (st = j.joinState(id)).state >= 0);
+      await new Promise((r) => setTimeout(r, 50));
+      return st.state;
+    };
+    assert.equal(await joinFrom('g8', false), RJ.OK, 'a friend by code');
+    assert.equal(await joinFrom('g7', true), RJ.OK, 'the one place of Open games');
+    assert.equal(await joinFrom('g6', true), RJ.FULL, 'Open games is full');
+    assert.equal(await joinFrom('g5', false), RJ.OK, 'a friend by code still joins');
+  } finally { s.stop(); }
+});
+
+test('C170: a code that was listed is not kept for an unlisted hosting; a career never listed keeps its code', async () => {
+  const s = await setup();
+  try {
+    const storage = memoryStorage();
+    const hostOnce = async (listDefault, gameId) => {
+      const h = s.page({ storage, listDefault });
+      h.lobbyHost(game({ gameId }));
+      await until(() => h.lobbyState().state === STATE.OPEN);
+      if (listDefault()) await until(() => h.listingInfo().state === 'on');
+      const { code } = h.lobbyState();
+      h.lobbyClose();
+      await new Promise((r) => setTimeout(r, 100));
+      return code;
+    };
+    const listed = await hostOnce(() => true, 'save-web-0101');
+    assert.equal(await hostOnce(() => true, 'save-web-0102'), listed, 'listed again: it may keep its code');
+    const fresh = await hostOnce(() => false, 'save-web-0103');
+    assert.notEqual(fresh, listed, 'unlisted after a listing: a new code');
+    assert.equal(await hostOnce(() => false, 'save-web-0104'), fresh, 'the new code is the career\'s code while it is not listed');
   } finally { s.stop(); }
 });
 
