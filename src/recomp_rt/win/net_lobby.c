@@ -109,6 +109,7 @@ static uint64_t cached_at, asked;
 static char reason[400];            /* the reason of the last refused join, for the box */
 
 #ifdef __EMSCRIPTEN__
+#include <emscripten.h>
 const char *hn_web_version(void);   /* host/net_web.c: the site's release, so both tabs of a game run one engine */
 #endif
 
@@ -426,12 +427,29 @@ const char *net_lobby_host_line(char *out, unsigned room)
     return net_host_text(out, room, (int)st, code, refusal);
 }
 
+#ifdef __EMSCRIPTEN__
+/* The browser: the site's own invite link of the code (web/online.js inviteLink, "<site>/?join=<code>", as Online ->
+ * Host and join gives it). The lobby's address is the PC game's, whose /join/ page the browser does not use (the
+ * owner's report of 16 December 2026). */
+EM_JS(int, js_invite_link, (const char *code, char *out, int room), {
+    const o = Module['cmOnline'];
+    const l = o && o.inviteLink ? o.inviteLink(UTF8ToString(code)) : "";
+    if (!l || lengthBytesUTF8(l) >= room) return 0;
+    stringToUTF8(l, out, room);
+    return 1;
+});
+#endif
+
 /* The Network tab's invite rows (0.7.1, #137): 1 and the game code and link while the game is in the online list. */
 int net_lobby_invite(char *code, unsigned code_room, char *link, unsigned link_room)
 {
     char c[9];
     if (!hosting || !online() || lobby_host_state(c) != LOBBY_OPEN) return 0;
+#ifdef __EMSCRIPTEN__
+    if (!js_invite_link(c, link, (int)link_room)) return 0;
+#else
     if (!net_invite_link(link, link_room, lobby_address(), c)) return 0;
+#endif
     snprintf(code, code_room, "%s", c);
     return 1;
 }

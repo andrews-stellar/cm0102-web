@@ -14,6 +14,7 @@
 
 export const LH = { OK: 0, API_ERROR: 1, FULL_TODAY: 2, UNAVAILABLE: 3 };                      // win/lobby_http.h
 export const STATE = { NONE: 0, REGISTERING: 1, OPEN: 2, REFUSED: 3, FULL_TODAY: 4, UNAVAILABLE: 5, CLOSED: 6 };   // lobby.h
+export const NT = { NONE: 0, RUNNING: 1, NO_ADDRESS: 3, WORKS: 4, LOBBY_DOWN: 5, FULL_TODAY: 7 };   // net_errors.h NetTest
 export const RJ = { OK: 0, GONE: 1, VERSION: 2, PASSWORD: 3, ATTEMPTS: 4, FULL: 5, HOST_AWAY: 6, NAME: 7, FULL_TODAY: 8,
   RELAY_DOWN: 9, UNAVAILABLE: 10 };                                                             // win/relay.h
 export const BATCH_MS = 50, QUIET_MS = 2, JOIN_MS = 10;    // relay.h RELAY_BATCH_MS, RELAY_QUIET_MS, RELAY_JOIN_MS
@@ -39,15 +40,15 @@ export const browserStorage = () => { try { return globalThis.localStorage ?? nu
 export const UNLIST_RETRY_MS = [1000, 3000, 9000];         // an unlist that failed for a while: tried again after these
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
-// base: the lobby's address (https://online.cm0102.app). hostPass(): a promise of fetchHostPass's answer (a plain pass
+// base: the lobby's address (https://online.cm0102.app). site: the page's own address, for the ?join= link. hostPass(): a promise of fetchHostPass's answer (a plain pass
 // string is taken too), or null. version: the site's release. fetch, WebSocket, now, setTimeout, clearTimeout: the browser's (tests give
 // their own).
-export function createOnline({ base = '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
+export function createOnline({ base = '', site = globalThis.location?.origin ?? '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
   WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
   log = () => {}, wakePongMs = WAKE_PONG_MS, storage = browserStorage(), listDefault = () => false } = {}) {
   const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {}, onJoinRefused: () => {},
     onSaved: () => {}, listDefault };
-  let saveAsk = false, hostOff = false;
+  let saveAsk = false, hostOff = false, test = { state: NT.NONE, ms: 0 };
   const wsBase = () => cfg.base.replace(/^http/, 'ws').replace(/\/+$/, '');
   const api = (path) => `${cfg.base.replace(/\/+$/, '')}${path}`;
 
@@ -561,6 +562,21 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       listing.choice = null, listing.n++;                         // the listing went with the game; the next decides anew
       listing.state = listing.on ? 'waiting' : 'off';
     },
+    // The Options box's Network tab (win/options_screen.c, through net_lobby.c and net_test.c): the game code's link,
+    // as Online -> Host and join gives it (onlineui.js inviteUrl), and its Test: the browser's own lobby answers.
+    inviteLink: (code) => (site && CODE_RE.test(String(code)) ? `${site.replace(/\/+$/, '')}/?join=${code}` : ''),
+    testStart() {
+      if (test.state === NT.RUNNING) return;
+      if (!cfg.base) { test = { state: NT.NO_ADDRESS, ms: 0 }; return; }
+      test = { state: NT.RUNNING, ms: 0 };
+      const t0 = now();
+      call('GET', '/v1/health').then((r) => {
+        test = r.result === LH.OK ? { state: NT.WORKS, ms: Math.max(0, now() - t0) }
+          : { state: r.result === LH.FULL_TODAY ? NT.FULL_TODAY : NT.LOBBY_DOWN, ms: 0 };
+        log(`online: connection test: ${r.result === LH.OK ? `works (${test.ms} ms)` : `failed (${r.result})`}`);
+      });
+    },
+    testState: () => ({ ...test }),
     lobbyState: () => ({ state: host.state, code: host.code, token: host.token, refusal: host.refusal }),
     lobbyGameFetch(code) { gameFetch(code, code ? 'game' : 'list'); },
     lobbyGameTake(list) { const k = list ? 'list' : 'game', a = fetched[k]; fetched[k] = null; return a; },

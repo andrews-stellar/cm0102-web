@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOnline as createRelay } from '../online.mjs';
 import { signPass } from '../onlinepass.mjs';
-import { createOnline, fetchHostPass, STATE, LH, RJ, RETRY_MS } from '../online.js';
+import { createOnline, fetchHostPass, STATE, LH, RJ, NT, RETRY_MS } from '../online.js';
 
 const SECRET = 'a-test-secret-of-some-length';
 // f may take its answer once (lobbyGameTake, joinState): it is called until it gives one, never again after.
@@ -378,4 +378,38 @@ test('owner: an older reply for the invited game never takes the place of a newe
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(j.lobbyGameTake(false), null);                                  // the old answer is dropped
   } finally { s.stop(); }
+});
+
+// The owner's report of 16 December 2026: the Options box's Network tab (win/options_screen.c) showed the PC lobby's
+// link (https://online.cm0102bosman.co.uk/join/<code>) and its Test always said that the lobby does not answer. In the
+// browser the tab takes both from the page: the site's ?join= link and a check of the browser's own lobby.
+test('owner: the Network tab\'s invite link is the site\'s ?join= link of the game\'s code', () => {
+  const p = createOnline({ base: 'https://online.example', site: 'https://cm0102.app/' });
+  assert.equal(p.inviteLink('PPVNPTDS'), 'https://cm0102.app/?join=PPVNPTDS');
+  assert.equal(p.inviteLink('not-a-code'), '');
+  assert.equal(createOnline({ base: 'https://online.example', site: '' }).inviteLink('PPVNPTDS'), '');
+});
+
+test('owner: the Network tab\'s Test checks the browser\'s own lobby', async () => {
+  const s = await setup();
+  try {
+    const p = s.page();
+    assert.equal(p.testState().state, NT.NONE);
+    p.testStart();
+    assert.equal(p.testState().state, NT.RUNNING);
+    await until(() => p.testState().state !== NT.RUNNING);
+    assert.equal(p.testState().state, NT.WORKS);
+    assert.ok(p.testState().ms >= 0);
+  } finally { s.stop(); }
+  const down = createOnline({ base: 'http://127.0.0.1:9', fetch: async () => { throw new Error('refused'); } });
+  down.testStart();
+  await until(() => down.testState().state !== NT.RUNNING);
+  assert.equal(down.testState().state, NT.LOBBY_DOWN);
+  const full = createOnline({ base: 'https://online.example', fetch: async () => new Response('error code: 1027', { status: 429 }) });
+  full.testStart();
+  await until(() => full.testState().state !== NT.RUNNING);
+  assert.equal(full.testState().state, NT.FULL_TODAY);
+  const none = createOnline({ base: '' });
+  none.testStart();
+  assert.equal(none.testState().state, NT.NO_ADDRESS);
 });
