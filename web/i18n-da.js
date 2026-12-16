@@ -675,7 +675,6 @@ export default {
   "Save in the game as usual. The saves stay in this browser.": "Gem i spillet som sædvanligt. De gemte spil bliver i denne browser.",
   "Saved games downloads them as files and uploads them again, also to and from the desktop game, and its Edit button changes the players of a save: ability, attributes, positions, age.": "Gemte spil henter dem som filer og uploader dem igen, også til og fra desktop-spillet, og dens Rediger-knap ændrer spillerne i et gemt spil: evne, egenskaber, positioner, alder.",
   "Squad Hub shows, scouts and changes the players of a saved game, or makes a data set for new games: your own copy of the database, where you change players and add new ones. Saved games lists the data sets: Use one for your next new game, download it as a zip, or upload one (an Update Team database, for example).": "Trup viser, scouter og ændrer spillerne i et gemt spil eller laver et datasæt til nye spil: din egen kopi af databasen, hvor du ændrer spillere og tilføjer nye. Gemte spil viser datasættene: Brug et til dit næste nye spil, hent det som en zip, eller upload et (for eksempel en Update Team-database).",
-  "Membership holds Cloud Saves (each save goes to the cloud, and the game started on another computer or iPad gets it) and the Scout (in Squad Hub, a saved game's players by age, potential and attributes). Sign in with Google (Sign in, in the bar) to become a member.": "Medlemskab rummer Skylagring (hvert gemt spil sendes til skyen, og spillet, der startes på en anden computer eller iPad, får det) og Scouten (i Trup, et gemt spils spillere efter alder, potentiale og egenskaber). Log ind med Google (Log ind, i bjælken) for at blive medlem.",
   "As an app": "Som app",
   "Add the page to the home screen (on an iPad: Share, then Add to Home Screen) or install it from the address bar. It then opens without the browser's bars, and it starts without a connection once it has run.": "Føj siden til hjemmeskærmen (på en iPad: Del, derefter Føj til hjemmeskærm) eller installer den fra adresselinjen. Så åbner den uden browserens bjælker, og den starter uden forbindelse, når den har kørt én gang.",
   "Statistics": "Statistik",
@@ -1688,4 +1687,7 @@ export default {
   "The saves in the cloud did not load.": "De gemte spil i skyen blev ikke indlæst.",
   "The tactics in the cloud did not load.": "Taktikkerne i skyen blev ikke indlæst.",
   "The data sets in the cloud did not load.": "Datasættene i skyen blev ikke indlæst.",
+  "Use, download, upload, delete: Saved games, Databases.": "Brug, hent, upload, slet: Gemte spil, Databaser.",
+  "Open Databases": "Åbn Databaser",
+  "Cloud Saves and the Scout. Plans, signing in and your membership:": "Skylagring og Scout. Planer, login og dit medlemskab:",
 };

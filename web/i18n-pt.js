@@ -698,7 +698,6 @@ export default {
   "See Membership": "Ver Plano de Membro",
   "Players": "Jogadores",
   "Scout": "Olheiro",
-  "Membership holds Cloud Saves (each save goes to the cloud, and the game started on another computer or iPad gets it) and the Scout (in Squad Hub, a saved game's players by age, potential and attributes). Sign in with Google (Sign in, in the bar) to become a member.": "O Plano de Membro inclui os Saves na Nuvem (cada save vai para a nuvem, e o jogo iniciado em outro computador ou iPad o recebe) e o Olheiro (no Plantel, os jogadores de um jogo salvo por idade, potencial e atributos). Entre com o Google (Entrar, na barra) para se tornar membro.",
   "Loaded in the game now? Save here, then load it again in the game: saving in the game first would undo these changes.": "Aberto no jogo agora? Salve aqui e depois abra-o de novo no jogo: salvar primeiro no jogo desfaria estas alterações.",
   "{name} is as he was.": "{name} está como antes.",
   "Club Legend: early access to new seasons and features, Cloud Saves and the full Scout.": "Club Legend: acesso antecipado a novas temporadas e funcionalidades, Saves na Nuvem e o Olheiro completo.",
@@ -1688,4 +1687,7 @@ export default {
   "The saves in the cloud did not load.": "Os saves da nuvem não carregaram.",
   "The tactics in the cloud did not load.": "As táticas da nuvem não carregaram.",
   "The data sets in the cloud did not load.": "Os bancos de dados da nuvem não carregaram.",
+  "Use, download, upload, delete: Saved games, Databases.": "Usar, baixar, enviar, excluir: Jogos salvos, Dados.",
+  "Open Databases": "Abrir Dados",
+  "Cloud Saves and the Scout. Plans, signing in and your membership:": "Saves na Nuvem e o Olheiro. Planos, login e seu Plano de Membro:",
 };

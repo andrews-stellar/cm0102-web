@@ -71,7 +71,7 @@ export function dataSetNameProblem(name, taken) {
 // opensAlone({ name, players }): resolves true when the page takes a data set's opening over (bigset.js: a large one on
 // an iPhone or iPad while the game runs: the player chose the editor on its own, or Cancel), false to open it here; backToGame(): the editor runs on its own (no game), and
 // its head's Back to the game loads the game again; or null.
-export function mountEditor({ opensAlone = () => false, backToGame = null, FS, sync, log, toast, dir, onActivity = () => {}, gameData = '/game/Data', isRunning, onSaved = () => {}, onSetChange = () => {}, review = null,
+export function mountEditor({ openDatabases = null, opensAlone = () => false, backToGame = null, FS, sync, log, toast, dir, onActivity = () => {}, gameData = '/game/Data', isRunning, onSaved = () => {}, onSetChange = () => {}, review = null,
   access = () => 'full', inviteKind = () => 'signin', invite = () => {}, onPageKey = null,
   shortlistAccess = () => ({ state: 'open', locked: '', badge: '' }), requestAccess = () => ({ state: 'open', locked: '', badge: '' }),
   nationAccess = () => ({ state: 'open', locked: '', badge: '' }), managerAccess = () => ({ state: 'open', locked: '', badge: '' }),
@@ -266,15 +266,17 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
     $('editor-review').hidden = true;
     dirty();
     const saves = listSaves(FS).saves, sets = dataSets();
-    const edit = esc(t('Edit')), del = esc(t('Delete'));
+    const edit = esc(t('Edit'));
     home.innerHTML = `<section><h4>${esc(t('A saved game'))}</h4><p class="small">${esc(t('Change the players of a career: ability, attributes, positions, age. Load the save in the game afterwards.'))}</p>
       ${saves.length ? `<div class="ed-files">${saves.map((f) => `<div class="ed-file"><span>${esc(f.name)}</span>
         <button data-open-save="${esc(f.name)}">${edit}</button></div>`).join('')}</div>` : `<p class="small">${esc(t('No saved games yet.'))}</p>`}</section>
       <section><h4>${esc(t('A data set, for new games'))}</h4><p class="small">${esc(t('Your own copy of the game\'s database: change players or add new ones. To play with one: Saved games, Databases, Use, then start a new game (or choose it under Database on the game\'s new-game screen). Each data set takes about 60 MB of this browser\'s storage.'))}</p>
       ${sets.length ? `<div class="ed-files">${sets.map((n) => `<div class="ed-file"><span>${esc(n)}</span>
-        <button data-open-set="${esc(n)}">${edit}</button><button class="link danger" data-delete-set="${esc(n)}">${del}</button></div>`).join('')}</div>` : ''}
+        <button data-open-set="${esc(n)}">${edit}</button></div>`).join('')}</div>` : ''}
       <div class="row"><input id="editor-new-name" type="text" placeholder="${esc(t('Name, for example My data set'))}" aria-label="${esc(t('Name of the new data set'))}" maxlength="60" autocomplete="off">
-        <button class="primary" id="editor-new">${esc(t('New data set'))}</button></div></section>`;
+        <button class="primary" id="editor-new">${esc(t('New data set'))}</button></div>
+        ${openDatabases ? `<p class="small">${esc(t('Use, download, upload, delete: Saved games, Databases.'))} <button class="link" id="editor-databases">${esc(t('Open Databases'))}</button></p>` : ''}</section>`;
+    $('editor-databases')?.addEventListener('click', openDatabases);
     $('editor-new').onclick = () => createSet($('editor-new-name').value);
   }
 
@@ -300,17 +302,6 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
     }
   }
 
-  function deleteSet(n) {
-    if (!confirm(t('Delete the data set {name}? Games started with it keep running; their saves hold their own data.', { name: n }))) return;
-    try {
-      for (const f of FS.readdir(`${DB_DIR}/${n}`)) if (f !== '.' && f !== '..') FS.unlink(`${DB_DIR}/${n}/${f}`);
-      FS.rmdir(`${DB_DIR}/${n}`);
-      sync();
-      onSetChange(n, 'deleted');
-      say(() => t('{name} is deleted.', { name: n }));
-    } catch (e) { say(() => t('{name} was not deleted: {why}', { name: n, why: reason(e) }), true); }
-    showHome();
-  }
 
   // ---- Opening ----
 
@@ -1369,10 +1360,9 @@ export function mountEditor({ opensAlone = () => false, backToGame = null, FS, s
     scoutTimer = setTimeout(() => runScout(), 250);
   };
   home.onclick = (e) => {
-    const s = e.target.closest('[data-open-save]'), d = e.target.closest('[data-open-set]'), x = e.target.closest('[data-delete-set]');
+    const s = e.target.closest('[data-open-save]'), d = e.target.closest('[data-open-set]');
     if (s) openSave(s.dataset.openSave);
     else if (d) openSet(d.dataset.openSet);
-    else if (x) deleteSet(x.dataset.deleteSet);
   };
   $('editor-add').onclick = () => { if (model && kind === 'set') show(null); };
   $('editor-review').onclick = () => { if (review && kind === 'save' && name) review(name); };

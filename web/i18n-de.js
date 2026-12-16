@@ -675,7 +675,6 @@ export default {
   "Save in the game as usual. The saves stay in this browser.": "Speichere wie gewohnt im Spiel. Die Spielstände bleiben in diesem Browser.",
   "Saved games downloads them as files and uploads them again, also to and from the desktop game, and its Edit button changes the players of a save: ability, attributes, positions, age.": "Unter Spielstände lädst du sie als Dateien herunter und wieder hoch, auch zum und vom Desktop-Spiel, und mit dem Button Bearbeiten änderst du die Spieler eines Spielstands: Fähigkeit, Attribute, Positionen, Alter.",
   "Squad Hub shows, scouts and changes the players of a saved game, or makes a data set for new games: your own copy of the database, where you change players and add new ones. Saved games lists the data sets: Use one for your next new game, download it as a zip, or upload one (an Update Team database, for example).": "Der Kader zeigt, scoutet und ändert die Spieler eines Spielstands oder erstellt eine Datenbank für neue Spiele: deine eigene Kopie der Datenbank, in der du Spieler änderst und neue hinzufügst. Spielstände listet die Datenbanken auf: Nutze eine für dein nächstes neues Spiel, lade sie als ZIP herunter oder lade eine hoch (zum Beispiel eine Update Team-Datenbank).",
-  "Membership holds Cloud Saves (each save goes to the cloud, and the game started on another computer or iPad gets it) and the Scout (in Squad Hub, a saved game's players by age, potential and attributes). Sign in with Google (Sign in, in the bar) to become a member.": "Die Mitgliedschaft umfasst den Cloud-Speicher (jeder Spielstand geht in die Cloud, und das auf einem anderen Computer oder iPad gestartete Spiel holt ihn) und den Scout (im Kader die Spieler eines Spielstands nach Alter, Potenzial und Attributen). Melde dich mit Google an (Anmelden, in der Leiste), um Mitglied zu werden.",
   "As an app": "Als App",
   "Add the page to the home screen (on an iPad: Share, then Add to Home Screen) or install it from the address bar. It then opens without the browser's bars, and it starts without a connection once it has run.": "Füge die Seite zum Home-Bildschirm hinzu (auf einem iPad: Teilen, dann Zum Home-Bildschirm) oder installiere sie über die Adressleiste. Sie öffnet sich dann ohne die Leisten des Browsers und startet ohne Verbindung, sobald sie einmal gelaufen ist.",
   "Statistics": "Statistik",
@@ -1688,4 +1687,7 @@ export default {
   "The saves in the cloud did not load.": "Die Spielstände in der Cloud wurden nicht geladen.",
   "The tactics in the cloud did not load.": "Die Taktiken in der Cloud wurden nicht geladen.",
   "The data sets in the cloud did not load.": "Die Datenbanken in der Cloud wurden nicht geladen.",
+  "Use, download, upload, delete: Saved games, Databases.": "Nutzen, herunterladen, hochladen, löschen: Spielstände, Datenbanken.",
+  "Open Databases": "Datenbanken öffnen",
+  "Cloud Saves and the Scout. Plans, signing in and your membership:": "Cloud-Speicher und der Scout. Tarife, Anmeldung und deine Mitgliedschaft:",
 };

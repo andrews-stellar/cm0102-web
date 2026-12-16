@@ -675,7 +675,6 @@ export default {
   "Save in the game as usual. The saves stay in this browser.": "Sla op in het spel zoals altijd. De saves blijven in deze browser.",
   "Saved games downloads them as files and uploads them again, also to and from the desktop game, and its Edit button changes the players of a save: ability, attributes, positions, age.": "Savegames downloadt ze als bestanden en uploadt ze weer, ook naar en van het desktopspel, en de knop Bewerken daar verandert de spelers van een save: kwaliteit, attributen, posities, leeftijd.",
   "Squad Hub shows, scouts and changes the players of a saved game, or makes a data set for new games: your own copy of the database, where you change players and add new ones. Saved games lists the data sets: Use one for your next new game, download it as a zip, or upload one (an Update Team database, for example).": "De Selectie toont, scout en verandert de spelers van een savegame, of maakt een dataset voor nieuwe spellen: je eigen kopie van de database, waarin je spelers verandert en nieuwe toevoegt. Savegames toont de datasets: kies Gebruiken bij een ervan voor je volgende nieuwe spel, download hem als zip, of upload er een (bijvoorbeeld een Update Team-database).",
-  "Membership holds Cloud Saves (each save goes to the cloud, and the game started on another computer or iPad gets it) and the Scout (in Squad Hub, a saved game's players by age, potential and attributes). Sign in with Google (Sign in, in the bar) to become a member.": "Lidmaatschap omvat Cloudsaves (elke save gaat naar de cloud, en het spel dat op een andere computer of iPad gestart wordt, krijgt hem) en de Scout (in de Selectie de spelers van een savegame op leeftijd, potentieel en attributen). Log in met Google (Inloggen, in de balk) om lid te worden.",
   "As an app": "Als app",
   "Add the page to the home screen (on an iPad: Share, then Add to Home Screen) or install it from the address bar. It then opens without the browser's bars, and it starts without a connection once it has run.": "Zet de pagina op het beginscherm (op een iPad: Deel, dan Zet op beginscherm) of installeer hem vanuit de adresbalk. Hij opent dan zonder de balken van de browser, en hij start zonder verbinding zodra hij een keer gedraaid heeft.",
   "Statistics": "Statistieken",
@@ -1688,4 +1687,7 @@ export default {
   "The saves in the cloud did not load.": "De saves in de cloud zijn niet geladen.",
   "The tactics in the cloud did not load.": "De tactieken in de cloud zijn niet geladen.",
   "The data sets in the cloud did not load.": "De datasets in de cloud zijn niet geladen.",
+  "Use, download, upload, delete: Saved games, Databases.": "Gebruiken, downloaden, uploaden, wissen: Savegames, Databases.",
+  "Open Databases": "Databases openen",
+  "Cloud Saves and the Scout. Plans, signing in and your membership:": "Cloudsaves en de Scout. Abonnementen, inloggen en je lidmaatschap:",
 };

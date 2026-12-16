@@ -698,7 +698,6 @@ export default {
   "See Membership": "Ver Membresía",
   "Players": "Jugadores",
   "Scout": "Ojeador",
-  "Membership holds Cloud Saves (each save goes to the cloud, and the game started on another computer or iPad gets it) and the Scout (in Squad Hub, a saved game's players by age, potential and attributes). Sign in with Google (Sign in, in the bar) to become a member.": "La Membresía incluye Guardado en la nube (cada partida va a la nube, y el juego iniciado en otro ordenador o iPad la recibe) y el Ojeador (en la Plantilla, los jugadores de una partida guardada por edad, potencial y atributos). Entra con Google (Entrar, en la barra) para hacerte miembro.",
   "Loaded in the game now? Save here, then load it again in the game: saving in the game first would undo these changes.": "¿Está cargada ahora en el juego? Guarda aquí y luego vuelve a cargarla en el juego: guardar antes en el juego desharía estos cambios.",
   "{name} is as he was.": "{name} vuelve a estar como estaba.",
   "Club Legend: early access to new seasons and features, Cloud Saves and the full Scout.": "Club Legend: acceso anticipado a nuevas temporadas y funciones, Guardado en la nube y el Ojeador completo.",
@@ -1688,4 +1687,7 @@ export default {
   "The saves in the cloud did not load.": "Las partidas de la nube no se cargaron.",
   "The tactics in the cloud did not load.": "Las tácticas de la nube no se cargaron.",
   "The data sets in the cloud did not load.": "Las bases de datos de la nube no se cargaron.",
+  "Use, download, upload, delete: Saved games, Databases.": "Usar, descargar, subir, borrar: Mis partidas, Bases de datos.",
+  "Open Databases": "Abrir Bases de datos",
+  "Cloud Saves and the Scout. Plans, signing in and your membership:": "Guardado en la nube y el Ojeador. Planes, inicio de sesión y tu membresía:",
 };

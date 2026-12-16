@@ -675,7 +675,6 @@ export default {
   "Save in the game as usual. The saves stay in this browser.": "Spara i spelet som vanligt. Sparfilerna stannar i den här webbläsaren.",
   "Saved games downloads them as files and uploads them again, also to and from the desktop game, and its Edit button changes the players of a save: ability, attributes, positions, age.": "Sparade spel laddar ner dem som filer och laddar upp dem igen, även till och från datorspelet, och dess Redigera-knapp ändrar spelarna i en sparfil: förmåga, egenskaper, positioner, ålder.",
   "Squad Hub shows, scouts and changes the players of a saved game, or makes a data set for new games: your own copy of the database, where you change players and add new ones. Saved games lists the data sets: Use one for your next new game, download it as a zip, or upload one (an Update Team database, for example).": "Trupp visar, scoutar och ändrar spelarna i ett sparat spel, eller skapar ett dataset för nya spel: din egen kopia av databasen, där du ändrar spelare och lägger till nya. Sparade spel listar dataseten: Använd ett för ditt nästa nya spel, ladda ner det som zip, eller ladda upp ett (en Update Team-databas, till exempel).",
-  "Membership holds Cloud Saves (each save goes to the cloud, and the game started on another computer or iPad gets it) and the Scout (in Squad Hub, a saved game's players by age, potential and attributes). Sign in with Google (Sign in, in the bar) to become a member.": "Medlemskap rymmer Molnsparning (varje sparning går till molnet, och spelet som startas på en annan dator eller iPad får den) och Scouten (i Trupp, ett sparat spels spelare efter ålder, potential och egenskaper). Logga in med Google (Logga in, i knappraden) för att bli medlem.",
   "As an app": "Som app",
   "Add the page to the home screen (on an iPad: Share, then Add to Home Screen) or install it from the address bar. It then opens without the browser's bars, and it starts without a connection once it has run.": "Lägg till sidan på hemskärmen (på en iPad: Dela, sedan Lägg till på hemskärmen) eller installera den från adressfältet. Den öppnas då utan webbläsarens fält, och den startar utan anslutning när den väl har körts.",
   "Statistics": "Statistik",
@@ -1688,4 +1687,7 @@ export default {
   "The saves in the cloud did not load.": "Sparfilerna i molnet laddades inte.",
   "The tactics in the cloud did not load.": "Taktikerna i molnet laddades inte.",
   "The data sets in the cloud did not load.": "Dataseten i molnet laddades inte.",
+  "Use, download, upload, delete: Saved games, Databases.": "Använd, ladda ner, ladda upp, radera: Sparade spel, Databaser.",
+  "Open Databases": "Öppna Databaser",
+  "Cloud Saves and the Scout. Plans, signing in and your membership:": "Molnsparning och Scout. Planer, inloggning och ditt medlemskap:",
 };

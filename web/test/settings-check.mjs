@@ -40,8 +40,16 @@ try {
   check('before the start: the game\'s options wait for the game', /Start the game to change its options/.test(await p.textContent('#settings-game'))
     && await p.locator('#settings-game select').count() === 0, await p.textContent('#settings-game'));
   await shot(p, 'before-start');
-  await p.click('#settings-tab-account');
-  check('the Account tab shows the account', await tab() === 'account' && await p.isVisible('#account-panel') && await p.isHidden('#settings-options'));
+  // One way in to each (the owner, 16 December 2026): the gear's Settings has no Account tab; the bar's Account is the account.
+  check('Settings (the gear) has no Account tab', await p.isHidden('#settings-tab-account') && await p.isVisible('#account-title') && await p.isHidden('#account-title-account'));
+  await p.click('#account-close');
+  await p.click('#account-open');
+  await p.waitForSelector('#account[open]');
+  check('the bar\'s Account opens the account: titled Account, no tabs', await tab() === 'account' && await p.isVisible('#account-panel') && await p.isHidden('#settings-options')
+    && await p.isHidden('#settings-tabs') && await p.isVisible('#account-title-account') && await p.isHidden('#account-title'));
+  await p.keyboard.press('ArrowRight');
+  check('the arrow keys do not leave the Account view', await tab() === 'account');
+  await shot(p, 'account-view');
   await p.click('#account-close');
   // The game runs.
   if (await p.locator('#go').isVisible().catch(() => false)) await p.click('#go');
