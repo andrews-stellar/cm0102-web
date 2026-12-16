@@ -13,6 +13,10 @@ the career's save; the career's own save is never overwritten. D3: the **full** 
 Network Game now. D4: no stored passwords; friends type the game password and their manager password again. Where the
 text below still offers a choice, these decisions settle it.
 
+**The owner's decision after the build (16 December 2026, through the orchestrator):** (1) the friends' automatic
+rejoin on 4006 and the relay's take-back of a held code by the same account stay ungated, for every player (they only
+add); (2) the "<career> (online).sav" file counts toward the player's Cloud Saves quota, as any save.
+
 ## 1. What happens today, step by step
 
 The career runs only in the host's tab: the friends' pages draw the host's packets, and the relay

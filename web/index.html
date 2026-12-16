@@ -320,6 +320,15 @@
   #online-games-list .online-game b { font-weight: 600; }
   #online-games-list .online-game span { display: block; color: var(--muted); font-size: 13px; }
   @media (hover: hover) and (pointer: fine) { #online-games-list .online-game:hover { border-color: var(--accent); } }
+  /* My games (onlineui.js drawMine, features.js online-my-games): a card for each career hosted and game joined. */
+  #online-mine-body .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #online-mine-body .row:has(.link-text) { flex-wrap: nowrap; }
+  .mine-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 16px; }
+  .mine-game { padding: 10px 12px; line-height: 1.4; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm, 8px); }
+  .mine-game > b { font-weight: 600; overflow-wrap: anywhere; }
+  .mine-game .small { margin: 4px 0; color: var(--muted); overflow-wrap: anywhere; }
+  .mine-game .mine-steps { color: var(--text); }
+  .mine-game .mine-live { color: var(--accent); }
   #online-nick { flex: 1; min-width: 0; max-width: 260px; }
   #settings-online-body .online-experimental { background: color-mix(in srgb, #d29922 22%, transparent); color: #d29922; }
   .early-links { display: inline-flex; gap: 8px; align-items: center; margin-left: 4px; white-space: nowrap; }
@@ -350,6 +359,8 @@
   @media (max-width: 480px) { #saves .tabs button { padding: 0 8px; } }   /* three tabs in French or Portuguese on a phone */
   #saves:has(#tactics[hidden]) .tabs [data-tab="tactics"], #saves:has(#sets[hidden]) .tabs [data-tab="sets"] { display: none; }
   #saves:has(#tactics[hidden]):has(#sets[hidden]) .tabs { display: none; }
+  /* Three tabs in the Online window (My games): on a phone in a longer language a label takes two lines, never cut. */
+  #online .tabs [role="tab"] { flex: 0 1 auto; min-width: 0; white-space: normal; height: auto; }
   #saves:not([data-tab="tactics"]) #tactics, #saves:not([data-tab="sets"]) #sets, #saves[data-tab]:not([data-tab="saves"]) .tab-saves { display: none !important; }
   #saves #tactics > h3, #saves #sets > h3:not(.sets-head) { display: none; }   /* the tab names them */
   /* Narrow screens (a phone held upright): each row of a list is a card, its name on the first line, its size, date
@@ -1080,15 +1091,16 @@
   <input id="kbd" type="text" tabindex="-1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
     enterkeyhint="done" aria-label="Type into the game" data-t-attr="aria-label">
 
-  <!-- Online play (onlineui.js): Open games (features.js online-open-games, Club Legends first) and Host and join (the
+  <!-- Online play (onlineui.js): Open games (features.js online-open-games, Club Legends first), My games (online-my-games) and Host and join (the
        host's link and code, joining by code, Friends on the PC game; it was Settings, Online). -->
   <dialog id="online" aria-labelledby="online-title">
     <h2 id="online-title" data-t>Online</h2>
     <div class="tabs" role="tablist" aria-label="Online" data-t-attr="aria-label">
-      <button type="button" role="tab" id="online-tab-games" data-tab="games" aria-selected="true" aria-controls="online-games-panel" data-t>Open games</button><button type="button" role="tab" id="online-tab-play" data-tab="play" aria-selected="false" aria-controls="online-play-panel" tabindex="-1" data-t>Host and join</button>
+      <button type="button" role="tab" id="online-tab-games" data-tab="games" aria-selected="true" aria-controls="online-games-panel" data-t>Open games</button><button type="button" role="tab" id="online-tab-mine" data-tab="mine" aria-selected="false" aria-controls="online-mine-panel" tabindex="-1" data-t>My games</button><button type="button" role="tab" id="online-tab-play" data-tab="play" aria-selected="false" aria-controls="online-play-panel" tabindex="-1" data-t>Host and join</button>
     </div>
     <div class="dlg-body">
     <div id="online-games-panel" role="tabpanel" aria-labelledby="online-tab-games"><div id="online-games-body"></div></div>
+    <div id="online-mine-panel" role="tabpanel" aria-labelledby="online-tab-mine" hidden><div id="online-mine-body"></div></div>
     <div id="online-play-panel" role="tabpanel" aria-labelledby="online-tab-play" hidden><div id="settings-online-body"></div></div>
     </div>
     <div class="row dlg-foot"><span class="spacer"></span><button id="online-close" data-t>Close</button></div>

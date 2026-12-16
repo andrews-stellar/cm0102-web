@@ -55,7 +55,7 @@ test('the site\'s own news and features: an id per release, newest first, and ev
   assert.ok(NEWS.every((r) => /^\d{4}-\d{2}-\d{2}[a-z]?$/.test(r.id) && /^\d{4}-\d{2}-\d{2}$/.test(r.date)));
   assert.deepEqual(NEWS.map((r) => r.id), [...NEWS.map((r) => r.id)].sort().reverse(), 'newest first');
   assert.match(NEWS.at(-1).game, /Off means the original game\.$/);
-  const places = ['squad-hub', 'saves', 'options', 'patches', 'colours', 'backgrounds', 'online', 'online-games', 'pinch'];
+  const places = ['squad-hub', 'saves', 'options', 'patches', 'colours', 'backgrounds', 'online', 'online-games', 'online-mine', 'pinch'];
   // Every feature of What's new's list has its words and place; a Club Legends' "for good" (legends: true) is not on it.
   for (const f of FEATURES.filter(listed)) assert.ok(f.title && f.line && places.includes(f.where), f.key);
 });
