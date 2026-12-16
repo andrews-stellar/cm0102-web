@@ -1124,7 +1124,7 @@ test('a former member: their own saves left in the cloud can be listed and downl
   s3fake.objects.set('cloudend/1000601.json', { body: Buffer.from(JSON.stringify({ seen: '2026-12-29T00:00:00Z', told: '2026-12-29T01:00:00Z', deleteAfter: '2027-01-12T01:00:00.000Z' })), etag: '"c"', type: 'application/json', meta: {}, modified: new Date().toISOString() });
   const me = (await (await b.get('/api/me')).json()).user;
   assert.equal(me.cloud, false, 'no Cloud Saves');
-  assert.deepEqual(me.kept, { count: 1, until: '2027-01-12T01:00:00.000Z' }, 'Account: one save kept, until the day');
+  assert.deepEqual(me.kept, { count: 1, tactics: 0, sets: 0, until: '2027-01-12T01:00:00.000Z' }, 'Account: one save kept, until the day');
   const list = await b.get('/api/saves');
   assert.equal(list.status, 200, 'listed');
   assert.deepEqual((await list.json()).saves.map((x) => x.name), [name]);
@@ -1141,6 +1141,54 @@ test('a former member: their own saves left in the cloud can be listed and downl
   await c.signIn();
   assert.equal((await (await c.get('/api/me')).json()).user.kept, null);
   assert.deepEqual((await (await c.get('/api/saves')).json()).saves, [], 'an empty list, not an error');
+});
+
+// The cloud-expiry email names tactics and data sets too: a former member can export them from Account until the day,
+// read only (?file=1, the player's own download): the sync's own calls stay refused, and nothing can be written or removed.
+test('a former member: their cloud tactics and data sets can be exported, read only; Account counts them, also with no save', async () => {
+  const b = browser();
+  google.user = { sub: '1000611', email: 'former-tactics@example.com', email_verified: true, name: 'Former Tactics' };
+  await b.signIn();
+  const put = (key, body, type, meta = {}) => s3fake.objects.set(key, { body, etag: '"t"', type, meta, modified: new Date().toISOString() });
+  const tct = Buffer.alloc(1476, 7);
+  put('tactics/1000611.json', Buffer.from(JSON.stringify({ tactics: [{ name: '4-4-2 Mine.tct', data: tct.toString('base64'), mtime: 1700000000000 },
+    { name: '3-5-2.tct', data: tct.toString('base64'), mtime: 1700000000001 }], removed: {} })), 'application/json');
+  const zip = Buffer.from('PK\u0003\u0004 a data set zip');
+  put(`sets/1000611/${Buffer.from('My 2002').toString('base64url')}.zip`, zip, 'application/zip', { 'x-amz-meta-raw-size': '100', 'x-amz-meta-saved': '1700000000000' });
+  s3fake.objects.set('cloudend/1000611.json', { body: Buffer.from(JSON.stringify({ seen: '2026-12-29T00:00:00Z', told: '2026-12-29T01:00:00Z', deleteAfter: '2027-01-12T01:00:00.000Z' })), etag: '"c"', type: 'application/json', meta: {}, modified: new Date().toISOString() });
+  const me = (await (await b.get('/api/me')).json()).user;
+  assert.equal(me.cloud, false, 'no Cloud Saves');
+  assert.deepEqual(me.kept, { count: 0, tactics: 2, sets: 1, until: '2027-01-12T01:00:00.000Z' }, 'Account: no save, but tactics and a data set, until the day');
+  // The export: the player's own download.
+  const tl = await b.get('/api/tactics?file=1');
+  assert.equal(tl.status, 200, 'the tactics, read');
+  assert.deepEqual((await tl.json()).tactics.map((x) => x.name), ['4-4-2 Mine.tct', '3-5-2.tct']);
+  const sl = await b.get('/api/datasets?file=1');
+  assert.equal(sl.status, 200, 'the data sets, listed');
+  assert.deepEqual((await sl.json()).sets.map((x) => x.name), ['My 2002']);
+  const sg = await b.get(`/api/datasets/${encodeURIComponent('My 2002')}?file=1`);
+  assert.equal(sg.status, 200, 'a data set, downloaded');
+  assert.deepEqual(Buffer.from(await sg.arrayBuffer()), zip);
+  // Never the sync, never a write, never a removal.
+  assert.equal((await b.get('/api/tactics')).status, 403, 'no sync of tactics');
+  assert.equal((await b.get('/api/datasets')).status, 403, 'no sync of data sets');
+  assert.equal((await b.send('PUT', '/api/tactics?file=1', JSON.stringify({ tactics: [], removed: {} }))).status, 403, 'no tactics written');
+  assert.equal((await b.send('PUT', `/api/datasets/${encodeURIComponent('New')}?file=1`, zip)).status, 403, 'no data set written');
+  assert.equal((await b.send('DELETE', `/api/datasets/${encodeURIComponent('My 2002')}?file=1`)).status, 403, 'no data set removed');
+  assert.equal((await b.get(`/api/datasets/${encodeURIComponent('My 2002')}?file=1&direct=put`)).status, 403, 'no upload link');
+  assert.equal((await b.get(`/api/datasets/${encodeURIComponent('My 2002')}?file=1&direct=done`)).status, 403, 'no upload finished');
+  assert.ok(s3fake.objects.has('tactics/1000611.json') && s3fake.objects.has(`sets/1000611/${Buffer.from('My 2002').toString('base64url')}.zip`), 'all still there');
+  assert.equal(JSON.parse(s3fake.objects.get('cloudend/1000611.json').body.toString()).deleteAfter, '2027-01-12T01:00:00.000Z', 'the day unchanged');
+  // A damaged tactics record (review C173): a plain error naming it, never an empty list (a member's sync would merge
+  // over it and write it away); the record stays as it is.
+  put('tactics/1000611.json', Buffer.from('not json'), 'application/json');
+  const bad = await b.get('/api/tactics?file=1');
+  assert.equal(bad.status, 500, 'not read: an error');
+  assert.equal((await bad.json()).error, 'the cloud\'s tactics could not be read');
+  assert.equal(s3fake.objects.get('tactics/1000611.json').body.toString(), 'not json', 'left as it is');
+  // Signed out: nothing.
+  assert.equal((await browser().get('/api/tactics?file=1')).status, 401);
+  assert.equal((await browser().get('/api/datasets?file=1')).status, 401);
 });
 
 // Review C45: a save the browser can no longer read is missing here, but its record is still in the browser's storage,

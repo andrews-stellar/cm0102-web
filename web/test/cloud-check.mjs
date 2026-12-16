@@ -962,6 +962,98 @@ try {
     await fctx.close();
   }
 
+  // ---- A former member with only cloud tactics and a data set (no save): Account counts them and downloads them ----
+  {
+    const fctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    const p = await fctx.newPage();
+    p.on('pageerror', (e) => errors.push(`former tactics: ${e.message}`));
+    google.user = { sub: '7400002', email: 'former-tactics@example.com', email_verified: true, name: 'Former Tactics' };
+    const tct = Buffer.alloc(1476, 5).toString('base64');
+    await s3.put('tactics/7400002.json', Buffer.from(JSON.stringify({ tactics: [{ name: '4-4-2 Mine.tct', data: tct, mtime: 1700000000000 }, { name: '3-5-2.tct', data: tct, mtime: 1700000000001 }], removed: {} })), { type: 'application/json' });
+    const setZip = Buffer.from('PK\u0003\u0004 a data set');
+    await s3.put(`sets/7400002/${Buffer.from('My 2002').toString('base64url')}.zip`, setZip, { type: 'application/zip', metadata: { 'raw-size': 100, saved: Date.now() } });
+    await p.goto(BASE);
+    await p.waitForSelector('#go');
+    await p.click('#account-open');
+    await p.waitForSelector('#account-signin');
+    await Promise.all([p.waitForURL(`${BASE}/`), p.click('#account-signin')]);
+    await p.waitForSelector('#go');
+    await waitFor('the account', async () => (await p.textContent('#account-open span')) !== 'Sign in');
+    await p.click('#account-open');
+    await p.waitForSelector('#account-body [data-kept-save]', { timeout: 10000 }).catch(() => {});
+    const text = await p.textContent('#account-body');
+    check('only tactics and a data set: Account names them (no "0 saves"), a Download each, and Download all',
+      /2 tactics are still in the cloud/.test(text) && /1 data set is still in the cloud/.test(text) && !/\b0 saves?\b/.test(text)
+      && await p.locator('#account-body [data-kept-save]').count() === 2 && await p.locator('#account-kept-all').count() === 1, text.slice(0, 500));
+    const all = [];
+    p.on('download', (d) => all.push(d));
+    await p.click('#account-kept-all');
+    await waitFor('both downloads', async () => all.length === 2);
+    await waitFor('the note', async () => /All 2 files downloaded/.test(await p.textContent('#account-note')));
+    const names = all.map((d) => d.suggestedFilename()).sort().join();
+    const zip = readFileSync(await all.find((d) => d.suggestedFilename() === 'Tactics.zip').path());
+    const set = readFileSync(await all.find((d) => d.suggestedFilename() === 'My 2002.zip').path());
+    check('Download all: the tactics as one .zip of their .tct files, the data set as its .zip', names === 'My 2002.zip,Tactics.zip'
+      && zip.includes(Buffer.from('4-4-2 Mine.tct')) && zip.includes(Buffer.from('3-5-2.tct')) && set.equals(setZip), names);
+    p.removeAllListeners('download');
+    // Read only: the page's sync stays refused, and nothing can be written or removed.
+    const st = await p.evaluate(async () => [(await fetch('/api/tactics')).status, (await fetch('/api/datasets')).status,
+      (await fetch('/api/tactics?file=1', { method: 'PUT', headers: { 'x-cm': '1' }, body: '{"tactics":[],"removed":{}}' })).status,
+      (await fetch('/api/datasets/My%202002?file=1', { method: 'DELETE', headers: { 'x-cm': '1' } })).status]);
+    check('read only: no sync, no write, no removal of tactics or data sets', st.join() === '403,403,403,403', st.join());
+    check('and they are all still in the cloud', Boolean(await s3.head('tactics/7400002.json')) && Boolean(await s3.head(`sets/7400002/${Buffer.from('My 2002').toString('base64url')}.zip`)));
+    await fctx.close();
+  }
+
+  // ---- A former member: one list of the export fails to load; the others stay downloadable, the failed one has Retry ----
+  {
+    const fctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    const p = await fctx.newPage();
+    p.on('pageerror', (e) => errors.push(`former partial: ${e.message}`));
+    google.user = { sub: '7400003', email: 'former-partial@example.com', email_verified: true, name: 'Former Partial' };
+    const raw = Buffer.alloc(2500, 3);
+    await s3.put(`saves/7400003/${Buffer.from('Kept Career.sav').toString('base64url')}.gz`, gzipSync(raw), { type: 'application/gzip', metadata: { 'raw-size': raw.length, saved: Date.now() } });
+    await s3.put('tactics/7400003.json', Buffer.from(JSON.stringify({ tactics: [{ name: 'Mine.tct', data: Buffer.alloc(1476, 5).toString('base64'), mtime: 1 }], removed: {} })), { type: 'application/json' });
+    await s3.put(`sets/7400003/${Buffer.from('Set A').toString('base64url')}.zip`, Buffer.from('PK\u0003\u0004 set a'), { type: 'application/zip', metadata: { 'raw-size': 10, saved: Date.now() } });
+    await p.goto(BASE);
+    await p.waitForSelector('#go');
+    await p.click('#account-open');
+    await p.waitForSelector('#account-signin');
+    await Promise.all([p.waitForURL(`${BASE}/`), p.click('#account-signin')]);
+    await p.waitForSelector('#go');
+    await waitFor('the account', async () => (await p.textContent('#account-open span')) !== 'Sign in');
+    const fail = (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"the server failed: try again later"}' });
+    const openAccount = async () => {
+      await p.evaluate(() => document.getElementById('account')?.close?.());
+      await p.click('#account-open');
+      await p.waitForSelector('#account-body [data-kept-save], #account-body [data-kept-retry]', { timeout: 10000 }).catch(() => {});
+      await p.waitForTimeout(500);
+      return p.textContent('#account-body');
+    };
+    // The tactics' list fails: the save and the data set are still listed and download; the tactics say so, with Try again.
+    await p.route('**/api/tactics?file=1', fail);
+    let text = await openAccount();
+    const rows = async () => (await p.locator('#account-body [data-kept-save]').evaluateAll((bs) => bs.map((b) => b.closest('.row').textContent))).join(' | ');
+    check('a tactics error: the save and the data set still listed, each with Download', /Kept Career\.sav/.test(await rows()) && /Set A/.test(await rows()), `${await rows()} || ${text.slice(0, 400)}`);
+    check('and the tactics say they did not load, with Try again', /The tactics in the cloud did not load/.test(text) && await p.locator('#account-body [data-kept-retry]').count() === 1, text.slice(0, 500));
+    const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }), p.locator('#account-body .row', { hasText: 'Kept Career.sav' }).locator('[data-kept-save]').click()]);
+    const bytes = readFileSync(await dl.path());
+    check('a tactics error: the cloud save still downloads', dl.suggestedFilename() === 'Kept Career.sav' && bytes.equals(raw), `${dl.suggestedFilename()} ${bytes.length}`);
+    // Retry, now that the server answers: the tactics come.
+    await p.unroute('**/api/tactics?file=1');
+    await p.click('#account-body [data-kept-retry]');
+    await waitFor('the tactics after Try again', async () => /1 tactic, as one \.zip/.test(await p.textContent('#account-body')));
+    check('Try again: the tactics listed, the error gone, the others still there', !/did not load/.test(await p.textContent('#account-body'))
+      && /Kept Career\.sav/.test(await rows()) && /Set A/.test(await rows()) && /1 tactic/.test(await rows()), await rows());
+    // The data sets' list fails: the save and the tactics stay.
+    await p.route('**/api/datasets?file=1', fail);
+    text = await openAccount();
+    check('a data-set error: the save and the tactics still listed, the data sets with Try again', /Kept Career\.sav/.test(await rows()) && /1 tactic/.test(await rows())
+      && !/Set A/.test(await rows()) && /The data sets in the cloud did not load/.test(text) && await p.locator('#account-body [data-kept-retry]').count() === 1, `${await rows()} || ${text.slice(0, 400)}`);
+    await p.unroute('**/api/datasets?file=1');
+    await fctx.close();
+  }
+
   // ---- Usage statistics of an account: a new one is counted from its sign-in; an older one is told once ----
   {
     const sctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });

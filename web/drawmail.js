@@ -7,10 +7,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const C = { page: '#0b0d10', card: '#151a20', line: '#29313b', text: '#e8ebef', muted: '#97a2af', accent: '#35b673', gold: '#f2c14e' };
 const FONT = 'font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;';
 
-// { emblem, title, lead, paras: [text], box: { title, text }, perks: [{ title, text }], button: { label, href }, note, sign, footer }
+// { emblem, title, lead, paras: [text], box: { title, text }, after: [text] (below the box), perks: [{ title, text }], button: { label, href }, note, sign, footer }
 // button2: a second button beside the first, outlined (the first stays the main one).
 // stop: { label, href }, a link under the footer that ends these emails (the news).
-export function card({ emblem, title, lead, paras = [], box = null, perks = [], perksTitle = '', cta = '', button, button2 = null, note, sign, footer, preheader, stop = null }) {
+export function card({ emblem, title, lead, paras = [], box = null, after = [], perks = [], perksTitle = '', cta = '', button, button2 = null, note, sign, footer, preheader, stop = null }) {
   const p = (s, style = '') => `<p style="margin:0 0 14px;${FONT}font-size:15px;line-height:1.6;color:${C.muted};${style}">${esc(s)}</p>`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>${esc(title)}</title></head>
 <body style="margin:0;padding:0;background:${C.page};">
@@ -28,6 +28,7 @@ export function card({ emblem, title, lead, paras = [], box = null, perks = [], 
         <div style="${FONT}font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${C.accent};margin:0 0 4px;">${esc(box.title)}</div>
         <div style="${FONT}font-size:16px;line-height:1.5;font-weight:600;color:${C.text};">${esc(box.text)}</div>
         ${box.sub ? `<div style="${FONT}font-size:13px;line-height:1.5;color:${C.muted};margin-top:4px;">${esc(box.sub)}</div>` : ''}</td></tr></table>` : ''}
+      ${after.map((s) => p(s)).join('')}
       ${perks.length ? `${perksTitle ? `<div style="${FONT}font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${C.muted};margin:0 0 8px;">${esc(perksTitle)}</div>` : ''}
         <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px;">${perks.map((k) => `<tr><td valign="top" style="padding:6px 12px 6px 0;${FONT}font-size:16px;color:${C.accent};">✓</td>
         <td style="padding:6px 0;"><div style="${FONT}font-size:15px;font-weight:600;color:${C.text};">${esc(k.title)}</div><div style="${FONT}font-size:14px;line-height:1.5;color:${C.muted};">${esc(k.text)}</div></td></tr>`).join('')}</table>` : ''}
@@ -125,23 +126,36 @@ export function reminderMail(t, { until, keepUntil, surely = true, own = null, e
 }
 
 // When Cloud Saves end (cloudend.mjs; the terms): the goodbye to an account whose membership ended. Sorry to see the
-// player go, an ask for a word on why (a reply reaches contact), then the cloud saves: kept until on, then deleted; join
-// again to keep them. tn: the language's counts.
-export function cloudEndMail(t, tn, { email, saves, on, site, contact, joinUrl }) {
+// player go, an ask for a word on why (a reply reaches contact), then the files in the cloud by kind (saves, tactics, data
+// sets, own background pictures; a kind with none is not named, so never "0 saves"), the day deletion can start, and how
+// to download them before it: Account, signed in with the same Google account (cloud.mjs keptOf, read only); Saved
+// games downloads only what that browser holds. Join again to keep them. tn: the language's counts.
+export function cloudEndMail(t, tn, { email, saves = 0, tactics = 0, sets = 0, pictures = 0, on, site, contact, joinUrl }) {
   const title = t('We\'re sorry to see you go');
   const body = t('Your membership of CM 01/02 Web has ended. Thank you for supporting the site while it ran.');
   const ask = contact
     ? t('If something made you stop, we would really like to know: just reply to this email, or write to {contact}. We read every message.', { contact })
     : t('If something made you stop, we would really like to know: just reply to this email. We read every message.');
-  const box = { title: t('Your cloud saves'),
-    text: tn(saves, { one: '{n} save in the cloud, kept until {date}', other: '{n} saves in the cloud, kept until {date}' }, { date: on }),
-    sub: t('After that day they are deleted for good. The saves in your browsers stay; download any cloud save you want to keep in Saved games.') };
+  const files = [
+    saves ? tn(saves, { one: '{n} save', other: '{n} saves' }) : '',
+    tactics ? tn(tactics, { one: '{n} tactic', other: '{n} tactics' }) : '',
+    sets ? tn(sets, { one: '{n} data set', other: '{n} data sets' }) : '',
+    pictures ? tn(pictures, { one: '{n} background picture', other: '{n} background pictures' }) : '',
+  ].filter(Boolean).join(' · ');
+  const box = { title: t('Your files in the cloud'), text: files,
+    sub: t('Deletion can start on {date}: download them before {date}.', { date: on }) };
+  const steps = [
+    t('To download them before {date}: open {site} and sign in with the same Google account, then open Account and press Download beside each file, or Download all.', { date: on, site }),
+    t('Saved games downloads only what is in that browser: files that are only in the cloud download from Account. The saves in your browsers stay.'),
+    ...(pictures ? [t('Your own background pictures do not download from Account: keep your own copies of them.')] : []),
+  ];
   const back = t('Changed your mind? Join again on Buy Me a Coffee with this account\'s email, {email}, before {date}: Cloud Saves turn on by themselves, and your cloud saves stay.', { email, date: on });
   const sign = t('The CM 01/02 Web team'), footer = t('You get this email because your membership on {site} ended.', { site });
   return {
-    subject: t('Sorry to see you go: your cloud saves are kept until {date}', { date: on }),
-    text: [title, body, ask, `${box.title}: ${box.text}. ${box.sub}`, `${back}\n${joinUrl}`, sign].join('\n\n'),
-    html: card({ emblem: '👋', title, paras: [body, ask], box, cta: back, button: { label: t('Join again'), href: joinUrl }, sign, footer, preheader: body }),
+    subject: t('Sorry to see you go: download your cloud files before {date}', { date: on }),
+    text: [title, body, ask, `${box.title}: ${box.text}. ${box.sub}`, ...steps, `${back}\n${joinUrl}`, sign].join('\n\n'),
+    html: card({ emblem: '👋', title, paras: [body, ask], box, after: steps, cta: back, button: { label: t('Join again'), href: joinUrl },
+      button2: { label: t('Open CM 01/02'), href: site }, sign, footer, preheader: body }),
   };
 }
 

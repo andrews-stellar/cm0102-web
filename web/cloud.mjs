@@ -764,15 +764,21 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     send(res, 200, { options: cleanOptions(record.options) });
   }
 
-  // The saves an account without Cloud Saves still has in the cloud, for Account (download them before they go): their
-  // number and the day they go (cloudend.mjs's record once told, or a prize's two weeks), or null when there are none.
+  // The files an account without Cloud Saves still has in the cloud, for Account (download them before they go): the
+  // number of its saves, tactics and data sets, and the day they go (cloudend.mjs's record once told, or a prize's two
+  // weeks), or null when there are none.
   const keptCache = new Map();
+  async function tacticsCount(sub) {
+    const b = await s3.getBuffer(tacticsKey(sub)).catch(() => null);
+    try { return b ? (JSON.parse(b.toString()).tactics ?? []).length : 0; } catch { return 0; }
+  }
   async function keptOf(sub) {
     const c = keptCache.get(sub);
     if (c && Date.now() - c.at < 60000) return c.kept;
     const count = (await s3.list(`saves/${sub}/`)).filter((o) => o.key.endsWith('.gz')).length;
+    const sets = (await s3.list(`sets/${sub}/`)).filter((o) => o.key.endsWith('.zip')).length, tactics = await tacticsCount(sub);
     let until = null, xmasEnd = false;
-    if (count) {
+    if (count || sets || tactics) {
       const read = async (k) => { const b = await s3.getBuffer(k).catch(() => null); return b ? JSON.parse(b.toString()) : null; };
       const rec = await read(`cloudend/${sub}.json`), prize = await read(`prizes/${sub}.json`);
       until = (rec?.told && !rec.deleted ? rec.deleteAfter : null) ?? (prize?.reminded && prize.deleteAfter && !prize.deleted ? prize.deleteAfter : null);
@@ -780,7 +786,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       const xmas = await read(christmasKey(sub));
       if (holdsChristmas(xmas)) { xmasEnd = true; until ??= xmas.reminded && xmas.deleteAfter ? lastDay(xmas.deleteAfter) : null; }
     }
-    const kept = count ? { count, until, ...(xmasEnd ? { christmas: true } : {}) } : null;
+    const kept = count || sets || tactics ? { count, tactics, sets, until, ...(xmasEnd ? { christmas: true } : {}) } : null;
     keptCache.set(sub, { kept, at: Date.now() });
     return kept;
   }
@@ -1383,7 +1389,14 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       if (!r) { send(res, 200, { tactics: [], removed: {}, etag: null, maxTactics: MAX_TACTICS }); return; }
       const chunks = [];
       for await (const c of r) chunks.push(c);
-      const kept = JSON.parse(Buffer.concat(chunks).toString());
+      // A damaged record (review C173): an error that names it, never an empty list (a member's sync would merge over
+      // it and write it away). The record stays as it is.
+      let kept;
+      try { kept = JSON.parse(Buffer.concat(chunks).toString()); } catch (err) {
+        log(`cloud: account ${user.sub}: its tactics record could not be read (${err.message})`);
+        send(res, 500, { error: 'the cloud\'s tactics could not be read' });
+        return;
+      }
       send(res, 200, { tactics: kept.tactics ?? [], removed: kept.removed ?? {}, etag: r.headers.etag, maxTactics: MAX_TACTICS });
       return;
     }
@@ -1657,9 +1670,13 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
       if (!user) { send(res, 401, { error: 'not signed in' }); return; }
       return deleteAccount(req, res, user);
     }
+    // Without Cloud Saves (a membership that ended), the player's own export from Account (?file=1, a GET, no direct
+    // link): the tactics and data sets left in the cloud can be read until they go (cloudend.mjs), like the saves. The
+    // sync's calls (no file=1) stay refused, so a page without Cloud Saves never syncs, writes or removes them.
+    const exportOnly = method === 'GET' && url.searchParams.get('file') === '1' && !url.searchParams.has('direct');
     if (path === '/api/tactics') {
       if (!user) { req.resume(); send(res, 401, { error: 'not signed in' }); return; }
-      if (!(await hasCloud(user))) { req.resume(); send(res, 403, { error: 'cloud saves are not on this account\'s plan' }); return; }
+      if (!exportOnly && !(await hasCloud(user))) { req.resume(); send(res, 403, { error: 'cloud saves are not on this account\'s plan' }); return; }
       return tactics(req, res, user, method);
     }
     if (path === '/api/yearledger') {
@@ -1669,7 +1686,7 @@ export function createCloud({ s3, clientId, clientSecret, sessionSecret, publicU
     }
     if (path === '/api/datasets' || path.startsWith('/api/datasets/')) {
       if (!user) { req.resume(); send(res, 401, { error: 'not signed in' }); return; }
-      if (!(await hasCloud(user))) { req.resume(); send(res, 403, { error: 'cloud saves are not on this account\'s plan' }); return; }
+      if (!exportOnly && !(await hasCloud(user))) { req.resume(); send(res, 403, { error: 'cloud saves are not on this account\'s plan' }); return; }
       return dataSets(req, res, user, path, method, url);
     }
     if (path === '/api/saves' || path === '/api/saves/' || path.startsWith('/api/saves/')) {
