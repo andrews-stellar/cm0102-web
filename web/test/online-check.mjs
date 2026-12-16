@@ -366,6 +366,17 @@ try {
     const hosted = await p.locator('#mine-hosted .mine-game').count(), joined = await p.locator('#mine-joined .mine-game').count();
     await shot('my-games');
     const r = { tabs, text, html, badge, hosted, joined, asked, errors };
+    if (act) {                                   // C179: Left goes left, Right goes right, with three tabs
+      const selected = () => p.locator('#online .tabs [aria-selected="true"]').innerText();
+      await p.focus('#online-tab-mine');
+      await p.keyboard.press('ArrowLeft');
+      r.left = await selected();
+      await p.keyboard.press('ArrowRight');
+      await p.keyboard.press('ArrowRight');
+      r.right = await selected();
+      await p.click('#online-tab-mine');
+      await p.waitForTimeout(300);
+    }
     if (act && hosted) {
       await p.click('#mine-again-0');
       r.again = await p.locator('#online-mine-body .mine-game').first().innerText();
@@ -401,6 +412,7 @@ try {
   check('My games: Remove takes the row away, and the career keeps its code', mLegend.afterRemove === 1 && mLegend.codesKept === 'C2PN7GHT');
   check('My games: a joined game says whether its host is online (relay-state), and Join again joins it as a code does',
     /The host is online now/.test(mLegend.text) && /The host is not online now/.test(mLegend.text) && mLegend.joinedAfter === 1 && /[?&]join=K7M2Q9RT/.test(mLegend.url ?? ''), `${mLegend.url}`);
+  check('C179: with three tabs, Left from My games selects Open games, Right twice selects Host and join', mLegend.left === 'Open games' && mLegend.right === 'Host and join', `${mLegend.left} / ${mLegend.right}`);
   for (const [name, me] of [['a member while early', who('squad', EARLY_MINE)], ['signed out while early', { ...ME.out, early: { legend: false, features: EARLY_MINE, opened: {} } }]]) {
     const r = await myGames(me, { shotName: `mine-${name.replace(/ /g, '-')}` });
     check(`My games, ${name}: the locked line, no rows, no request to the lobby`, locked.test(r.text) && !r.hosted && !r.joined && !r.asked, r.text.slice(0, 160));
