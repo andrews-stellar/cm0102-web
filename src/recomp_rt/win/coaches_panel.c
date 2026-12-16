@@ -33,6 +33,12 @@
 
 void o_008baea0(void);
 
+static int test_one(void)
+{
+    const char *t = getenv("RECOMP_TEST_COACHES_FREED");
+    return t && !strcmp(t, "1");
+}
+
 static uint32_t slot(int n)
 {
     Cpu saved = cpu;
@@ -48,7 +54,7 @@ RT_WRAP(008baea0, coaches_panel_event)
     uint32_t copy = slot(1);
     if (rt_unwinding) return;
     static int test_done;
-    if (!test_done && copy && getenv("RECOMP_TEST_COACHES_FREED") && rt_heap_live(copy)) {
+    if (!test_done && copy && test_one() && rt_heap_live(copy)) {
         test_done = 1;
         uint32_t a[1] = {copy};
         Cpu saved = cpu;
@@ -68,4 +74,14 @@ RT_WRAP(008baea0, coaches_panel_event)
         return;
     }
     o_008baea0();
+    /* RECOMP_TEST_COACHES_FREED=draw: the panel drawn once after OK freed its copy, as a repaint before the close. */
+    static int draw_done;
+    const char *t = getenv("RECOMP_TEST_COACHES_FREED");
+    if (!rt_unwinding && copy && !rt_heap_live(copy) && !draw_done && t && !strcmp(t, "draw")) {
+        draw_done = 1;
+        fprintf(stderr, "recomp: coaches panel: test: the panel drawn after its copy %#x was freed\n", copy);
+        Cpu saved = cpu;
+        rt_callback(0x8ba940u, 0, NULL);
+        cpu = saved;
+    }
 }
