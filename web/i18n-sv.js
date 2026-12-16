@@ -1092,7 +1092,6 @@ export default {
   "That save cannot be loaded. {why} After a save it cannot load, the game closes, as the original does. Press Start again and load another save: Saved games keeps the older copies of each save.": "Den sparfilen kan inte laddas. {why} Efter en sparfil det inte kan ladda stänger spelet, som originalet gör. Tryck på Starta igen och ladda en annan sparfil: Sparade spel har de äldre kopiorna av varje sparfil.",
   "Each one downloads on its own, as the .sav file the game reads (Saved games, Upload a save… takes it back).": "Varje sparfil laddas ner för sig, som den .sav-fil spelet läser (Sparade spel, Ladda upp sparfil… tar tillbaka den).",
   "Loading…": "Laddar…",
-  "The server did not answer.": "Servern svarade inte.",
   "Downloading {name}…": "Laddar ner {name}…",
   "{name} downloaded.": "{name} nedladdad.",
   "{name} did not download: {why}. Try again.": "{name} laddades inte ner: {why}. Försök igen.",
@@ -1656,4 +1655,7 @@ export default {
   "Your own background pictures do not download from Account: keep your own copies of them.": "Dina egna bakgrundsbilder laddas inte ner från Konto: behåll egna kopior av dem.",
   "Sorry to see you go: download your cloud files before {date}": "Tråkigt att du går: ladda ner dina filer i molnet före {date}",
   "{n} background picture": {"one":"{n} bakgrundsbild","other":"{n} bakgrundsbilder"},
+  "The saves in the cloud did not load.": "Sparfilerna i molnet laddades inte.",
+  "The tactics in the cloud did not load.": "Taktikerna i molnet laddades inte.",
+  "The data sets in the cloud did not load.": "Dataseten i molnet laddades inte.",
 };

@@ -1092,7 +1092,6 @@ export default {
   "That save cannot be loaded. {why} After a save it cannot load, the game closes, as the original does. Press Start again and load another save: Saved games keeps the older copies of each save.": "Esse save não pode ser carregado. {why} Depois de um save que não consegue carregar, o jogo fecha, como o original. Toque em Iniciar de novo e carregue outro save: Jogos salvos guarda as cópias anteriores de cada save.",
   "Each one downloads on its own, as the .sav file the game reads (Saved games, Upload a save… takes it back).": "Cada um é baixado separadamente, como o arquivo .sav que o jogo lê (Jogos salvos, Carregar um save… o traz de volta).",
   "Loading…": "Carregando…",
-  "The server did not answer.": "O servidor não respondeu.",
   "Downloading {name}…": "Baixando {name}…",
   "{name} downloaded.": "{name} baixado.",
   "{name} did not download: {why}. Try again.": "{name} não foi baixado: {why}. Tente de novo.",
@@ -1656,4 +1655,7 @@ export default {
   "Your own background pictures do not download from Account: keep your own copies of them.": "Suas próprias imagens de fundo não são baixadas em Conta: guarde suas próprias cópias.",
   "Sorry to see you go: download your cloud files before {date}": "Lamentamos ver você partir: baixe seus arquivos da nuvem antes de {date}",
   "{n} background picture": {"one":"{n} imagem de fundo","many":"{n} imagens de fundo","other":"{n} imagens de fundo"},
+  "The saves in the cloud did not load.": "Os saves da nuvem não carregaram.",
+  "The tactics in the cloud did not load.": "As táticas da nuvem não carregaram.",
+  "The data sets in the cloud did not load.": "Os bancos de dados da nuvem não carregaram.",
 };
