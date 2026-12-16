@@ -33,3 +33,20 @@ test('a save of a database too different: its box and the save\'s name', () => {
     'recomp: message box from 0x81c668: Error: v3.9.68 Setup..cpp 1044']),
   { box: "This save's database is too different from this game's to load it.", save: 'Career.sav' });
 });
+
+import { gameFileUnread } from '../endtext.js';
+
+test('a game file the cache and server could not give: said plainly, with the full disk when the log names it', () => {
+  const base = ["page: the browser's cache did not give the game file Data/language.ldb (The operation was aborted. )",
+    "page: the browser's cache no longer has the game file Data/language.ldb: load the page again",
+    'recomp: message box from 0x66eccc: Error: v3.9.68 Langlib..cpp 479',
+    'recomp: message box from 0x5d736c: Error: v3.9.68 game_config..cpp 131'];
+  assert.deepEqual(gameFileUnread(base), { path: 'Data/language.ldb', full: false });
+  assert.deepEqual(gameFileUnread(['page: not kept for a start without a connection: NS_ERROR_FILE_NO_DEVICE_SPACE', ...base]),
+    { path: 'Data/language.ldb', full: true });
+  assert.deepEqual(gameFileUnread(['page: x: QuotaExceededError', ...base]).full, true);
+});
+
+test('not a game file that failed: another error ends as before', () => {
+  assert.equal(gameFileUnread(['page: not kept: NS_ERROR_FILE_NO_DEVICE_SPACE', 'recomp: message box from 0x5a1234: Error: v3.9.68 Match.cpp 99']), null);
+});

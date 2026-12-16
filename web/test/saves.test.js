@@ -242,3 +242,17 @@ test('backupsOn: whether settings.txt has Save backups on', () => {
   assert.equal(backupsOn(null), true, 'no file: the engine\'s default, on');
   assert.equal(backupsOn('display = classic\n'), true);
 });
+
+import { quotaText, noteRoom } from '../saves.js';
+test('QuotaExceededError is said in plain words, with the room when the browser told it', async () => {
+  const e = new DOMException('x', 'QuotaExceededError');
+  assert.deepEqual(quotaText(e), { key: 'The browser has no room left for this site. Free some space on the disk, or leave a private window.' });
+  assert.equal(quotaText(new Error('other')), null);
+  globalThis.navigator ??= {};
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { estimate: async () => ({ usage: 90 << 20, quota: 100 << 20 }) } } });
+  try {
+    await noteRoom();
+    assert.deepEqual(quotaText(e), { key: 'The browser has no room left for this site: {left} of the {quota} it gives the site. Free some space on the disk, or leave a private window.', vars: { left: '10 MB', quota: '100 MB' } });
+  } finally { Object.defineProperty(globalThis, 'navigator', was ?? { configurable: true, value: undefined }); }
+});

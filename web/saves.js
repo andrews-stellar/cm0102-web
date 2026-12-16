@@ -104,8 +104,26 @@ export function errorDetail(e) {
   const text = [name, message, errno].filter(Boolean).join(': ');
   return text || e.constructor?.name || 'an error with no message';
 }
-const errText = (e) => ({ key: e?.key ?? (typeof e?.message === 'string' && e.message.trim() ? e.message : errorDetail(e)),
+const errText = (e) => quotaText(e) ?? ({ key: e?.key ?? (typeof e?.message === 'string' && e.message.trim() ? e.message : errorDetail(e)),
   vars: e?.vars });
+// The browser's room for the site, kept from the last estimate (navigator.storage.estimate(), waited for 2 s at most:
+// on iOS it can hang), so a refusal for room (QuotaExceededError) says how much was left. noteRoom() asks again.
+let room = null;
+export async function noteRoom() {
+  try {
+    let timer;
+    const e = await Promise.race([globalThis.navigator?.storage?.estimate?.(), new Promise((ok) => { timer = setTimeout(() => ok(null), 2000); })]);
+    clearTimeout(timer);
+    room = e && e.quota > 0 ? { left: Math.max(0, e.quota - (e.usage ?? 0)), quota: e.quota } : null;
+  } catch { room = null; }
+}
+// QuotaExceededError (by name) as a text a player can act on, else null.
+export function quotaText(e) {
+  if (e?.name !== 'QuotaExceededError') return null;
+  return room
+    ? { key: 'The browser has no room left for this site: {left} of the {quota} it gives the site. Free some space on the disk, or leave a private window.', vars: { left: mb(room.left), quota: mb(room.quota) } }
+    : { key: 'The browser has no room left for this site. Free some space on the disk, or leave a private window.' };
+}
 // A reason a file is refused: its English (message), key and vars.
 const reason = (m) => ({ message: textOf(m), key: m.key, vars: m.vars });
 
@@ -765,8 +783,9 @@ export function mountSavesPanel({ FS, sync, log, cloud = () => null, promo = () 
         if (one.size > 50 << 20) say({ key: 'Storing {name} ({size})…', vars: { name: label, size: mb(one.size) } });
         let why;
         try { why = await storeUploadedSave(FS, name, one, { log }); } catch (err) {
+          if (err?.name === 'QuotaExceededError') await noteRoom();
           why = { key: 'it was not stored: {why}', vars: { why: errText(err) } };
-          log(`page: the upload of ${one.name} (${mb(one.size)}) was not stored: ${errorDetail(err)}`);
+          log(`page: the upload of ${one.name} (${mb(one.size)}) was not stored: ${errorDetail(err)}${room && err?.name === 'QuotaExceededError' ? ` (the browser's room: ${mb(room.left)} left of ${mb(room.quota)})` : ''}`);
         }
         if (why) { refused.push({ key: '{file}: {why}', vars: { file: label, why } }); refusedFiles.push(file); continue; }
         done.push(name);
