@@ -3,7 +3,7 @@
 // server.mjs playVersionOf). The owner's decision of 16 December 2026. Run: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { updateAsk, watchRelease } from '../release.js';
+import { serverPlay, updateAsk, watchRelease } from '../release.js';
 
 test('the question of New version: hosting asks first, and says whether online play needs the new version', () => {
   // Not hosting: as before (a game in play asks about the unsaved part; no game: no question).
@@ -25,4 +25,23 @@ test('watchRelease hands the server\'s version of online play with the new relea
   await w.check();
   w.stop();
   assert.deepEqual(got, [['r2', '0.8.1+aaa']]);
+});
+
+// Review C178: watchRelease stops at the first new release, so its play can be stale. A page-only deploy, then an engine
+// deploy while the host plays on: at the click the page asks the server again, and the question says online play needs it.
+test('C178: at the click, the server is asked again; a second deploy of another engine gives host-new', async () => {
+  let answer = { release: 'r2', play: '0.8.1+aaa' };
+  const got = [];
+  const w = watchRelease({ current: 'r1', everyMs: 1e9, get: async () => answer, onNew: (...a) => got.push(a) });
+  await w.check();
+  w.stop();
+  assert.equal(updateAsk({ hosting: true, play: '0.8.1+aaa', newPlay: got[0][1] }), 'host-same', 'the page-only deploy');
+  answer = { release: 'r3', play: '0.8.1+bbb' };                     // the engine deploy, later
+  assert.equal(await serverPlay({ get: async () => answer }), '0.8.1+bbb');
+  assert.equal(updateAsk({ hosting: true, play: '0.8.1+aaa', newPlay: await serverPlay({ get: async () => answer }) }), 'host-new');
+  // No answer (offline, an error, a server that does not say): '', so the plain warning ('host'), never "does not need".
+  assert.equal(await serverPlay({ get: async () => { throw new Error('offline'); } }), '');
+  assert.equal(await serverPlay({ get: async () => null }), '');
+  assert.equal(await serverPlay({ get: async () => ({ release: 'r3' }) }), '');
+  assert.equal(updateAsk({ hosting: true, play: '0.8.1+aaa', newPlay: '' }), 'host');
 });
