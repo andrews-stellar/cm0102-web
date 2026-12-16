@@ -5,6 +5,9 @@
 //   on by default but for a career with other human managers; a limit of players, 2 by default; an optional nickname,
 //   never an email). The lobby shows a listing while the host's heartbeat comes and
 //   the game has a place free (online.mjs).
+// - My games (features.js online-my-games, Club Legends first; docs/specs/2026-12-16-online-my-games.md): the careers
+//   this browser hosted (code, link, Copy, Share, Host again) and the games it joined (Join again, whether the host is
+//   online now), each with Remove. A career keeps its code, so friends open the same link next time.
 // - Host and join: what was Settings, Online (below). Settings keeps its Online tab, with a button to this panel.
 //
 // Host a game (features.js online-play, Club Legends first): the host starts a network game in the game itself (Network
@@ -22,13 +25,14 @@
 // Hosting from a phone (features.js online-phone-host, Club Legends first, marked Experimental; phonehost.js): a phone
 // hosts only where that key is on for the player too; everyone else on a phone sees its locked line in place of Host a
 // game. While a phone hosts, the tab says to keep the page open, and, with no screen wake lock, to set Auto-Lock to Never.
-import { onLanguage, t } from './i18n.js';
+import { language, onLanguage, t } from './i18n.js';
 import { badgeHtml, earlyDate, earlyState, lockedHtml } from './early.js';
 import { KEY as PHONE_KEY, createPhoneHost } from './phonehost.js';
 import { browserStorage } from './online.js';
 
 export const KEY = 'online-play';
 export const GAMES_KEY = 'online-open-games';
+export const MINE_KEY = 'online-my-games';
 const NICK_STORE = 'cm0102-online-nick', MAX_STORE = 'cm0102-online-max';
 export const GAMES_REFRESH_MS = 20000;               // the finder asks the lobby again while it is in view
 export const PLAIN_KEY = 'online-plain-pc';
@@ -288,6 +292,92 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     gamesTimer = setTimeout(gamesTick, GAMES_REFRESH_MS);
   }
 
+  // My games: the careers this browser hosted and the games it joined (online.js myGames), newest first.
+  const mineBody = $('online-mine-body');
+  const mineState = () => earlyState(me(), MINE_KEY);
+  let hostOnline = {}, againOpen = '';         // the joined games' hosts now (code: state); the career whose Host again is open
+  const playedText = (at) => (at ? t('Last played {date}', { date: new Date(at).toLocaleDateString(language() || 'en', { day: 'numeric', month: 'short', year: 'numeric' }) }) : '');
+  const seasonLine = (g) => (g.season ? t('{database}, season {season}, {date}', { database: g.database,
+    season: `${g.season}/${String((g.season + 1) % 100).padStart(2, '0')}`, date: earlyDate(g.day) }) : '');
+  function againHtml(g, i) {
+    if (againOpen !== g.key) return '';
+    if (access() !== 'ok') return `<p class="small bad">${esc(refusedText())}</p>`;
+    const listOn = Boolean(online.listingInfo?.().on);
+    const same = online.hostAgainCode?.(g.key, listOn) === 'same';
+    return `${isRunning() ? `<p class="small mine-steps">${esc(t('Save your game first: Game Options, Save Game; then Game Options, Restart Game.'))}</p>` : ''}
+      <p class="small mine-steps" id="mine-steps-${i}">${esc(t('On the start screen: Network Play, Restore Network Game, choose {name}, Next, Next, your latest save, Ok.', { name: g.name }))}</p>
+      <p class="small${same ? '' : ' bad'}">${esc(same ? t('Your friends\' link and code stay the same: they open it and type their manager passwords.')
+        : t('This code was in Open games and your game is not listed now, so it gets a new code: send your friends the new link.'))}</p>`;
+  }
+  function hostedRow(g, i) {
+    return `<div class="mine-game" data-key="${esc(g.key)}">
+      <b data-raw>${esc(g.name || g.code)}</b>${g.live ? ` <span class="small mine-live">${esc(t('Online now'))}</span>` : ''}
+      ${g.clubs.length ? `<p class="small" data-raw>${esc(g.clubs.join(', '))}</p>` : ''}
+      <p class="small">${esc(seasonLine(g))}${g.at ? ` · ${esc(playedText(g.at))}` : ''}</p>
+      <p class="row small"><span id="mine-code-${i}">${esc(t('Code: {code}', { code: g.code }))}</span> ${copyIconButton(`mine-copy-code-${i}`, t('Copy code'))}</p>
+      <p class="row"><span id="mine-link-${i}" class="link-text" data-raw>${esc(inviteUrl(g.code))}</span>
+        ${copyIconButton(`mine-copy-${i}`, t('Copy link'))}
+        <button type="button" id="mine-share-${i}">${esc(t('Share'))}</button></p>
+      ${g.listed ? `<p class="small">${esc(t('This code was in Open games. Host it unlisted and it gets a new code.'))}</p>` : ''}
+      <p class="row">${g.live ? '' : `<button type="button" class="primary" id="mine-again-${i}" aria-expanded="${againOpen === g.key}">${esc(t('Host again'))}</button>`}
+        <button type="button" id="mine-remove-${i}">${esc(t('Remove'))}</button></p>
+      ${g.live ? '' : againHtml(g, i)}</div>`;
+  }
+  function onlineText(code) {
+    const s = hostOnline[code];
+    return s === 'connected' ? t('The host is online now.') : s === 'away' ? t('The host has paused the game.')
+      : s === 'not_connected' || s === 'gone' ? t('The host is not online now.') : s === 'asking' ? t('Asking whether the host is online…') : '';
+  }
+  function joinedRow(g, i) {
+    return `<div class="mine-game" data-code="${esc(g.code)}">
+      <b data-raw>${esc(g.name || g.code)}</b>
+      ${g.clubs.length ? `<p class="small" data-raw>${esc(g.clubs.join(', '))}</p>` : ''}
+      <p class="small">${esc(t('Code: {code}', { code: g.code }))}${g.season ? ` · ${esc(seasonLine(g))}` : ''}${g.at ? ` · ${esc(playedText(g.at))}` : ''}</p>
+      <p class="small" id="mine-host-${i}">${esc(onlineText(g.code))}</p>
+      <p class="row"><button type="button" class="primary" id="mine-join-${i}">${esc(t('Join again'))}</button>
+        <button type="button" id="mine-forget-${i}">${esc(t('Remove'))}</button></p></div>`;
+  }
+  function drawMine() {
+    if (!mineBody) return;
+    const state = mineState();
+    const head = `<h3>${esc(t('My games'))}${state === 'early' ? ` ${badgeHtml()}` : ''}</h3>`;
+    if (state === 'locked') {
+      mineBody.innerHTML = `${head}<p class="small">${esc(t('The online games you hosted and joined, to play them again with the same code.'))}</p>
+        ${lockedHtml(me()?.early?.features?.[MINE_KEY], { signedIn: Boolean(me()?.user), offer: me()?.offer ?? null })}`;
+      return;
+    }
+    const mine = online.myGames?.() ?? { hosted: [], joined: [] };
+    mineBody.innerHTML = `${head}<p class="small">${esc(t('The online games you hosted and joined in this browser. A career keeps its code: host it again, and your friends open the same link and type their manager passwords.'))}</p>
+      <h4>${esc(t('Games you host'))}</h4>
+      ${mine.hosted.length ? `<div class="mine-list" id="mine-hosted">${mine.hosted.map(hostedRow).join('')}</div>`
+        : `<p class="small" id="mine-hosted-empty">${esc(t('None yet. Host a game on Host and join, and it shows here.'))}</p>`}
+      <h4>${esc(t('Games you joined'))}</h4>
+      ${mine.joined.length ? `<div class="mine-list" id="mine-joined">${mine.joined.map(joinedRow).join('')}</div>
+        <p class="row"><button type="button" id="mine-refresh">${esc(t('Refresh'))}</button></p>`
+        : `<p class="small" id="mine-joined-empty">${esc(t('None yet. Join a friend\'s game, and it shows here.'))}</p>`}`;
+    mine.hosted.forEach((g, i) => {
+      $(`mine-copy-${i}`).onclick = () => copyLink(inviteUrl(g.code), $(`mine-link-${i}`), $(`mine-copy-${i}`));
+      $(`mine-copy-code-${i}`).onclick = () => copyCode(g.code, $(`mine-code-${i}`), $(`mine-copy-code-${i}`));
+      $(`mine-share-${i}`).onclick = () => shareLink(g.code, inviteUrl(g.code), $(`mine-link-${i}`));
+      if ($(`mine-again-${i}`)) $(`mine-again-${i}`).onclick = () => { againOpen = againOpen === g.key ? '' : g.key; drawMine(); $(`mine-again-${i}`)?.focus(); };
+      $(`mine-remove-${i}`).onclick = () => { online.forgetGame('hosted', g.key); drawMine(); };
+    });
+    mine.joined.forEach((g, i) => {
+      $(`mine-join-${i}`).onclick = () => joinCodeNow(g.code);
+      $(`mine-forget-${i}`).onclick = () => { online.forgetGame('joined', g.code); drawMine(); };
+    });
+    if ($('mine-refresh')) $('mine-refresh').onclick = () => askOnline();
+  }
+  // Whether each joined game's host is online: one ask per game when the tab opens and on Refresh, no timer.
+  function askOnline() {
+    if (mineState() === 'locked') return;
+    for (const g of online.myGames?.().joined ?? []) {
+      hostOnline[g.code] = 'asking';
+      online.hostOnline?.(g.code).then((s) => { hostOnline[g.code] = s; if (!$('online-mine-panel')?.hidden) drawMine(); });
+    }
+    drawMine();
+  }
+
   // The panel's tabs; it opens on Open games, or on Host and join for a player for whom Open games is locked.
   const tabs = dialog ? [...dialog.querySelectorAll('.tabs [data-tab]')] : [];
   function showTab(name) {
@@ -297,10 +387,10 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       b.tabIndex = on ? 0 : -1;
       $(b.getAttribute('aria-controls')).hidden = !on;
     }
-    if (name === 'games') { drawGames(); gamesTick(); } else { clearTimeout(gamesTimer); draw(); }
+    if (name === 'games') { drawGames(); gamesTick(); } else { clearTimeout(gamesTimer); if (name === 'mine') { drawMine(); askOnline(); } else draw(); }
   }
   for (const b of tabs) b.onclick = () => showTab(b.dataset.tab);
-  // Left and Right between the two tabs, from a tab or the dialog itself (keyboard.js hands an open dialog's keys to onPageKey).
+  // Left and Right between the tabs, from a tab or the dialog itself (keyboard.js hands an open dialog's keys to onPageKey).
   onPageKey?.((e) => {
     if (!dialog?.open || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
     if (e.target !== dialog && !dialog.querySelector('.tabs').contains(e.target)) return;
@@ -479,7 +569,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     if ($('online-list') && $('online-list').checked !== Boolean(online.listingInfo?.().on)) $('online-list').checked = Boolean(online.listingInfo?.().on);
     if (info.relayDown && !relayToast) toast(relayDownText(), { kind: 'bad', ms: 9000 });
     relayToast = Boolean(info.relayDown);
-    if (key !== lastState) { lastState = key; if (!panel?.closest('[hidden]')) draw(); }
+    if (key !== lastState) { lastState = key; if (!panel?.closest('[hidden]')) draw(); if (dialog?.open && !$('online-mine-panel')?.hidden && !mineBody?.contains(document.activeElement)) drawMine(); }
     const outcome = info.offline ? 'offline' : info.state === 2 && info.code ? `open:${info.code}`
       : info.state >= 3 && info.state <= 5 ? `${info.state}:${info.refusal ?? ''}` : info.state === 6 || info.state === 0 ? '' : lastOutcome;
     if (outcome !== lastOutcome) {
@@ -489,9 +579,9 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       else if (outcome) toast(outcomeText(info), { kind: 'bad', ms: 9000 });
     }
   }, 1000);
-  account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); drawTip(); drawGames(); if (gamesState() === 'locked' && online.listingInfo?.().on) online.setListing({ on: false }); });
+  account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); drawTip(); drawGames(); drawMine(); if (gamesState() === 'locked' && online.listingInfo?.().on) online.setListing({ on: false }); });
   // A change of language draws the cards again only when they are open: a closed one stays closed.
-  onLanguage(() => { draw(); drawTip(); drawGames(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); });
+  onLanguage(() => { draw(); drawTip(); drawGames(); drawMine(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); });
   draw();
   drawTip();
   inviteCard();

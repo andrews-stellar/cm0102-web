@@ -1049,7 +1049,7 @@ const whatsNew = mountWhatsNew({ account, log, onPageKey, replay: () => replay, 
     const help = (id) => { openModal($('help')); $(id)?.scrollIntoView({ block: 'center' }); };
     ({ 'squad-hub': () => $('editor-open').click(), saves: () => $('saves-open').click(), options: () => settings.open('options'),
       patches: () => settings.open('patches'), colours: () => settings.openColours(), backgrounds: () => settings.open('backgrounds'),
-      online: () => onlineUi?.open('play'), 'online-games': () => onlineUi?.open('games'), pinch: () => help('help-pinch'), yearcard: openYearCard })[where]?.();
+      online: () => onlineUi?.open('play'), 'online-games': () => onlineUi?.open('games'), 'online-mine': () => onlineUi?.open('mine'), pinch: () => help('help-pinch'), yearcard: openYearCard })[where]?.();
   } });
 // "Your 2026 in CM" (yearcard.js, Christmas 2026): from Help while it is on (christmas.js cardOn, the page's clock), from
 // the note of 24 December in What's new, and from the invite before the game. It reads the saves: the game's user

@@ -35,7 +35,7 @@ export async function fetchHostPass(fetch = globalThis.fetch?.bind(globalThis)) 
 }
 export const PING_MS = 30000, RETRY_MS = 60000, REPLAY_BYTES = 256 * 1024, WAKE_PONG_MS = 5000;
 export const HOST_FRAME = 1024 * 1024, MANAGER_FRAME = 64 * 1024;                              // online.mjs caps
-const CODES_STORE = 'cm0102-online-codes', CODES_KEPT = 20;
+const CODES_STORE = 'cm0102-online-codes', CODES_KEPT = 20, JOINED_STORE = 'cm0102-online-joined';
 // The browser's storage, or null where reading it throws (storage denied: a private window, site data blocked; C171).
 export const browserStorage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 export const UNLIST_RETRY_MS = [1000, 3000, 9000];         // an unlist that failed for a while: tried again after these
@@ -87,14 +87,50 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
   const careerKey = (g) => `${g?.name ?? ''}|${g?.database ?? ''}`;
   function storedCodes() { try { return JSON.parse(storage?.getItem(CODES_STORE) ?? '{}') ?? {}; } catch { return {}; } }
   // listed: the code has been in Open games (C170): it is kept only for a hosting that is listed too.
+  // My games (features.js online-my-games): each record also keeps what the game sent the lobby (shown), the time of
+  // its last register or heartbeat, and hidden (Remove: the row goes, the code stays the career's).
   function keepCode(g, code, token, listed = null) {
     const all = storedCodes();
     const was = all[careerKey(g)];
     delete all[careerKey(g)];
-    all[careerKey(g)] = { code, token, listed: listed ?? (was?.code === code && Boolean(was?.listed)) };
+    all[careerKey(g)] = { code, token, listed: listed ?? (was?.code === code && Boolean(was?.listed)), ...shown(g), at: now() };
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - CODES_KEPT))) delete all[k];
     try { storage?.setItem(CODES_STORE, JSON.stringify(all)); } catch { /* no storage */ }
+  }
+  // What My games shows of a game: the fields the game itself sends the lobby (lobby.c lobby_game_json), nothing else.
+  const text = (v, n = 64) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const shown = (g) => ({ name: text(g?.name), database: text(g?.database),
+    clubs: Array.isArray(g?.humanClubs) ? g.humanClubs.filter((c) => typeof c === 'string').slice(0, 16).map((c) => text(c)) : [],
+    season: Number.isInteger(g?.season) ? g.season : 0, day: text(g?.day, 10) });
+  // A heartbeat that went through: the career was played now.
+  function touchCode(g) {
+    const all = storedCodes(), r = all[careerKey(g)];
+    if (!r || r.code !== host.code) return;
+    Object.assign(r, shown(g), { at: now() });
+    try { storage?.setItem(CODES_STORE, JSON.stringify(all)); } catch { /* no storage */ }
+  }
+  function storedJoined() {
+    try { const v = JSON.parse(storage?.getItem(JOINED_STORE) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+  }
+  function writeJoined(all) {
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - CODES_KEPT))) delete all[k];
+    try { storage?.setItem(JOINED_STORE, JSON.stringify(all)); } catch { /* no storage */ }
+  }
+  // A join the relay took: the code, and (asked once) the game as the lobby shows it. Not the join's name: the joiner
+  // computer's key (net_lobby.c route), not a manager.
+  async function keepJoined(j) {
+    const all = storedJoined(), was = all[j.code];
+    delete all[j.code];
+    all[j.code] = { ...(was && typeof was === 'object' ? was : {}), at: now() };
+    writeJoined(all);
+    const r = await call('GET', `/v1/games/${j.code}`);
+    if (r.result !== LH.OK || !r.json?.game) return;
+    const now2 = storedJoined();
+    if (!now2[j.code]) return;                          // removed meanwhile
+    Object.assign(now2[j.code], shown(r.json.game));
+    try { storage?.setItem(JOINED_STORE, JSON.stringify(now2)); } catch { /* no storage */ }
   }
   let sessions = 0;
   const stale = (sess) => sess !== host.session || host.closed;
@@ -170,6 +206,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     const r = await call('POST', `/v1/games/${host.code}/heartbeat`, { token: host.token, body });
     if (stale(sess)) return;                           // the heartbeat of a game that closed: nothing follows from it
     if (r.result === LH.OK) {
+      touchCode(g);
       if ('password' in body) host.sentPassword = body.password;
       if ('plainPc' in body) host.sentPlain = body.plainPc;
       if (!wasOn && !listing.on && (listing.state === 'removing' || listing.state === 'stuck')) {   // the lobby let it go
@@ -443,6 +480,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       log(`online: join ${j.code}: the relay socket is open (${now() - t0} ms)`);
       if (j.cancelled) { ws.close(1000); return; }
       j.link = l.id, j.state = RJ.OK;
+      keepJoined(j);
       l.pinger = setInterval?.(() => { if (l.open && now() - l.lastFrame >= PING_MS) { ws.send('ping'); l.lastFrame = now(); } }, PING_MS);
     };
     ws.onmessage = (e) => {
@@ -512,6 +550,47 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
         byDefault: listing.choice === null, reserved: !idle && (host.game?.humanClubs?.length ?? 0) > 1, wasListed: !idle && listing.was };
     },
     openGames,
+
+    // ---- My games (features.js online-my-games): this browser's careers hosted and games joined, newest first ----
+    // No host token leaves here. live: the career is the game hosted now, open online.
+    myGames() {
+      const valid = (r) => r && typeof r === 'object' && CODE_RE.test(r.code);
+      const order = (a, b) => (b.at || 0) - (a.at || 0);
+      const hosted = Object.entries(storedCodes() ?? {}).filter(([, r]) => valid(r) && !r.hidden).map(([key, r]) => ({ key, ...shown(r ?? {}),
+        clubs: Array.isArray(r.clubs) ? r.clubs.filter((c) => typeof c === 'string') : [], season: Number.isInteger(r.season) ? r.season : 0,
+        at: Number(r.at) || 0, code: r.code, listed: Boolean(r.listed), live: host.state === STATE.OPEN && !host.closed && host.code === r.code })).sort(order);
+      const joined = Object.entries(storedJoined()).filter(([code, r]) => CODE_RE.test(code) && r && typeof r === 'object').map(([code, r]) => ({ code,
+        ...shown({ ...r, humanClubs: r.clubs }), at: Number(r.at) || 0 })).sort(order);
+      return { hosted, joined };
+    },
+    // Remove: a hosted career's row is hidden (its code stays, so a friend's old link works when it is hosted again,
+    // which shows it again); a joined game is forgotten.
+    forgetGame(kind, key) {
+      if (kind === 'hosted') {
+        const all = storedCodes();
+        if (!all?.[key] || typeof all[key] !== 'object') return;
+        all[key].hidden = true;
+        try { storage?.setItem(CODES_STORE, JSON.stringify(all)); } catch { /* no storage */ }
+      } else if (kind === 'joined') {
+        const all = storedJoined();
+        delete all[key];
+        writeJoined(all);
+      }
+    },
+    // The code Host again gives this career (lobbyHost's rule, C170): 'same', or 'new' (none kept, or one that was in Open
+    // games for a hosting that is not listed).
+    hostAgainCode(key, listOn) {
+      const kept = storedCodes()?.[key];
+      return kept && CODE_RE.test(kept.code) && typeof kept.token === 'string' && (!kept.listed || listOn) ? 'same' : 'new';
+    },
+    // Whether a game's host is online now (the lobby's relay-state): connected, away, not_connected, gone (no such game
+    // in the lobby), or unknown (no answer).
+    async hostOnline(code) {
+      if (!cfg.base || !CODE_RE.test(code)) return 'unknown';
+      const r = await call('GET', `/v1/games/${code}/relay-state`);
+      if (r.result === LH.OK && ['connected', 'away', 'not_connected'].includes(r.json?.host)) return r.json.host;
+      return r.result === LH.API_ERROR && r.code === 'unknown_game' ? 'gone' : 'unknown';
+    },
 
     // ---- the engine (Module.cmOnline) ----
     enabled: () => cfg.enabled && Boolean(cfg.base) && (cfg.allowed ? Boolean(cfg.allowed()) : true),

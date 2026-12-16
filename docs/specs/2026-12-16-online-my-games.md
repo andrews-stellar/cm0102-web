@@ -13,9 +13,9 @@ A third tab in the Online window, **My games** (one area, one window: no new bar
 games, My games, Host and join.
 
 **Games you host** (one row per career this browser hosted):
-- the game's name and database, the human managers' clubs and the host's manager name as the game sends them to the
-  lobby (`lobby.c` `lobby_game_json`: `name`, `database`, `hostName`, `humanClubs`), the season and date, and when it
-  was last played (the last heartbeat of that hosting, this browser's clock);
+- the game's name and database, the human managers' clubs, as the game sends them to the lobby (`lobby.c`
+  `lobby_game_json`: `name`, `database`, `humanClubs`; not `hostName`, the host computer's label), the season and date,
+  and when it was last played (the last heartbeat of that hosting, this browser's clock);
 - its code and link, with Copy code, Copy link and Share (the same buttons and texts as Host and join);
 - **Host again**, explained below;
 - C170: a code that was in Open games is kept only for a hosting that is listed too. Such a row says so: "This code
@@ -24,8 +24,8 @@ games, My games, Host and join.
   link still works the next time it is hosted; hosting it again brings the row back.
 
 **Games you joined** (one row per code this browser joined successfully):
-- the game's name, the host's manager name, the clubs, the season and date (from `GET /v1/games/<code>`, read once at
-  the join), the manager you played (the name the game sent in the join), and when you last joined;
+- the game's name, the clubs, the season and date (from `GET /v1/games/<code>`, read once at
+  the join), and when you last joined (not the join's name: the joiner computer's key, `net_lobby.c` `route`);
 - whether the host is online now: `GET /v1/games/<code>/relay-state` (exists: `host`: `connected`, `away`,
   `not_connected`; `unknown_game` when not hosted). One GET per row when the tab opens and on Refresh only: no timer,
   no new relay route;
@@ -56,7 +56,7 @@ So this branch builds Host again in two steps:
 ## Where it is stored
 
 `localStorage`, read and written inside try/catch (C171):
-- the host rows: the existing `cm0102-online-codes` records gain display fields (`name`, `database`, `hostName`,
+- the host rows: the existing `cm0102-online-codes` records gain display fields (`name`, `database`,
   `clubs`, `season`, `day`, `at`, `hidden`), written at register and at each heartbeat. Nothing changes in which code a
   hosting takes.
 - the joined rows: a new `cm0102-online-joined`, keyed by code, at most 20.

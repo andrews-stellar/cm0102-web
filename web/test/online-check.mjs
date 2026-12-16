@@ -321,6 +321,95 @@ try {
   check('Open games: a tap on a game joins it as a code does (?join=<code>)', /[?&]join=K7M2Q9RT/.test(gOpen.joined) && /[?&]via=open/.test(gOpen.joined), gOpen.joined);
   check('Open games: no page errors', [gLegend, gOpen].every((r) => !r.errors.length), [gLegend, gOpen].flatMap((r) => r.errors).join('; '));
   if (SHOTS) await openGames(who('legend', EARLY_GAMES, true), { shotName: 'phone', viewport: { width: 390, height: 844 } });
+  // My games (features.js online-my-games, Club Legends first; docs/specs/2026-12-16-online-my-games.md): the careers
+  // this browser hosted and the games it joined, from the browser's storage; whether a joined game's host is online is
+  // the lobby's relay-state (played here: K7M2Q9RT connected, the other gone).
+  async function myGames(me, { shotName = null, viewport = { width: 1200, height: 820 }, act = false } = {}) {
+    const ctx = await browser.newContext({ viewport, deviceScaleFactor: SHOTS ? 2 : 1 });
+    await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(me) }));
+    let asked = 0;
+    await ctx.route('https://online.example.com/**', (r) => {
+      const u = r.request().url();
+      if (!u.endsWith('/relay-state')) return r.abort();
+      asked++;
+      return /K7M2Q9RT/.test(u) ? r.fulfill({ status: 200, contentType: 'application/json', headers: lobbyHeaders, body: '{"host":"connected","seats":14}' })
+        : r.fulfill({ status: 404, contentType: 'application/json', headers: lobbyHeaders, body: '{"error":"unknown_game"}' });
+    });
+    const p = await ctx.newPage();
+    const errors = [];
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(site.BASE);
+    await p.evaluate(() => {
+      localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31');
+      localStorage.setItem('cm0102-online-codes', JSON.stringify({
+        'Sunday League|3.9.68': { code: 'H4ST8RZQ', token: 'secret-host-token', listed: false, name: 'Sunday League', database: '3.9.68',
+          clubs: ['Arsenal', 'Spurs'], season: 2001, day: '2001-10-20', at: Date.parse('2026-12-15T20:00:00Z') },
+        'Cup Nights|3.9.68': { code: 'C2PN7GHT', token: 'another-token', listed: true, name: 'Cup Nights', database: '3.9.68',
+          clubs: ['Leeds'], season: 2002, day: '2003-01-04', at: Date.parse('2026-12-10T20:00:00Z') } }));
+      localStorage.setItem('cm0102-online-joined', JSON.stringify({
+        K7M2Q9RT: { name: 'Kenny\'s career', database: '3.9.68', clubs: ['Leeds', 'Chelsea'], season: 2001, day: '2001-08-18', at: Date.parse('2026-12-14T19:00:00Z') },
+        Q8RT2KMN: { at: Date.parse('2026-12-01T19:00:00Z') } }));
+    });
+    await p.reload();
+    await p.waitForSelector('#online-open', { state: 'visible' });
+    await p.waitForTimeout(800);
+    await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
+    await p.click('#online-open');
+    await p.waitForSelector('#online[open]');
+    const tabs = await p.locator('#online .tabs [role="tab"]').allInnerTexts();
+    await p.click('#online-tab-mine');
+    await p.waitForTimeout(500);
+    const shot = async (n) => { if (SHOTS && shotName) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: resolve(SHOTS, `online-${shotName}-${n}.png`) }); } };
+    const text = await p.locator('#online-mine-body').innerText();
+    const html = await p.locator('#online-mine-body').innerHTML();
+    const badge = await p.locator('#online-mine-body .early-badge').count() > 0;
+    const hosted = await p.locator('#mine-hosted .mine-game').count(), joined = await p.locator('#mine-joined .mine-game').count();
+    await shot('my-games');
+    const r = { tabs, text, html, badge, hosted, joined, asked, errors };
+    if (act && hosted) {
+      await p.click('#mine-again-0');
+      r.again = await p.locator('#online-mine-body .mine-game').first().innerText();
+      await p.click('#mine-again-1');
+      r.againListed = await p.locator('#online-mine-body .mine-game').nth(1).innerText();
+      await shot('host-again');
+      await p.click('#mine-remove-1');
+      r.afterRemove = await p.locator('#mine-hosted .mine-game').count();
+      r.codesKept = await p.evaluate(() => JSON.parse(localStorage.getItem('cm0102-online-codes'))['Cup Nights|3.9.68']?.code);
+      await p.click('#mine-forget-1');
+      r.joinedAfter = await p.locator('#mine-joined .mine-game').count();
+      await p.click('#mine-join-0');
+      await p.waitForURL(/join=/, { timeout: 20000 }).catch(() => {});
+      r.url = p.url();
+    }
+    await ctx.close();
+    return r;
+  }
+  const EARLY_MINE = { ...EARLY, 'online-my-games': LATER };
+  const mLegend = await myGames(who('legend', EARLY_MINE, true), { shotName: 'legend', act: true });
+  check('My games: the Online window has its tab between Open games and Host and join (one window, no new button)',
+    mLegend.tabs.join('|') === 'Open games|My games|Host and join', mLegend.tabs.join('|'));
+  check('My games, a Club Legend: the Early access badge, two careers hosted and two games joined, newest first',
+    mLegend.badge && mLegend.hosted === 2 && mLegend.joined === 2 && mLegend.text.indexOf('Sunday League') < mLegend.text.indexOf('Cup Nights'), mLegend.text.slice(0, 300));
+  check('My games: a hosted career shows its clubs, season, last played, code and link with Copy and Share',
+    /Arsenal, Spurs/.test(mLegend.text) && /3\.9\.68, season 2001\/02/.test(mLegend.text) && /Last played/.test(mLegend.text)
+    && /Code: H4ST8RZQ/.test(mLegend.text) && /\?join=H4ST8RZQ/.test(mLegend.text) && /id="mine-share-0"/.test(mLegend.html) && /id="mine-copy-0"/.test(mLegend.html));
+  check('My games: no host token on screen', !/secret-host-token|another-token/.test(mLegend.html));
+  check('My games: C170, a code that was in Open games says an unlisted hosting gets a new code', /This code was in Open games\. Host it unlisted and it gets a new code/.test(mLegend.text));
+  check('My games: Host again gives the steps with the career\'s name, and that the link stays the same',
+    /Network Play, Restore Network Game, choose Sunday League, Next, Next, your latest save, Ok/.test(mLegend.again ?? '') && /link and code stay the same/.test(mLegend.again ?? ''), mLegend.again);
+  check('My games: Host again of a listed code while the next game is listed keeps it too', /link and code stay the same/.test(mLegend.againListed ?? ''), mLegend.againListed);
+  check('My games: Remove takes the row away, and the career keeps its code', mLegend.afterRemove === 1 && mLegend.codesKept === 'C2PN7GHT');
+  check('My games: a joined game says whether its host is online (relay-state), and Join again joins it as a code does',
+    /The host is online now/.test(mLegend.text) && /The host is not online now/.test(mLegend.text) && mLegend.joinedAfter === 1 && /[?&]join=K7M2Q9RT/.test(mLegend.url ?? ''), `${mLegend.url}`);
+  for (const [name, me] of [['a member while early', who('squad', EARLY_MINE)], ['signed out while early', { ...ME.out, early: { legend: false, features: EARLY_MINE, opened: {} } }]]) {
+    const r = await myGames(me, { shotName: `mine-${name.replace(/ /g, '-')}` });
+    check(`My games, ${name}: the locked line, no rows, no request to the lobby`, locked.test(r.text) && !r.hosted && !r.joined && !r.asked, r.text.slice(0, 160));
+    if (name.startsWith('signed out')) check('My games, signed out: the locked line has Sign in', /Sign in/.test(r.text));
+  }
+  const mOpen = await myGames(ME.freeOpen);
+  check('My games, open to everyone: the rows, no badge', mOpen.hosted === 2 && mOpen.joined === 2 && !mOpen.badge);
+  check('My games: no page errors', [mLegend, mOpen].every((r) => !r.errors.length), [mLegend, mOpen].flatMap((r) => r.errors).join('; '));
+  if (SHOTS) await myGames(who('legend', EARLY_MINE, true), { shotName: 'mine-phone', viewport: { width: 390, height: 844 }, act: true });
   // Settings keeps its Online tab, with a way to the panel (nobody loses it).
   {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
