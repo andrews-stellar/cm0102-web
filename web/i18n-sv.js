@@ -1650,8 +1650,6 @@ export default {
   "Refresh": "Uppdatera",
   "Your game is open online: the Online button has the invite link.": "Ditt spel är öppet online: Inbjudningslänken finns under knappen Online.",
   "Host and join": "Skapa och var med",
-  "Online play has its own button in the bar now: Online. Host a game, join by code, or find an open game there.": "Onlinespel har nu en egen knapp i fältet: Online. Där skapar du ett spel, är med via en kod eller hittar ett öppet spel.",
-  "Open Online": "Öppna Online",
   "2 (one against one)": "2 (en mot en)",
   "Your nickname there (optional)": "Ditt smeknamn där (valfritt)",
   "Not listed: this career keeps places for its human managers. Tick it to list the game anyway.": "Visas inte: den här karriären håller platser åt sina mänskliga managrar. Kryssa i för att visa spelet ändå.",

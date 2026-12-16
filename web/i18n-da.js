@@ -1650,8 +1650,6 @@ export default {
   "Refresh": "Opdater",
   "Your game is open online: the Online button has the invite link.": "Dit spil er åbent online: Invitationslinket står under knappen Online.",
   "Host and join": "Opret og deltag",
-  "Online play has its own button in the bar now: Online. Host a game, join by code, or find an open game there.": "Onlinespil har nu sin egen knap i bjælken: Online. Der opretter du et spil, deltager med en kode eller finder et åbent spil.",
-  "Open Online": "Åbn Online",
   "2 (one against one)": "2 (en mod en)",
   "Your nickname there (optional)": "Dit kaldenavn der (valgfrit)",
   "Not listed: this career keeps places for its human managers. Tick it to list the game anyway.": "Ikke vist: denne karriere holder pladser til sine menneskelige managere. Sæt flueben for at vise spillet alligevel.",

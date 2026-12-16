@@ -1650,8 +1650,6 @@ export default {
   "Refresh": "Vernieuwen",
   "Your game is open online: the Online button has the invite link.": "Je spel staat online open: de uitnodigingslink staat onder de knop Online.",
   "Host and join": "Starten en meedoen",
-  "Online play has its own button in the bar now: Online. Host a game, join by code, or find an open game there.": "Online spelen heeft nu een eigen knop in de balk: Online. Daar start je een spel, doe je mee met een code of vind je een open spel.",
-  "Open Online": "Online openen",
   "2 (one against one)": "2 (één tegen één)",
   "Your nickname there (optional)": "Je bijnaam daar (optioneel)",
   "Not listed: this career keeps places for its human managers. Tick it to list the game anyway.": "Niet getoond: deze carrière houdt plekken vrij voor haar menselijke managers. Vink het aan om het spel toch te tonen.",

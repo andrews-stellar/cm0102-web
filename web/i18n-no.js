@@ -1650,8 +1650,6 @@ export default {
   "Refresh": "Oppdater",
   "Your game is open online: the Online button has the invite link.": "Spillet ditt er åpent på nett: Invitasjonslenken står under knappen Nett.",
   "Host and join": "Lag og bli med",
-  "Online play has its own button in the bar now: Online. Host a game, join by code, or find an open game there.": "Nettspill har nå sin egen knapp i linjen: Nett. Der lager du et spill, blir med med en kode eller finner et åpent spill.",
-  "Open Online": "Åpne Nett",
   "2 (one against one)": "2 (en mot en)",
   "Your nickname there (optional)": "Kallenavnet ditt der (valgfritt)",
   "Not listed: this career keeps places for its human managers. Tick it to list the game anyway.": "Ikke vist: denne karrieren holder av plasser til sine menneskelige managere. Kryss av for å vise spillet likevel.",

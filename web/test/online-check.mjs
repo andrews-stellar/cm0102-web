@@ -333,14 +333,14 @@ try {
     await p.waitForTimeout(800);
     await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
     await p.click('#settings-open');
-    await p.click('#settings-tab-online');
-    const said = await p.locator('#settings-online-panel').innerText();
-    if (SHOTS) await p.screenshot({ path: resolve(SHOTS, 'online-settings-link.png') });
-    await p.click('#settings-online-go');
-    await p.waitForTimeout(300);
-    check('Settings, Online: says Online has its own button, and Open Online opens it on Host and join',
-      /its own button/.test(said) && await p.locator('#online[open]').count() === 1 && !(await p.locator('#account[open]').count())
-      && await p.locator('#online-tab-play[aria-selected="true"]').count() === 1 && join.test(await p.locator('#settings-online-body').innerText()), said);
+    // The owner, 16 December 2026: Settings has no Online tab; the bar's Online button is the one place.
+    const tabs = await p.locator('#settings-tabs [role="tab"]').allInnerTexts();
+    if (SHOTS) await p.screenshot({ path: resolve(SHOTS, 'online-settings-no-tab.png') });
+    check('Settings has no Online tab (the bar\'s Online is the one place)', !tabs.some((x) => /^online$/i.test(x.trim())) && !(await p.locator('#settings-online-panel, #settings-online-go').count()), tabs.join('|'));
+    await p.keyboard.press('Escape');
+    await p.click('#online-open');
+    check('a free player (Open games locked) opens Online on Host and join from the bar, as before', await p.locator('#online-tab-play[aria-selected="true"]').count() === 1
+      && join.test(await p.locator('#settings-online-body').innerText()));
     await ctx.close();
   }
   const none = await onlineTab(bare.BASE, ME.legend);

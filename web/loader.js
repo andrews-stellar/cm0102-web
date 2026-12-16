@@ -708,7 +708,7 @@ function restartForPictures() {
 }
 const settings = mountSettings({ module: () => window.Module, running: () => running, log, onPageKey, onAccount: () => account.refresh(),
   access: (key = 'game-options') => featureAccess(key), joining: () => account.waitForLegend(),
-  onOption: (name, value) => optionStore.keep({ [name]: value }), onBackgrounds: () => backgrounds.show(), onOnline: () => onlineUi?.draw() });
+  onOption: (name, value) => optionStore.keep({ [name]: value }), onBackgrounds: () => backgrounds.show() });
 let onlineUi = null;                                  // the Online panel (onlineui.js), once the server names a lobby
 account.onAccountChange(() => settings.refresh());
 // Help's row of the pinch (index.html #help-pinch) and its option in Settings, Options (#pinch-option, a touch screen
@@ -2723,7 +2723,6 @@ function mountOnline(info) {
   // ?via=open: the invite came from Open games; its join counts against the host's Open games limit (C169).
   const fromOpen = new URLSearchParams(location.search).get('via') === 'open';
   if (joinCode && online.invite(joinCode, { open: fromOpen })) log(`page: online: the invite ${joinCode}${fromOpen ? ' (Open games)' : ''}`);
-  $('settings-tab-online').hidden = !info.online;
   // A phone hosts only with online-phone-host (phonehost.js, an experiment): the screen kept on, and the game saved when
   // the host leaves the page, then stored at once (a phone stops the page soon after).
   if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, toast, log, onPageKey, isRunning: () => running,

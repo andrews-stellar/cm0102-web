@@ -319,8 +319,6 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   dialog?.addEventListener('close', () => clearTimeout(gamesTimer));
   if ($('online-close')) $('online-close').onclick = () => dialog.close();
   if ($('online-open')) { $('online-open').hidden = false; $('online-open').onclick = () => openPanel(hosted() ? 'play' : null); }
-  // Settings, Online leads here (it held this tab before the panel had its own button).
-  if ($('settings-online-go')) $('settings-online-go').onclick = () => { $('account')?.close?.(); openPanel('play'); };
 
   function joinHtml() {
     return `<h3>${esc(t('Join a friend\'s game'))}</h3>

@@ -1650,8 +1650,6 @@ export default {
   "Refresh": "Actualiser",
   "Your game is open online: the Online button has the invite link.": "Votre partie est ouverte en ligne : le bouton En ligne contient le lien d'invitation.",
   "Host and join": "Créer et rejoindre",
-  "Online play has its own button in the bar now: Online. Host a game, join by code, or find an open game there.": "Le jeu en ligne a maintenant son propre bouton dans la barre : En ligne. Créez une partie, rejoignez-en une avec un code ou trouvez une partie ouverte.",
-  "Open Online": "Ouvrir En ligne",
   "2 (one against one)": "2 (un contre un)",
   "Your nickname there (optional)": "Votre pseudo là-bas (facultatif)",
   "Not listed: this career keeps places for its human managers. Tick it to list the game anyway.": "Non affichée : cette carrière garde des places pour ses managers humains. Cochez pour afficher la partie quand même.",

@@ -1219,8 +1219,6 @@
       <button type="button" role="tab" id="settings-tab-options" data-tab="options" aria-selected="false" aria-controls="settings-options" tabindex="-1" data-t>Options</button>
       <button type="button" role="tab" id="settings-tab-patches" data-tab="patches" aria-selected="false" aria-controls="settings-patches-panel" tabindex="-1" data-t>Patches</button>
       <button type="button" role="tab" id="settings-tab-backgrounds" data-tab="backgrounds" aria-selected="false" aria-controls="settings-backgrounds-panel" tabindex="-1" data-t>Backgrounds</button>
-      <!-- Online play (onlineui.js): only where the server names a lobby. -->
-      <button type="button" role="tab" id="settings-tab-online" data-tab="online" aria-selected="false" aria-controls="settings-online-panel" tabindex="-1" hidden data-t>Online</button>
     </div>
     <div class="dlg-body">
     <div id="account-panel" role="tabpanel" aria-labelledby="settings-tab-account">
@@ -1229,10 +1227,6 @@
     <div id="account-draw"></div>
     <p id="account-note" class="small" role="status"></p>
     </div>
-    <!-- Online play moved to its own button in the bar (the owner, 16 December 2026); this tab leads there. -->
-    <div id="settings-online-panel" role="tabpanel" aria-labelledby="settings-tab-online" hidden>
-      <p class="small" data-t>Online play has its own button in the bar now: Online. Host a game, join by code, or find an open game there.</p>
-      <p class="row"><button type="button" class="primary" id="settings-online-go" data-t>Open Online</button></p></div>
     <div id="settings-options" role="tabpanel" aria-labelledby="settings-tab-options" hidden>
     <h3 data-t>This page</h3>
     <p class="row lang-row"><label for="help-lang" data-t>Language</label> <select id="help-lang"></select></p>
