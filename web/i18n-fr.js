@@ -1690,4 +1690,5 @@ export default {
   "Use, download, upload, delete: Saved games, Databases.": "Utiliser, télécharger, envoyer, supprimer : Mes parties, Bases de données.",
   "Open Databases": "Ouvrir Bases de données",
   "Cloud Saves and the Scout. Plans, signing in and your membership:": "Sauvegardes Cloud et le Recruteur. Formules, connexion et votre adhésion :",
+  "Privacy": "Confidentialité",
 };

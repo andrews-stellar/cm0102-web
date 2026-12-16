@@ -1124,7 +1124,8 @@ try {
     });
     const p = await rctx.newPage();
     p.on('pageerror', (e) => errors.push(`reload: ${e.message}`));
-    p.on('dialog', (d) => d.accept());           // Reload with the game running asks first
+    let holdReload = false, reloadAsked = '';   // one click of the bar's button is only watched: the page asks, the check says no
+    p.on('dialog', (d) => { if (holdReload) { reloadAsked = d.message(); d.dismiss(); } else d.accept(); });           // Reload with the game running asks first
     google.user = PLAYER;
     await p.goto(`${BASE}/auth/google/start?mode=page`);
     await p.waitForSelector('#go');
@@ -1135,8 +1136,14 @@ try {
     check('a tab of another release: the sync names the tab\'s release on each call', games.length > 0 && games.every((g) => g === tabGame), `${games.join(', ')} (tab ${tabGame})`);
     check('the bar shows Reload to sync, its title the whole sentence', await p.isVisible('#cloud-status')
       && /Cloud sync is paused until you reload the page/.test(await p.getAttribute('#cloud-status', 'title') ?? '') && (await p.textContent('#cloud-status-label')) === 'Reload to sync');
+    // The owner, 16 December 2026: Reload to sync stays one click: the bar's button reloads (the page asks first, the game runs).
+    holdReload = true;
     await p.click('#cloud-status');
-    check('it opens Saved games, whose line has the Reload button', await p.isVisible('#saves-reload [data-reload]'));
+    await p.waitForTimeout(500);
+    holdReload = false;
+    check('while the sync is paused, the bar\'s button reloads in one click (it asks first)', /Reload the page now\?/.test(reloadAsked) && !(await p.isVisible('#saves[open]')), reloadAsked);
+    await p.click('#saves-open');
+    check('Saved games still has its Reload line', await p.isVisible('#saves-reload [data-reload]'));
     await p.keyboard.press('Escape');
     const asked = games.length;
     // The saves here go on: the game writes a save, the page keeps it, and the sync asks nothing more.

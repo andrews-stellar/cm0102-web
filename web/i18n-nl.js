@@ -1690,4 +1690,5 @@ export default {
   "Use, download, upload, delete: Saved games, Databases.": "Gebruiken, downloaden, uploaden, wissen: Savegames, Databases.",
   "Open Databases": "Databases openen",
   "Cloud Saves and the Scout. Plans, signing in and your membership:": "Cloudsaves en de Scout. Abonnementen, inloggen en je lidmaatschap:",
+  "Privacy": "Privacy",
 };

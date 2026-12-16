@@ -874,7 +874,9 @@ function drawBehind() {
   if (!cloudBar.behindShown && !behindTimer) behindTimer = setTimeout(() => { behindTimer = null; if (cloud?.behind().length) { cloudBar.behindShown = true; drawCloudBar(); } }, 4000);
   drawCloudBar();
 }
-$('cloud-status').addEventListener('click', () => $('saves-open').click());
+// While the sync is paused the button reloads in one click (as the old Reload to sync did; the page asks first if the game runs);
+// the other states open Saved games.
+$('cloud-status').addEventListener('click', () => (cloudBar.paused ? reloadForSync() : $('saves-open').click()));
 onLanguage(drawBehind);
 // The preview site for a player it is not for (files.json 403, preview.js): its box in place of the game, with Sign in;
 // once the account is one it is for (a Club Legend, or an admin while the preview is the owner's beta), the page starts

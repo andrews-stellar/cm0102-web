@@ -271,6 +271,9 @@ async function bigSets() {
   check('the editor on its own: its step is named, and the reload is no sudden stop', alone.step === 'in the editor on its own'
     && !/stopped without the page closing/.test(alone.log) && /the editor on its own, for the data set Big 2025/.test(alone.log), alone.step);
   await shot(p, 'alone');
+  // The owner, 16 December 2026: where Squad Hub is the only window, a data set keeps its Delete there.
+  await p.click('#editor-home-button');
+  check('the editor on its own: the data set list has Delete (no Databases here)', await p.locator('[data-delete-set]').count() > 0 && !(await p.locator('#editor-databases').count()));
   await p.click('#editor-close');
   check('the editor on its own, closed: a box with Back to the game and Squad Hub', await p.isVisible('#alone-back') && await p.isVisible('#alone-editor'));
   await shot(p, 'alone-closed');

@@ -1690,4 +1690,5 @@ export default {
   "Use, download, upload, delete: Saved games, Databases.": "Usar, baixar, enviar, excluir: Jogos salvos, Dados.",
   "Open Databases": "Abrir Dados",
   "Cloud Saves and the Scout. Plans, signing in and your membership:": "Saves na Nuvem e o Olheiro. Planos, login e seu Plano de Membro:",
+  "Privacy": "Privacidade",
 };

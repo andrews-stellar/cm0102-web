@@ -1690,4 +1690,5 @@ export default {
   "Use, download, upload, delete: Saved games, Databases.": "Bruk, last ned, last opp, slett: Lagrede spill, Databaser.",
   "Open Databases": "Åpne Databaser",
   "Cloud Saves and the Scout. Plans, signing in and your membership:": "Skylagring og Scout. Planer, innlogging og medlemskapet ditt:",
+  "Privacy": "Personvern",
 };
