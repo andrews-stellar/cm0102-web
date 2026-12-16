@@ -16,7 +16,8 @@ const OUT = resolve(process.argv[2] ?? 'screens');
 const LANG = process.argv[3] ?? '';
 mkdirSync(OUT, { recursive: true });
 const TOKEN = 's'.repeat(24);
-const site = await startDemoSite({ adminToken: TOKEN });
+// A lobby (online play), so the bar has its Online button and the Online panel is shot; its answers are played below.
+const site = await startDemoSite({ adminToken: TOKEN, online: 'https://online.example.com' });
 const { BASE } = site;
 const browser = await chromium.launch();
 // Six players: the Scout of a free player shows 3 and the invitation.
@@ -84,6 +85,13 @@ const crooked = [];
 
 async function walk(kind, options) {
   const ctx = await browser.newContext(options);
+  // Online, Open games: one listed game with a long nickname and clubs, the page's own version.
+  const release = (await (await fetch(`${BASE}/files.json`)).json()).release ?? '';
+  await ctx.route('https://online.example.com/**', (r) => (r.request().url().endsWith('/v1/open-games')
+    ? r.fulfill({ status: 200, contentType: 'application/json', headers: { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' },
+      body: JSON.stringify({ games: [{ code: 'K7M2Q9RT', nick: 'Kenny from Kirkcaldy', clubs: ['Wolverhampton Wanderers', 'Sheffield Wednesday'], database: '3.9.68',
+        season: 2001, day: '2001-08-18', freeSeats: 14, plainPc: true, password: true, version: release }], listSeconds: 70 }) })
+    : r.abort()));
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`${kind}: ${e.message}`));
   p.on('dialog', (d) => d.accept());
@@ -146,6 +154,12 @@ async function walk(kind, options) {
   await p.waitForSelector('#editor[open] #editor-new');
   await shot('editor-home');
   await tap('#editor-close');
+  await tap('#online-open');
+  await p.waitForSelector('#online[open] .online-game');
+  await shot('online-games');
+  await tap('#online-tab-play');
+  await shot('online-play');
+  await tap('#online-close');
   await tap('#account-open');
   await p.waitForSelector('#account[open]');
   await shot('account');

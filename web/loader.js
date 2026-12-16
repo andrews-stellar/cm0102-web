@@ -709,7 +709,7 @@ function restartForPictures() {
 const settings = mountSettings({ module: () => window.Module, running: () => running, log, onPageKey, onAccount: () => account.refresh(),
   access: (key = 'game-options') => featureAccess(key), joining: () => account.waitForLegend(),
   onOption: (name, value) => optionStore.keep({ [name]: value }), onBackgrounds: () => backgrounds.show(), onOnline: () => onlineUi?.draw() });
-let onlineUi = null;                                  // Settings, Online (onlineui.js), once the server names a lobby
+let onlineUi = null;                                  // the Online panel (onlineui.js), once the server names a lobby
 account.onAccountChange(() => settings.refresh());
 // Help's row of the pinch (index.html #help-pinch) and its option in Settings, Options (#pinch-option, a touch screen
 // only): the gesture, its badge, or the locked line in its place.
@@ -1049,7 +1049,7 @@ const whatsNew = mountWhatsNew({ account, log, onPageKey, replay: () => replay, 
     const help = (id) => { openModal($('help')); $(id)?.scrollIntoView({ block: 'center' }); };
     ({ 'squad-hub': () => $('editor-open').click(), saves: () => $('saves-open').click(), options: () => settings.open('options'),
       patches: () => settings.open('patches'), colours: () => settings.openColours(), backgrounds: () => settings.open('backgrounds'),
-      online: () => settings.open('online'), pinch: () => help('help-pinch'), yearcard: openYearCard })[where]?.();
+      online: () => onlineUi?.open('play'), 'online-games': () => onlineUi?.open('games'), pinch: () => help('help-pinch'), yearcard: openYearCard })[where]?.();
   } });
 // "Your 2026 in CM" (yearcard.js, Christmas 2026): from Help while it is on (christmas.js cardOn, the page's clock), from
 // the note of 24 December in What's new, and from the invite before the game. It reads the saves: the game's user
@@ -2719,7 +2719,7 @@ function mountOnline(info) {
   $('settings-tab-online').hidden = !info.online;
   // A phone hosts only with online-phone-host (phonehost.js, an experiment): the screen kept on, and the game saved when
   // the host leaves the page, then stored at once (a phone stops the page soon after).
-  if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, toast, log, isRunning: () => running,
+  if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, toast, log, onPageKey, isRunning: () => running,
     phone: phoneKind(navigator.userAgent, navigator.maxTouchPoints ?? 0),
     onSaved: () => { sync(); if (vault?.active) vaultRound({ force: true }); },
     // Join from Settings: the saves go to the browser's storage, then the page loads the invite.

@@ -508,6 +508,10 @@ _Avoid_: lobby (for the screen), server list, browser
 The Bosman Edition server that keeps the list of open online games. A host tells the lobby about its game, and the game list asks the lobby for it.
 _Avoid_: matchmaker, master server
 
+**Open games**:
+The list on cm0102.app of the online network games whose hosts chose to list them, so that anyone can find one and join it without a code. A host lists its game with a nickname; it is off by default. It is in the Online panel, beside Host and join.
+_Avoid_: public games, server browser, lobby (for the list)
+
 **Relay**:
 The Bosman Edition server that passes traffic between a host and its human managers. No router setting is needed. It keeps no game data.
 _Avoid_: proxy, tunnel, TURN

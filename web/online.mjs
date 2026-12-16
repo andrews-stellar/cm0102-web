@@ -7,6 +7,12 @@
 // - A new game needs a host pass (onlinepass.mjs): the register body carries hostPass, from cm0102.app's
 //   /api/online/host-pass for a member. At most MAX_GAMES_PER_ACCOUNT open games for each account.
 // - Games are private (the owner, 14 December 2026): GET /v1/games lists none; a friend joins by the game's code.
+// - Open games (features.js online-open-games; the owner, 16 December 2026): a host may list its game for anyone to find,
+//   POST /v1/games/<code>/listing { nick, listPass } with its host token (the list pass from cm0102.app says the
+//   account may list: onlinepass.mjs), and unlist it with DELETE. GET /v1/open-games gives the listed games with a
+//   place free and a host connected to the relay: the nickname, the clubs, the database, the date, the free places and
+//   whether PC players may join. A listing shows for LIST_SECONDS after the listing or the host's last heartbeat (a host
+//   whose page stopped beating is not shown, and is again at its next heartbeat); it goes with the game. Off by default: a game is never listed unless its host asks.
 // - Everything is in memory. A restart ends the games; a host registers again with its code and token (the token is
 //   a keyed hash of the code, so it still checks after a restart), and its human managers join again.
 // - No invite page here: the invite link is on cm0102.app (slice 3).
@@ -29,7 +35,7 @@
 import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual, pbkdf2Sync } from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import { keyed, verifyPass } from './onlinepass.mjs';
+import { keyed, verifyPass, verifyListPass } from './onlinepass.mjs';
 import { nameAllowed } from './onlinefilter.mjs';
 
 export const API = 1;
@@ -48,6 +54,8 @@ export const WRITE_LIMIT = 20;                        // registers, joins and cl
 export const MAX_FAILED_PER_ADDRESS = 5;              // wrong passwords in one minute, for one game
 export const MAX_FAILED_PER_GAME = 30;
 export const HOST_AWAY_SECONDS = 600;
+export const LIST_SECONDS = 70;                       // a listing without a heartbeat (every 30 s) goes after this
+export const MAX_LISTED_SHOWN = 100;                  // the newest listings that GET /v1/open-games gives
 export const MANAGER_FRAME_BYTES = 64 * 1024;     // a human manager sends clicks (about 70 bytes); a bigger frame closes it
 export const CHANNEL_QUEUE_BYTES = 1024 * 1024;    // a channel's bytes waiting toward the host; past it, that channel ends (C136)
 export const REPLAY_BYTES = 64 * 1024;           // a channel's bytes to a resume host kept for a resend
@@ -66,6 +74,7 @@ const MESSAGES = {
   relay_full: ['The game has 16 human managers', 409], plain_not_allowed: ['This game does not take friends on the PC game', 403], host_not_connected: ['The host is not connected', 409],
   upgrade_required: ['This address needs a WebSocket connection', 426], lobby_full: ['Online games are full, try again later', 503],
   unavailable: ['Online games are not available now, try again later', 503], forbidden: ['Not allowed from this site', 403],
+  no_list_pass: ['Listing a game in Open games is not open to you yet', 403],
 };
 
 // --- Fields (server/src/validate.ts, the same rules) ---
@@ -155,6 +164,13 @@ export function parseHeartbeat(body) {
   const pw = o.password === undefined ? undefined : password(o);
   return { info: out, password: pw, plainPc };
 }
+// A listing's nickname: at most 24 characters, filtered as names are, and never an email address.
+export function parseListing(body) {
+  const o = obj(body);
+  const nick = text(o, 'nick', 24);
+  if (nick.includes('@') || !nameAllowed(nick)) throw new FieldError('nick', 'name_not_allowed');
+  return { nick, listPass: typeof o.listPass === 'string' ? o.listPass : null };
+}
 export function parseJoin(body) {
   const o = obj(body);
   if (o.client !== undefined && o.client !== 'plain') throw new FieldError('client');
@@ -243,6 +259,10 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
 
   // --- Games ---
   const view = (g) => ({ code: g.code, ...g.info, password: g.password !== null });
+  // Open games: a listed game that someone can join now.
+  const listed = (g, t) => g.listing && g.listing.until > t && g.host && !g.awayUntil && g.info.freeSeats > 0 && g.managers.size < MAX_MANAGERS;
+  const openView = (g) => ({ code: g.code, nick: g.listing.nick, clubs: g.info.humanClubs, database: g.info.database, season: g.info.season,
+    day: g.info.day, freeSeats: g.info.freeSeats, plainPc: g.plainPc, password: g.password !== null, version: g.info.version });
   const gamesOf = (account, except) => [...games.values()].filter((g) => g.account === account && g.code !== except).length;
   function closeSockets(g, hostCode, hostReason) {
     for (const ws of g.managers.values()) safeClose(ws, CLOSE_HOST_LEFT, 'host_left');
@@ -303,7 +323,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
   }
   function newGame(code, gameId, account, info, pw, plainPc = false) {
     return { code, gameId, account, info, plainPc, password: passwordRecord(pw), lastSeen: now(), host: null, managers: new Map(),
-      plain: new Set(), chans: new Map(), resume: false, resumed: true, awayUntil: 0,
+      plain: new Set(), chans: new Map(), resume: false, resumed: true, awayUntil: 0, listing: null,
       usedTickets: new Map(), failed: { since: 0, count: 0 }, failedBy: new Map() };
   }
 
@@ -347,12 +367,20 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       res.end();
       return;
     }
-    const write = method === 'DELETE' || (method === 'POST' && (parts.length === 2 || parts[3] === 'join'));
+    const write = method === 'DELETE' || (method === 'POST' && (parts.length === 2 || parts[3] === 'join' || parts[3] === 'listing'));
     const addrKey = addressKey(req);
     if (!within(addrKey, write)) { req.resume(); fail(req, res, 'unavailable', {}, { 'Retry-After': '60' }); return; }
     prune();
     if (parts[0] !== 'v1') { req.resume(); fail(req, res, 'not_found'); return; }
     if (parts.length === 2 && parts[1] === 'health') { req.resume(); method === 'GET' ? json(req, res, 200, { ok: true, api: API }) : fail(req, res, 'method_not_allowed'); return; }
+    if (parts.length === 2 && parts[1] === 'open-games') {
+      req.resume();
+      if (method !== 'GET') { fail(req, res, 'method_not_allowed'); return; }
+      const t = now();
+      const shown = [...games.values()].filter((g) => listed(g, t)).sort((a, b) => b.listing.since - a.listing.since).slice(0, MAX_LISTED_SHOWN);
+      json(req, res, 200, { games: shown.map(openView), listSeconds: LIST_SECONDS });
+      return;
+    }
     if (parts[1] !== 'games') { req.resume(); fail(req, res, 'not_found'); return; }
     if (parts.length === 2) {
       if (method === 'GET') { req.resume(); json(req, res, 200, { games: [], heartbeatSeconds: HEARTBEAT_SECONDS }); return; }
@@ -384,6 +412,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (!g) { fail(req, res, 'unknown_game'); return; }
       if (!isHost(code, bearer(req))) { fail(req, res, 'not_host'); return; }
       Object.assign(g.info, beat.info);
+      if (g.listing) g.listing.until = now() + LIST_SECONDS * 1000;   // a listing shows while the heartbeats come
       if (beat.password !== undefined) g.password = passwordRecord(beat.password);
       if (beat.plainPc !== null) g.plainPc = beat.plainPc;
       g.lastSeen = now();
@@ -397,6 +426,17 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       const [error, ticket] = join(g, input, addrKey);
       if (error) { fail(req, res, error, ticket); return; }
       json(req, res, 200, { ticket, expireSeconds: TICKET_SECONDS });
+      return;
+    }
+    if (parts[3] === 'listing') {
+      if (method !== 'POST' && method !== 'DELETE') { req.resume(); fail(req, res, 'method_not_allowed'); return; }
+      const input = method === 'POST' ? parseListing(await readBody(req, true)) : (req.resume(), null);
+      if (!g) { fail(req, res, 'unknown_game'); return; }
+      if (!isHost(code, bearer(req))) { fail(req, res, 'not_host'); return; }
+      if (!input) { g.listing = null; json(req, res, 200, { ok: true }); return; }
+      if (verifyListPass(secret, input.listPass, now()) !== g.account) { fail(req, res, 'no_list_pass'); return; }
+      g.listing = { nick: input.nick, since: g.listing?.since ?? now(), until: now() + LIST_SECONDS * 1000 };
+      json(req, res, 200, { ok: true, listSeconds: LIST_SECONDS });
       return;
     }
     if (parts[3] === 'relay') { req.resume(); fail(req, res, 'upgrade_required'); return; }

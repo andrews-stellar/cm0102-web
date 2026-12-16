@@ -96,13 +96,19 @@ export function fitBar(bar, app) {
   let queued = false;
   const fit = () => {
     queued = false;
-    bar.classList.remove('shed', 'compact', 'tight', 'bare');
+    bar.classList.remove('shed', 'compact', 'tight', 'bare', 'packed');
     if (app.classList.contains('fs')) return;
-    const over = () => bar.scrollWidth > bar.clientWidth + 1;
+    // Past the right edge (scrollWidth), or, once bare puts the buttons at the right, past the left edge (scrollWidth
+    // does not count that side).
+    const status = bar.querySelector('#status');
+    const over = () => bar.scrollWidth > bar.clientWidth + 1
+      || [...bar.children].some((e) => e.offsetParent && e.getBoundingClientRect().left < bar.getBoundingClientRect().left - 1)
+      || Boolean(status?.offsetParent && status.clientWidth < 48 && status.scrollWidth > status.clientWidth + 1);   // the status squeezed to a sliver
     if (over() && bar.querySelector('.bar-extra:not([hidden])')) bar.classList.add('shed');   // an extra (the year pill) goes first
     if (over()) bar.classList.add('compact');
     if (over()) bar.classList.add('tight');
     if (over()) bar.classList.add('bare');
+    if (over()) bar.classList.add('packed');          // a phone upright with ten buttons (Online, 16 December 2026): closer still
   };
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
   new ResizeObserver(soon).observe(bar);

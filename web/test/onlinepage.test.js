@@ -91,7 +91,7 @@ test('owner: a host pass that does not come is asked again; a refusal keeps its 
 
 test('owner: the site\'s answers to the host pass', async () => {
   const reply = (status, json) => async () => new Response(JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json' } });
-  assert.equal(await fetchHostPass(reply(200, { pass: 'p.q', expireSeconds: 3600 })), 'p.q');
+  assert.deepEqual(await fetchHostPass(reply(200, { pass: 'p.q', expireSeconds: 3600 })), { pass: 'p.q', listPass: null });
   assert.deepEqual(await fetchHostPass(reply(401, { error: 'sign in to host a network game' })), { error: 'sign_in' });
   assert.deepEqual(await fetchHostPass(reply(403, { error: 'x', need: 'legend' })), { error: 'need_legend' });
   assert.deepEqual(await fetchHostPass(reply(403, { error: 'x', need: 'squad' })), { error: 'need_member' });

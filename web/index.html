@@ -81,6 +81,9 @@
   #bar.tight button, #bar.tight a.coffee { padding: 0 8px; }
   #bar.bare { justify-content: flex-end; }
   #bar.bare .brand, #bar.bare #status { display: none; }
+  /* Still too many (a phone upright with Online and the game's buttons): the icons closer still, the same height. */
+  #bar.packed { gap: 3px; padding: 0 4px; }
+  #bar.packed button, #bar.packed a.coffee { padding: 0 6px; }
 
   /* The game. The size and place of the canvas come from layout.js, as variables on the stage; they are !important
      so that a size SDL writes on the canvas itself cannot take their place. */
@@ -299,6 +302,14 @@
   #online-host-card input[readonly] { flex: 1; min-width: 0; width: 100%; }
   #online-host-card .row { gap: 8px; }
   /* Hosting from a phone (phonehost.js): marked Experimental, in amber beside the Early access badge. */
+  /* Open games (onlineui.js, features.js online-open-games): a row for each listed game, the whole row a button. */
+  #online-games-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+  #online-games-list .online-game { display: block; width: 100%; height: auto; text-align: left; padding: 10px 12px; line-height: 1.4;
+    background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm, 8px); color: var(--text); white-space: normal; }
+  #online-games-list .online-game b { font-weight: 600; }
+  #online-games-list .online-game span { display: block; color: var(--muted); font-size: 13px; }
+  @media (hover: hover) and (pointer: fine) { #online-games-list .online-game:hover { border-color: var(--accent); } }
+  #online-nick { flex: 1; min-width: 0; max-width: 260px; }
   #settings-online-body .online-experimental { background: color-mix(in srgb, #d29922 22%, transparent); color: #d29922; }
   .early-links { display: inline-flex; gap: 8px; align-items: center; margin-left: 4px; white-space: nowrap; }
   #sets-lib .lib-card { flex: none; width: 64px; height: 48px; border-radius: var(--r-sm); border: 1px solid var(--line);
@@ -319,12 +330,12 @@
   #sets:not([hidden]), #tactics:not([hidden]), .tab-saves { display: contents; }
   /* Saved games in tabs: Saves, Tactics, Databases (loader.js showSavesTab). A tab whose section is hidden (no game yet)
      is not offered, and with none but Saves there is no tab bar. */
-  #saves .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 10px; }
-  #saves .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; height: 36px; padding: 0 14px; color: var(--muted); }
-  #saves .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-  @media (hover: hover) and (pointer: fine) { #saves .tabs button:hover { color: var(--text); } }
-  #saves .tabs button:focus-visible { outline-offset: -2px; border-radius: var(--r-sm) var(--r-sm) 0 0; }
-  @media (pointer: coarse) { #saves .tabs button { height: 44px; } }
+  #saves .tabs, #online .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 10px; }
+  #saves .tabs button, #online .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; height: 36px; padding: 0 14px; color: var(--muted); }
+  #saves .tabs button[aria-selected="true"], #online .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  @media (hover: hover) and (pointer: fine) { #saves .tabs button:hover, #online .tabs button:hover { color: var(--text); } }
+  #saves .tabs button:focus-visible, #online .tabs button:focus-visible { outline-offset: -2px; border-radius: var(--r-sm) var(--r-sm) 0 0; }
+  @media (pointer: coarse) { #saves .tabs button, #online .tabs button { height: 44px; } }
   @media (max-width: 480px) { #saves .tabs button { padding: 0 8px; } }   /* three tabs in French or Portuguese on a phone */
   #saves:has(#tactics[hidden]) .tabs [data-tab="tactics"], #saves:has(#sets[hidden]) .tabs [data-tab="sets"] { display: none; }
   #saves:has(#tactics[hidden]):has(#sets[hidden]) .tabs { display: none; }
@@ -1020,6 +1031,9 @@
     <!-- Online play (onlineui.js): while this page hosts a game that is online, it opens the invite card again. -->
     <button id="online-invite-open" hidden aria-label="Invite" data-t-attr="aria-label">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.8-3.3 3.3-5.2 6.5-5.2s5.7 1.9 6.5 5.2M18.5 8v6M15.5 11h6"/></svg><span data-t>Invite</span></button>
+    <!-- Online play (onlineui.js): its own panel, Open games and Host and join; only where the server names a lobby. -->
+    <button id="online-open" hidden aria-label="Online" data-t-attr="aria-label">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3Z"/></svg><span data-t>Online</span></button>
     <button id="settings-open" aria-label="Settings" data-t-attr="aria-label">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg><span data-t>Settings</span></button>
     <button id="help-open" aria-label="Help" data-t-attr="aria-label">
@@ -1055,6 +1069,19 @@
   <input id="kbd" type="text" tabindex="-1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
     enterkeyhint="done" aria-label="Type into the game" data-t-attr="aria-label">
 
+  <!-- Online play (onlineui.js): Open games (features.js online-open-games, Club Legends first) and Host and join (the
+       host's link and code, joining by code, Friends on the PC game; it was Settings, Online). -->
+  <dialog id="online" aria-labelledby="online-title">
+    <h2 id="online-title" data-t>Online</h2>
+    <div class="tabs" role="tablist" aria-label="Online" data-t-attr="aria-label">
+      <button type="button" role="tab" id="online-tab-games" data-tab="games" aria-selected="true" aria-controls="online-games-panel" data-t>Open games</button><button type="button" role="tab" id="online-tab-play" data-tab="play" aria-selected="false" aria-controls="online-play-panel" tabindex="-1" data-t>Host and join</button>
+    </div>
+    <div class="dlg-body">
+    <div id="online-games-panel" role="tabpanel" aria-labelledby="online-tab-games"><div id="online-games-body"></div></div>
+    <div id="online-play-panel" role="tabpanel" aria-labelledby="online-tab-play" hidden><div id="settings-online-body"></div></div>
+    </div>
+    <div class="row dlg-foot"><span class="spacer"></span><button id="online-close" data-t>Close</button></div>
+  </dialog>
   <dialog id="saves" aria-labelledby="saves-title">
     <h2 id="saves-title" data-t>Saved games</h2>
     <div class="tabs" role="tablist" aria-label="Saved games" data-t-attr="aria-label">
@@ -1194,7 +1221,10 @@
     <div id="account-draw"></div>
     <p id="account-note" class="small" role="status"></p>
     </div>
-    <div id="settings-online-panel" role="tabpanel" aria-labelledby="settings-tab-online" hidden><div id="settings-online-body"></div></div>
+    <!-- Online play moved to its own button in the bar (the owner, 16 December 2026); this tab leads there. -->
+    <div id="settings-online-panel" role="tabpanel" aria-labelledby="settings-tab-online" hidden>
+      <p class="small" data-t>Online play has its own button in the bar now: Online. Host a game, join by code, or find an open game there.</p>
+      <p class="row"><button type="button" class="primary" id="settings-online-go" data-t>Open Online</button></p></div>
     <div id="settings-options" role="tabpanel" aria-labelledby="settings-tab-options" hidden>
     <h3 data-t>This page</h3>
     <p class="row lang-row"><label for="help-lang" data-t>Language</label> <select id="help-lang"></select></p>

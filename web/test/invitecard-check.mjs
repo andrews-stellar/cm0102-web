@@ -140,9 +140,9 @@ try {
   await host.p.waitForTimeout(2500);
   check('after a reconnect and resume, the card is not shown again', !(await visible(host.p, '#online-host-card')) && await visible(host.p, '#online-invite-open'));
 
-  // Settings, Online is as it was: its link and Copy link.
-  await host.p.click('#settings-open');
-  await host.p.click('#settings-tab-online');
+  // Online, Host and join (it was Settings, Online) is as it was: its link and Copy link.
+  await host.p.click('#online-open');
+  await host.p.click('#online-tab-play');
   await host.p.waitForTimeout(300);
   check('Settings, Online still has the link and Copy link', await host.p.locator('#online-link').inputValue() === link && await visible(host.p, '#online-copy'));
   const tab = await host.p.locator('#settings-online-body').innerText();
@@ -179,9 +179,9 @@ try {
   check('on the iPhone the card fits the screen\'s width', cbox && cbox.x >= 0 && cbox.x + cbox.width <= vw, JSON.stringify(cbox));
   await phone.p.click('#online-host-close');
   await shot(phone.p, 'invite-button-iphone-15');
-  // Settings, Online on the phone: its Share hands the sheet the same link.
-  await phone.p.click('#settings-open');
-  await phone.p.click('#settings-tab-online');
+  // Online, Host and join on the phone: its Share hands the sheet the same link.
+  await phone.p.click('#online-open');
+  await phone.p.click('#online-tab-play');
   await phone.p.waitForTimeout(300);
   await shot(phone.p, 'settings-online-iphone-15');
   await phone.p.click('#online-share');

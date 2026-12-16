@@ -1,0 +1,160 @@
+// Open games (features.js online-open-games, Club Legends first): a host lists its game in the lobby (online.mjs) for
+// anyone to find and join; the listing lives only while the host's heartbeat keeps it, and goes when the game is full,
+// ends, or the host stops hosting. The list pass (onlinepass.mjs) says the account may list.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import WebSocket from 'ws';
+import { createOnline, LIST_SECONDS, WRITE_LIMIT } from '../online.mjs';
+import { createOnlinePass, signPass, signListPass, verifyListPass, LIST_FEATURE } from '../onlinepass.mjs';
+
+const SECRET = 'a-test-secret-of-some-length';
+const SITE = 'https://cm0102.app';
+
+async function start(opts = {}) {
+  let t = opts.at ?? Date.parse('2026-12-16T18:00:00Z');
+  const online = createOnline({ secret: SECRET, origins: [SITE], trustProxy: false, log: () => {}, now: () => t, ...opts });
+  await new Promise((r) => online.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${online.server.address().port}`;
+  const call = async (method, path, body, headers = {}) => {
+    const res = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, headers: res.headers, body: await res.json().catch(() => null) };
+  };
+  return { online, base, call, tick: (ms) => { t += ms; }, now: () => t, stop: () => online.close() };
+}
+const game = (o = {}) => ({ gameId: 'save-0001-abc', name: 'Sunday League', hostName: 'PC-1', version: '0.8.1', database: '3.9.68',
+  season: 2001, day: '2001-07-14', humanClubs: ['Arsenal', 'Leeds'], freeSeats: 14, managersOnline: 2, ...o });
+function open(url, headers) {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(url, { headers });
+    ws.once('open', () => resolve({ ws, status: 101 }));
+    ws.once('unexpected-response', (_req, res) => resolve({ status: res.statusCode }));
+    ws.once('error', () => resolve({ status: 0 }));
+  });
+}
+// A hosted game whose host is connected to the relay (a listed game shows only then).
+async function hosted(s, sub = 'g1', o = {}) {
+  const { code, hostToken } = (await s.call('POST', '/v1/games', game({ hostPass: signPass(SECRET, sub, s.now()), ...o }))).body;
+  const host = await open(`${s.base.replace('http', 'ws')}/v1/games/${code}/relay?role=host&token=${hostToken}`, { Origin: SITE });
+  assert.equal(host.status, 101);
+  const auth = { Authorization: `Bearer ${hostToken}` };
+  return { code, hostToken, auth, host: host.ws, list: (nick = 'Kenny', sub2 = sub) => s.call('POST', `/v1/games/${code}/listing`, { nick, listPass: signListPass(SECRET, sub2, s.now()) }, auth) };
+}
+const openGames = async (s) => (await s.call('GET', '/v1/open-games', undefined, { Origin: SITE }));
+
+test('a listed game is in Open games with its nickname, clubs, database, date, places and PC flag; nothing else', async () => {
+  const s = await start();
+  try {
+    const a = await hosted(s, 'g1', { plainPc: true });
+    await hosted(s, 'g2', { gameId: 'save-0002-x' });           // open, not listed: never in the list
+    let r = await openGames(s);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.games, []);
+    assert.equal(r.headers.get('access-control-allow-origin'), SITE);
+    assert.equal((await a.list()).status, 200);
+    r = await openGames(s);
+    assert.deepEqual(r.body.games, [{ code: a.code, nick: 'Kenny', clubs: ['Arsenal', 'Leeds'], database: '3.9.68', season: 2001,
+      day: '2001-07-14', freeSeats: 14, plainPc: true, password: false, version: '0.8.1' }]);
+    // The game's own list (the game list's GET /v1/games) stays empty: games are private unless listed here.
+    assert.deepEqual((await s.call('GET', '/v1/games')).body.games, []);
+  } finally { s.stop(); }
+});
+
+test('listing: the host token and a list pass of the same account; a nickname, never an address', async () => {
+  const s = await start();
+  try {
+    const a = await hosted(s);
+    assert.equal((await s.call('POST', `/v1/games/${a.code}/listing`, { nick: 'Kenny', listPass: signListPass(SECRET, 'g1', s.now()) }, { Authorization: 'Bearer nope' })).body.error, 'not_host');
+    assert.equal((await s.call('POST', `/v1/games/${a.code}/listing`, { nick: 'Kenny' }, a.auth)).body.error, 'no_list_pass');
+    assert.equal((await a.list('Kenny', 'someone-else')).body.error, 'no_list_pass');
+    // A host pass is not a list pass (another key).
+    assert.equal((await s.call('POST', `/v1/games/${a.code}/listing`, { nick: 'Kenny', listPass: signPass(SECRET, 'g1', s.now()) }, a.auth)).body.error, 'no_list_pass');
+    assert.equal((await a.list('kenny@example.com')).body.error, 'name_not_allowed');
+    assert.equal((await a.list('f u c k')).body.error, 'name_not_allowed');
+    assert.equal((await a.list('x'.repeat(25))).body.error, 'bad_request');
+    assert.equal((await a.list('')).body.error, 'bad_request');
+    assert.deepEqual((await openGames(s)).body.games, []);
+    assert.equal((await s.call('POST', '/v1/games/ZZZZZZZZ/listing', { nick: 'Kenny' }, a.auth)).body.error, 'unknown_game');
+  } finally { s.stop(); }
+});
+
+test('the listing lives while the heartbeat keeps it, and goes when unlisted, full, away or closed', async () => {
+  const s = await start();
+  try {
+    const a = await hosted(s);
+    await a.list();
+    const beat = (body = {}) => s.call('POST', `/v1/games/${a.code}/heartbeat`, body, a.auth);
+    s.tick((LIST_SECONDS - 10) * 1000);
+    await beat();
+    s.tick((LIST_SECONDS - 10) * 1000);
+    assert.equal((await openGames(s)).body.games.length, 1, 'a heartbeat keeps it');
+    s.tick(11_000);
+    assert.equal((await openGames(s)).body.games.length, 0, 'no heartbeat for LIST_SECONDS: it goes');
+    await beat();
+    assert.equal((await openGames(s)).body.games.length, 1, 'the heartbeats come again: shown again');
+    await beat({ freeSeats: 0 });
+    assert.equal((await openGames(s)).body.games.length, 0, 'full: not shown');
+    await beat({ freeSeats: 3 });
+    assert.equal((await openGames(s)).body.games[0].freeSeats, 3, 'a place free again: shown');
+    assert.deepEqual((await s.call('DELETE', `/v1/games/${a.code}/listing`, undefined, { Authorization: 'Bearer nope' })).body.error, 'not_host');
+    assert.equal((await s.call('DELETE', `/v1/games/${a.code}/listing`, undefined, a.auth)).status, 200);
+    assert.equal((await openGames(s)).body.games.length, 0, 'unlisted');
+    await a.list();
+    a.host.close(1001);                                  // the host's relay connection drops: no one can join now
+    await new Promise((r) => a.host.once('close', r));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal((await openGames(s)).body.games.length, 0, 'host not connected: not shown');
+    const b = await hosted(s, 'g2', { gameId: 'save-0002-x' });
+    await b.list('Sam');
+    assert.equal((await openGames(s)).body.games.length, 1);
+    await s.call('DELETE', `/v1/games/${b.code}`, undefined, b.auth);
+    assert.equal((await openGames(s)).body.games.length, 0, 'the game closed');
+  } finally { s.stop(); }
+});
+
+test('listing is a write: an address that lists too often is refused for a minute', async () => {
+  const s = await start();
+  try {
+    const a = await hosted(s);
+    let took = 0;
+    for (let i = 0; i < WRITE_LIMIT + 5; i++) if ((await a.list()).status === 200) took++;
+    assert.equal(took, WRITE_LIMIT - 1);                // the register above was a write too
+    assert.equal((await a.list()).status, 503);
+    s.tick(61_000);
+    assert.equal((await a.list()).status, 200);
+  } finally { s.stop(); }
+});
+
+test('the list pass: its own key, for one account, out of date', () => {
+  const now = Date.parse('2026-12-16T18:00:00Z');
+  const lp = signListPass(SECRET, 'g1', now);
+  assert.match(lp, /^l1\./);
+  assert.ok(verifyListPass(SECRET, lp, now));
+  assert.equal(verifyListPass(SECRET, signPass(SECRET, 'g1', now), now), null);
+  assert.equal(verifyListPass('other', lp, now), null);
+  assert.equal(verifyListPass(SECRET, lp, now + 7 * 3600e3), null);
+});
+
+function fakeRes() {
+  return { status: 0, body: null, writeHead(st) { this.status = st; }, end(b) { this.body = b ? JSON.parse(b) : null; } };
+}
+test('/api/online/host-pass gives a list pass: a Club Legend while Open games is early, then every host', async () => {
+  let now = Date.parse('2026-12-16T18:00:00Z');
+  let level = 'legend', days = { 'online-play': '2026-12-01' };
+  const mod = createOnlinePass({ secret: SECRET, userOf: () => ({ sub: 'g1' }), levelOf: async () => level, early: { dates: async () => days }, now: () => now });
+  const ask = async () => { const res = fakeRes(); await mod.handle({ method: 'POST', resume() {} }, res, new URL('http://x/api/online/host-pass')); return res; };
+  assert.equal(LIST_FEATURE, 'online-open-games');
+  // No day yet (before its line is in features.js reaches the server): Club Legends only.
+  assert.ok(verifyListPass(SECRET, (await ask()).body.listPass, now));
+  level = 'squad';
+  let r = await ask();
+  assert.equal(r.status, 200);
+  assert.equal(r.body.listPass, undefined);
+  days = { ...days, 'online-open-games': '2026-12-30' };
+  assert.equal((await ask()).body.listPass, undefined);
+  level = 'legend';
+  assert.ok((await ask()).body.listPass);
+  level = 'squad';
+  now = Date.parse('2026-12-30T00:00:01Z');
+  r = await ask();
+  assert.ok(verifyListPass(SECRET, r.body.listPass, now), 'open: a member who hosts may list');
+});

@@ -122,10 +122,10 @@ try {
   const open = await until(() => relay.counts().games === 1, 240000, 'the restored game is open in the lobby');
   await shot(host, '2-manager-status');
   check(open && host.lines.some((l) => /lobby: this game hosts "Sunday"/.test(l)), 'the engine hosts the restored career');
-  await until(() => toasts.some((t) => /open online: Settings, Online has the invite link/.test(t)), 10000, 'a toast says the game is open and where its link is');
+  await until(() => toasts.some((t) => /open online: the Online button has the invite link/.test(t)), 10000, 'a toast says the game is open and where its link is');
   const code = open ? JSON.parse(relay.dump())[0].code : '';
-  await host.page.click('#settings-open');
-  await host.page.click('#settings-tab-online');
+  await host.page.click('#online-open');
+  await host.page.click('#online-tab-play');
   await wait(500);
   const text = await host.page.locator('#settings-online-body').innerText();
   check(code && text.includes(`?join=${code}`) || (await host.page.inputValue('#online-link').catch(() => '')).includes(`?join=${code}`), `Settings, Online has the invite link of ${code}`);

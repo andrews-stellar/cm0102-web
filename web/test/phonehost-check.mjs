@@ -98,9 +98,9 @@ async function open(device, me, { wakeLock = 'none', name = 'page', route = asyn
 }
 async function onlineText(p) {
   await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
-  if (!(await p.locator('#account[open]').count())) await p.click('#settings-open');
-  await p.waitForSelector('#account[open]');
-  await p.click('#settings-tab-online');
+  if (!(await p.locator('#online[open]').count())) await p.click('#online-open');   // the Online panel (it was Settings, Online)
+  await p.waitForSelector('#online[open]');
+  await p.click('#online-tab-play');
   await p.waitForTimeout(300);
   return {
     text: await p.locator('#settings-online-body').innerText(),
