@@ -14,6 +14,7 @@
 
 export const LH = { OK: 0, API_ERROR: 1, FULL_TODAY: 2, UNAVAILABLE: 3 };                      // win/lobby_http.h
 export const STATE = { NONE: 0, REGISTERING: 1, OPEN: 2, REFUSED: 3, FULL_TODAY: 4, UNAVAILABLE: 5, CLOSED: 6 };   // lobby.h
+export const TEST_MS = 8000;                                // the Network tab's Test: no answer within this, it ends
 export const NT = { NONE: 0, RUNNING: 1, NO_ADDRESS: 3, WORKS: 4, LOBBY_DOWN: 5, FULL_TODAY: 7 };   // net_errors.h NetTest
 export const RJ = { OK: 0, GONE: 1, VERSION: 2, PASSWORD: 3, ATTEMPTS: 4, FULL: 5, HOST_AWAY: 6, NAME: 7, FULL_TODAY: 8,
   RELAY_DOWN: 9, UNAVAILABLE: 10 };                                                             // win/relay.h
@@ -45,16 +46,16 @@ const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 // their own).
 export function createOnline({ base = '', site = globalThis.location?.origin ?? '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
   WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
-  log = () => {}, wakePongMs = WAKE_PONG_MS, storage = browserStorage(), listDefault = () => false } = {}) {
+  log = () => {}, testMs = TEST_MS, wakePongMs = WAKE_PONG_MS, storage = browserStorage(), listDefault = () => false } = {}) {
   const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {}, onJoinRefused: () => {},
-    onSaved: () => {}, listDefault };
-  let saveAsk = false, hostOff = false, test = { state: NT.NONE, ms: 0 };
+    onSaved: () => {}, listDefault, testLine: (ms) => `Lobby reachable (${ms} ms)` };
+  let saveAsk = false, hostOff = false, test = { state: NT.NONE, ms: 0 }, testTry = 0;
   const wsBase = () => cfg.base.replace(/^http/, 'ws').replace(/\/+$/, '');
   const api = (path) => `${cfg.base.replace(/\/+$/, '')}${path}`;
 
-  async function call(method, path, { token, body } = {}) {
+  async function call(method, path, { token, body, signal } = {}) {
     try {
-      const res = await fetch(api(path), { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}),
+      const res = await fetch(api(path), { method, signal, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined, keepalive: method === 'DELETE' });
       const text = await res.text();
       if (res.headers.get('x-bosman-api') !== '1') return { result: /error code: 1027/.test(text) ? LH.FULL_TODAY : LH.UNAVAILABLE, text };
@@ -565,18 +566,29 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     // The Options box's Network tab (win/options_screen.c, through net_lobby.c and net_test.c): the game code's link,
     // as Online -> Host and join gives it (onlineui.js inviteUrl), and its Test: the browser's own lobby answers.
     inviteLink: (code) => (site && CODE_RE.test(String(code)) ? `${site.replace(/\/+$/, '')}/?join=${code}` : ''),
+    // A try that has no answer within testMs ends as "the lobby does not answer", so Test can run again (the owner,
+    // 16 December 2026): the timer ends it even where a stalled fetch ignores the abort, and a late answer of an
+    // ended try changes nothing.
     testStart() {
       if (test.state === NT.RUNNING) return;
       if (!cfg.base) { test = { state: NT.NO_ADDRESS, ms: 0 }; return; }
       test = { state: NT.RUNNING, ms: 0 };
-      const t0 = now();
-      call('GET', '/v1/health').then((r) => {
-        test = r.result === LH.OK ? { state: NT.WORKS, ms: Math.max(0, now() - t0) }
-          : { state: r.result === LH.FULL_TODAY ? NT.FULL_TODAY : NT.LOBBY_DOWN, ms: 0 };
-        log(`online: connection test: ${r.result === LH.OK ? `works (${test.ms} ms)` : `failed (${r.result})`}`);
+      const n = ++testTry, t0 = now(), abort = typeof AbortController === 'function' ? new AbortController() : null;
+      const end = (state, ms, why) => {
+        if (n !== testTry || test.state !== NT.RUNNING) return;
+        clearTimeout(timer);
+        test = { state, ms };
+        log(`online: connection test: ${state === NT.WORKS ? `works (${ms} ms)` : `failed (${why})`}`);
+      };
+      const timer = setTimeout(() => { abort?.abort(); end(NT.LOBBY_DOWN, 0, `no answer in ${testMs} ms`); }, testMs);
+      call('GET', '/v1/health', { signal: abort?.signal }).then((r) => {
+        if (r.result === LH.OK) end(NT.WORKS, Math.max(0, now() - t0));
+        else end(r.result === LH.FULL_TODAY ? NT.FULL_TODAY : NT.LOBBY_DOWN, 0, r.result);
       });
     },
-    testState: () => ({ ...test }),
+    // line: the page's own words for a success ("Lobby reachable": the Test checks the lobby, not the connection used
+    // to play); '' for the rest, which the engine words (net_errors.c net_test_text).
+    testState: () => ({ ...test, line: test.state === NT.WORKS ? String(cfg.testLine(test.ms) ?? '') : '' }),
     lobbyState: () => ({ state: host.state, code: host.code, token: host.token, refusal: host.refusal }),
     lobbyGameFetch(code) { gameFetch(code, code ? 'game' : 'list'); },
     lobbyGameTake(list) { const k = list ? 'list' : 'game', a = fetched[k]; fetched[k] = null; return a; },

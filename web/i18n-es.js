@@ -1693,4 +1693,5 @@ export default {
   "The saves in the cloud did not load.": "Las partidas de la nube no se cargaron.",
   "The tactics in the cloud did not load.": "Las tácticas de la nube no se cargaron.",
   "The data sets in the cloud did not load.": "Las bases de datos de la nube no se cargaron.",
+  "Lobby reachable ({ms} ms)": "Lobby accesible ({ms} ms)",
 };

@@ -1693,4 +1693,5 @@ export default {
   "The saves in the cloud did not load.": "De gemte spil i skyen blev ikke indlæst.",
   "The tactics in the cloud did not load.": "Taktikkerne i skyen blev ikke indlæst.",
   "The data sets in the cloud did not load.": "Datasættene i skyen blev ikke indlæst.",
+  "Lobby reachable ({ms} ms)": "Lobbyen kan nås ({ms} ms)",
 };

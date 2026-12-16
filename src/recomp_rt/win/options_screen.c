@@ -597,7 +597,12 @@ static void test_row(int y, uint32_t green, uint32_t light)
     int ms;
     NetTest t = net_test_state(&ms);
     char line[200];
-    if (test_asked && t != NT_NONE) net_test_text(line, sizeof line, t, ms);
+    if (test_asked && t != NT_NONE) {
+#ifdef __EMSCRIPTEN__
+        if (t != NT_WORKS || !net_test_page_line(line, sizeof line))   /* the browser's words (net_test.c) */
+#endif
+        net_test_text(line, sizeof line, t, ms);
+    }
     else if (!net_lobby_host_line(line, sizeof line)) snprintf(line, sizeof line, "Checks the lobby and the relay");
     test_built = test_asked && t == NT_RUNNING;
     if (t == NT_RUNNING && test_asked) current(a, 1, "Test");

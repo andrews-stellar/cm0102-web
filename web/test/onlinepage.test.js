@@ -413,3 +413,38 @@ test('owner: the Network tab\'s Test checks the browser\'s own lobby', async () 
   none.testStart();
   assert.equal(none.testState().state, NT.NO_ADDRESS);
 });
+
+// The owner, 16 December 2026: a stalled /v1/health left the Test on "Testing" and blocked another try. The Test ends
+// after its timeout with a result that lets it run again, and a late answer of the old try changes nothing. Its
+// success line is "Lobby reachable" (the page's language): it checks the lobby, not the connection used to play.
+test('owner: the Network tab\'s Test ends after its timeout, and can run again', async () => {
+  const signals = [];
+  let answer = null;
+  const fetch = (url, o) => { signals.push(o.signal); return new Promise((resolve) => { answer = resolve; }); };   // never aborts
+  const p = createOnline({ base: 'https://online.example', fetch, testMs: 40 });
+  p.testStart();
+  assert.equal(p.testState().state, NT.RUNNING);
+  await until(() => p.testState().state !== NT.RUNNING, 1000);
+  assert.equal(p.testState().state, NT.LOBBY_DOWN);
+  assert.equal(signals[0]?.aborted, true);
+  p.testStart();                                                                  // a second try starts
+  assert.equal(p.testState().state, NT.RUNNING);
+  answer(new Response('{"ok":true}', { headers: { 'x-bosman-api': '1' } }));     // the second try's answer
+  await until(() => p.testState().state !== NT.RUNNING, 1000);
+  assert.equal(p.testState().state, NT.WORKS);
+});
+
+test('owner: the Test\'s success line says "Lobby reachable", in the page\'s words', async () => {
+  const ok = async () => new Response('{"ok":true}', { headers: { 'x-bosman-api': '1' } });
+  let t = 1000;
+  const p = createOnline({ base: 'https://online.example', fetch: async () => { t += 12; return ok(); }, now: () => t });
+  p.testStart();
+  await until(() => p.testState().state === NT.WORKS);
+  assert.equal(p.testState().line, 'Lobby reachable (12 ms)');
+  p.configure({ testLine: (ms) => `Lobby DE (${ms})` });
+  assert.equal(p.testState().line, 'Lobby DE (12)');
+  const down = createOnline({ base: 'https://online.example', fetch: async () => { throw new Error('x'); } });
+  down.testStart();
+  await until(() => down.testState().state !== NT.RUNNING);
+  assert.equal(down.testState().line, '');                                       // the engine's own line for the rest
+});

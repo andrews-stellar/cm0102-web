@@ -67,6 +67,11 @@ typedef enum {
  * net_test_state gives NT_RUNNING until it ends, then its result, and NT_NONE before the first test. */
 void net_test_start(int online, const char *base);
 NetTest net_test_state(int *ms);
+#ifdef __EMSCRIPTEN__
+/* The browser: the page's own line of the Test's success ("Lobby reachable", in the page's language), in code page
+ * 1252; 0 when the page has none (the engine's net_test_text words it then). */
+int net_test_page_line(char *out, unsigned room);
+#endif
 
 /* The result line of the connection test. ms: the time of the lobby's answer, for NT_WORKS. */
 void net_test_text(char *out, size_t room, NetTest t, int ms);

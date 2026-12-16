@@ -74,6 +74,7 @@ static void test_thread(void *unused)
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "cp1252.h"
 
 EM_JS(void, js_test_start, (void), {
     const o = Module['cmOnline'];
@@ -88,6 +89,24 @@ EM_JS(int, js_test_state, (int *ms), {
 });
 
 static int web_off;                                     /* the last Test found Online play off */
+
+/* The page's line of a success (web/online.js testState line: "Lobby reachable (<ms> ms)" in the page's language), in
+ * code page 1252 for the game's box; 0 when the page has none. */
+EM_JS(int, js_test_line, (char *out, int room), {
+    const o = Module['cmOnline'];
+    const l = o && o.testState ? o.testState().line || "" : "";
+    if (!l) return 0;
+    stringToUTF8(l, out, room);
+    return 1;
+});
+
+int net_test_page_line(char *out, unsigned room)
+{
+    char utf8[400];
+    if (web_off || !room || !js_test_line(utf8, (int)sizeof utf8)) return 0;
+    cp1252_from_utf8(out, room, utf8);
+    return 1;
+}
 
 void net_test_start(int online, const char *base)
 {

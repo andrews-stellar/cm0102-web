@@ -1693,4 +1693,5 @@ export default {
   "The saves in the cloud did not load.": "Sparfilerna i molnet laddades inte.",
   "The tactics in the cloud did not load.": "Taktikerna i molnet laddades inte.",
   "The data sets in the cloud did not load.": "Dataseten i molnet laddades inte.",
+  "Lobby reachable ({ms} ms)": "Lobbyn kan nås ({ms} ms)",
 };

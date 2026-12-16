@@ -2715,6 +2715,8 @@ function mountOnline(info) {
   online = createOnline({ base: info.online ?? '', version: info.release ?? '', log,
     hostPass: () => fetchHostPass() });
   online.configure({ enabled: Boolean(info.online) });
+  // The Network tab's Test (Options box): its success line in the page's language (the engine's box draws it).
+  online.configure({ testLine: (ms) => t('Lobby reachable ({ms} ms)', { ms }) });
   // A host who closes the tab or leaves the page ends the game at once (review C145): the lobby entry goes (a DELETE with
   // keepalive) and the relay connection closes normally, so the friends get "the host left" and not ten minutes of the
   // host away. A phone that switches apps fires no pagehide: its game waits for it (the relay's host away).
