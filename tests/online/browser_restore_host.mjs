@@ -124,7 +124,7 @@ try {
   check(open && host.lines.some((l) => /lobby: this game hosts "Sunday"/.test(l)), 'the engine hosts the restored career');
   await until(() => toasts.some((t) => /open online: the Online button has the invite link/.test(t)), 10000, 'a toast says the game is open and where its link is');
   const code = open ? JSON.parse(relay.dump())[0].code : '';
-  await host.page.click('#online-open');
+  if (!(await host.page.locator('#online[open]').count())) await host.page.click('#online-open');   // it opens by itself once a hosted game is online
   await host.page.click('#online-tab-play');
   await wait(500);
   const text = await host.page.locator('#settings-online-body').innerText();
