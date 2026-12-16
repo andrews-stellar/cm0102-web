@@ -6,6 +6,8 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <stdint.h>
 
 static int fails;
 static void check(int got, int want, const char *what)
@@ -35,5 +37,25 @@ int main(void)
     name("", "Network Game (online)", "Network Game");
     char small[8], c[64];
     check(online_save_names("Sunday", small, sizeof small, c, sizeof c), 0, "no room: no name");
+    /* C180: Exit Game's "Save Game Before Exit" (0x762b9e..0x762be4, 0x762a08) reads the save flag 0xdd7130, the save
+     * date 0xdd70a0 and the changed flag 0xa801bc; save_game_data 0x82e430 sets the first two and clears the third
+     * (0x82f699..0x82f6aa). The online save keeps all three as they were; a load of the online save asks at Exit. */
+    uint8_t *mem = calloc(1, 0xdd7200);
+    if (!mem) return 1;
+    mem[0xa801bc] = 1;                                   /* the player changed something (0x6b60b2) */
+    memset(mem + 0xdd70a0, 0x11, 8);
+    mem[0xdd7130] = 1;
+    ExitAsk k;
+    exit_ask_keep(mem, &k);
+    mem[0xa801bc] = 0;                                   /* what save_game_data does */
+    memset(mem + 0xdd70a0, 0x22, 8);
+    mem[0xdd7130] = 1;
+    exit_ask_put(mem, &k);
+    check(mem[0xa801bc], 1, "C180: the changed flag 0xa801bc is as before the online save");
+    check(mem[0xdd70a0] == 0x11 && mem[0xdd70a7] == 0x11, 1, "the save date is as before the online save");
+    mem[0xa801bc] = 0;                                   /* load_game_data clears it (0x82cd74) */
+    exit_ask_after_online_load(mem);
+    check(mem[0xa801bc], 1, "C180: after a load of the online save, Exit Game asks (0xa801bc = 1)");
+    free(mem);
     return fails ? 1 : 0;
 }

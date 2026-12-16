@@ -164,7 +164,7 @@ try {
   await shot(host, '4-resume-box');
   if (offered) await host.page.click('#online-resume-go');
   await until(() => host.lines.some((l) => /play: .*the file is Mine \(online\)\.sav/.test(l)), 120000, 'the resume takes the newer save, the online one');
-  await until(() => host.lines.some((l) => /the game's file name is Mine again/.test(l)), 300000, 'the restored game names the career\'s own save again');
+  await until(() => host.lines.some((l) => /the game's file name is Mine again; Exit Game asks to save/.test(l)), 300000, 'the restored game names the career\'s own save again, and Exit Game asks to save (C180)');
   const back = await until(() => gameOf()?.host === true, 300000, 'the game is hosted again');
   check(back && gameOf()?.code === code, `the same code (${gameOf()?.code})`);
   await shot(host, '5-resumed');
