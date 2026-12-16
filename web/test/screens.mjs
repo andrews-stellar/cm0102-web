@@ -86,7 +86,7 @@ const crooked = [];
 async function walk(kind, options) {
   const ctx = await browser.newContext(options);
   // Online, Open games: one listed game with a long nickname and clubs, the page's own version.
-  const release = (await (await fetch(`${BASE}/files.json`)).json()).release ?? '';
+  const info = await (await fetch(`${BASE}/files.json`)).json(), release = info.play || info.release || '';   // online.js onlineVersion
   await ctx.route('https://online.example.com/**', (r) => (r.request().url().endsWith('/v1/open-games')
     ? r.fulfill({ status: 200, contentType: 'application/json', headers: { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' },
       body: JSON.stringify({ games: [{ code: 'K7M2Q9RT', nick: 'Kenny from Kirkcaldy', clubs: ['Wolverhampton Wanderers', 'Sheffield Wednesday'], database: '3.9.68',

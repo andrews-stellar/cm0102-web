@@ -362,7 +362,8 @@ int hn_plain(hn_sock s)
     return v && v->link > 0 ? js_link_plain(v->link) : 0;
 }
 
-/* The version of the join check and the lobby (net_lobby.c): the site's release, which the page gives, in the
+/* The version of the join check and the lobby (net_lobby.c): the version of online play (server.mjs playVersionOf: the
+ * game's release and the engines, not the page files), which the page gives, in the
  * lobby's alphabet (0-9 A-Z a-z . + -, at most 24). NULL when the page gives none. */
 const char *hn_web_version(void)
 {

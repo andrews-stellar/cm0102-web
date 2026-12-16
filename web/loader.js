@@ -21,7 +21,7 @@ import { createSetSync, listDataSets } from './datasets.js';
 import { createCloudSync, downloadCloudSave, keepInCloud, legalLinks, mountAccount, plansHtml, tidyCopies } from './account.js';
 import { inviteKind, keptAccess, scoutAccess } from './scout.js';
 import { badgeHtml, earlyState, lockedHtml } from './early.js';
-import { createOnline, fetchHostPass } from './online.js';
+import { createOnline, fetchHostPass, onlineVersion } from './online.js';
 import { mountOnlineUi } from './onlineui.js';
 import { phoneKind } from './phonehost.js';
 import { mountGameColours } from './gamecolours.js';
@@ -42,7 +42,7 @@ import { storageCopiesFiles, sweepDisk } from './disk.js';
 import { mountAnswers } from './answers.js';
 import { mountReport, watchSaveInPlay } from './report.js';
 import { mountPlay } from './play.js';
-import { reloadForNewer, watchRelease } from './release.js';
+import { reloadForNewer, serverPlay, updateAsk, watchRelease } from './release.js';
 import { watchProgress } from './progress.js';
 import { createTacticSync } from './tacticsync.js';
 import { mountDraw } from './drawui.js';
@@ -2274,16 +2274,30 @@ function runEngine(files, info) {
       mountTacticsPanel({ FS, sync, log, cloud: () => tacticSync });
       // A new version on the server (release.js): a button in the bar loads it the way Restart Game does, the saves
       // stored first; with a game in play the page asks first. The page never loads it by itself.
-      watchRelease({ current: info?.release, onNew: (release) => {
-        log(`page: a new version is out (${release}; this page runs ${info.release})`);
+      let newPlay = '';                                 // the new version's version of online play (version.json play)
+      watchRelease({ current: info?.release, onNew: (release, play) => {
+        newPlay = play;
+        log(`page: a new version is out (${release}, online play ${play || '?'}; this page runs ${info.release}, online play ${onlineVersion(info) || '?'})`);
         $('update').hidden = false;
         toast(t('A new version of the game is out. Press New version at the top when it suits you: your saves are stored first.'), { ms: 10000 });
       } });
-      $('update').onclick = () => {
+      // A tab hosting an online game always asks (release.js updateAsk): the reload ends the game for the friends in it.
+      const updateQuestion = {
+        'host-same': () => t('Reloading ends your online game for your friends. Online play does not need this new version: you can finish the game first and load it after. What you did since your last save is lost. Load the new version now?'),
+        'host-new': () => t('Reloading ends your online game for your friends. Online play needs this new version: after the reload, host the game again, and your friends reload the page to join. What you did since your last save is lost. Load the new version now?'),
+        host: () => t('Reloading ends your online game for your friends. What you did since your last save is lost. Load the new version now?'),
+        game: () => t('Load the new version now? The game in play closes: what you did since your last save is lost.'),
+      };
+      $('update').onclick = async () => {
         if (!running) { leaving = true; location.reload(); return; }
         // An engine without rt_web_in_game (before Play) cannot say: it asks, as for a game in play.
         const inGame = typeof M._rt_web_in_game === 'function' ? M._rt_web_in_game() : true;
-        if (inGame && !confirm(t('Load the new version now? The game in play closes: what you did since your last save is lost.'))) return;
+        const hosting = Boolean(online?.hosting());
+        // A host: the server's play now, not the first new release's (review C178: a second deploy may have changed it).
+        if (hosting) newPlay = await serverPlay();
+        const ask = updateAsk({ hosting, inGame, play: info?.play ?? '', newPlay });
+        if (ask && !confirm(updateQuestion[ask]())) return;
+        if (ask?.startsWith('host')) log(`page: New version while hosting (${ask}): the host chose to load it`);
         M.rtRestart();
       };
       checkSpace();
@@ -2731,11 +2745,13 @@ function mountOnline(info) {
   // through this. It is on where the server names a lobby (CM_ONLINE_URL). Joining a friend's game is free for every
   // player; hosting is for members, and for Club Legends while it is early (onlineui.js hostAccess; the server's host
   // pass says the same). ?join=<code> opens a friend's invite: the game walks its own screens to the game (win/invite.c).
-  online = createOnline({ base: info.online ?? '', version: info.release ?? '', log,
+  online = createOnline({ base: info.online ?? '', version: onlineVersion(info), log,
     hostPass: () => fetchHostPass() });
   online.configure({ enabled: Boolean(info.online) });
   // The Network tab's Test (Options box): its success line in the page's language (the engine's box draws it).
   online.configure({ testLine: (ms) => t('Lobby reachable ({ms} ms)', { ms }) });
+  // A join refused for another version (a tab of another engine): the game's box says it in the page's language.
+  online.configure({ versionLine: () => t("The host and you run different versions of the site's game. Reload the page, then join again. If it still does not work, the host should reload the page and host the game again.") });
   // A host who closes the tab or leaves the page ends the game at once (review C145): the lobby entry goes (a DELETE with
   // keepalive) and the relay connection closes normally, so the friends get "the host left" and not ten minutes of the
   // host away. A phone that switches apps fires no pagehide: its game waits for it (the relay's host away).

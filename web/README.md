@@ -1390,7 +1390,9 @@ band in six leagues, three seeds each).
   deploy that changes neither keeps it. The page asks every 10 minutes and when it comes back into view; when the
   release changed, a New version button shows in the bar, with one message. It loads the page the way Restart Game
   does (the saves stored first; with a game in play the page asks first). The page never loads itself: a player in the
-  middle of a match decides when.
+  middle of a match decides when. A tab hosting an online game always asks first (`updateAsk`): the reload ends the
+  game for the friends in it, and `/version.json` `play` (the version of online play) tells the host whether online
+  play needs the new version (a page-only deploy: no, finish the game first; an engine: yes, host again after).
 
 ### Look and feel
 
@@ -2241,7 +2243,13 @@ them and sends clicks. In the browser the network under it is new:
   (the original's loopback test passes), relay links that the page holds, and no UDP that leaves the tab. The lobby
   (`win/lobby.c`, its browser half) and the relay (`win/relay_web.c`) have no threads: they hand their work to the page.
   The PC's code above them (`net_core.c`: the join check, the framing, the click rule; `net_lobby.c`; `invite.c`) is the
-  same. The version of the join check is the site's release (`files.json` `release`), so both pages run one engine.
+  same. The version of the join check is the version of online play (`files.json` `play`, server.mjs `playVersionOf`):
+  the game's release and the engines' builds, not the page files, so a page-only deploy keeps running games joinable
+  and both tabs of a game run one engine (JSPI and Asyncify of one build play together: the same C code, only the wait
+  for the browser differs). A tab of another engine is refused before it joins, in the page's words (`online.js`
+  `versionLine`): the host and you run different versions of the site's game, reload the page. An engine deploy still
+  ends the joins to games hosted before it (the host reloads and hosts again); a page of before this change sends the
+  site's release, which never matches, so it gets the same refusal (its own older words), never a desync.
 - **The page** (`online.js`, `Module.cmOnline`): the lobby's calls with the host pass (`/api/online/host-pass`), the
   heartbeat, the relay's WebSockets and their batches, and a host's resume after its connection broke (a phone that
   switched apps: the relay keeps the human managers up to 10 minutes). The engine only pulls from it; it never calls the
