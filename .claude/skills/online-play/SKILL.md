@@ -12,7 +12,7 @@ play's relay". This skill is the map, the order of a deploy and the traps.
 
 | Piece | Where | Does |
 |---|---|---|
-| The page | `web/online.js` (`Module.cmOnline`), `web/onlineui.js` (the bar's Online window: Open games, Host and join, the invite card), `web/phonehost.js` | the lobby's calls, heartbeat, relay WebSockets, resume; the engine only pulls from it |
+| The page | `web/online.js` (`Module.cmOnline`), `web/onlineui.js` (the bar's Online window: Open games, Host and join with the host's invite: code, link, Copy, Share; the Online button shows a dot while hosting), `web/phonehost.js` | the lobby's calls, heartbeat, relay WebSockets, resume; the engine only pulls from it |
 | The site server | `web/server.mjs`, `web/onlinepass.mjs` (`POST /api/online/host-pass`, list pass `l1.…`), `CM_ONLINE_URL` shown as `online` in `files.json` | who may host or list; without `CM_ONLINE_URL` online play is off |
 | Lobby and relay | `web/online.mjs`, Fly app `cm0102-online` (`web/deploy/online/`) | game codes, Open games list, the relay between host and managers; one machine, games live in memory |
 | CM01/02.app Link | `desktop/` (`link-v<version>` releases, `web/linkdownload.mjs`) | a friend on the standard PC game 3.9.68 joins through the same API |
@@ -36,8 +36,8 @@ play's relay". This skill is the map, the order of a deploy and the traps.
 ## Who may do what
 
 Hosting: `online-play` (Club Legends first, then members: Squad Player and higher). Joining: free. Keys in
-`web/features.js`: `online-play`, `online-plain-pc`, `online-phone-host`, `online-open-games` (the bar's Online button
-and the Open games tab). The host pass and the list pass check the same on the server; the engine refuses Start Network
+`web/features.js`: `online-play`, `online-plain-pc`, `online-phone-host`, `online-open-games` (the Open games tab only; the bar's Online
+button shows to everyone where a lobby is named, so a free player can still join by code: never gate the button). The host pass and the list pass check the same on the server; the engine refuses Start Network
 Game to a player who may not host (`net_web.c`). A new part of online play is a new feature: skill `early-access`.
 
 ## Deploy order
@@ -52,12 +52,13 @@ Game to a player who may not host (`net_web.c`). A new part of online play is a 
 5. `CM_ONLINE_SECRET` is the same on `cm0102-web`, `cm0102-web-preview` and `cm0102-online`. **Only the owner sets it,
    in his own terminal**: never through a session, never in chat. It cannot be read back, so a new preview means
    setting it again on all three.
-6. `curl https://online.cm0102.app/v1/health` answers `{"ok":true,"api":1}`.
+6. `web/deploy/README.md`'s preview setup does not set `CM_ONLINE_SECRET` or `CM_ONLINE_URL` on `cm0102-web-preview`; without them the preview gives no host pass and names no lobby. The owner sets both in his own terminal, the secret again on all three apps.
+7. `curl https://online.cm0102.app/v1/health` answers `{"ok":true,"api":1}`.
 
 ## Checks (skill `web-checks`)
 
 `npm test` (online, onlinepage, opengames, opengamespage, phonehost tests); `online-check.mjs` (the window, the gates);
-`invitecard-check.mjs` (laptop and iPhone 15); `phonehost-check.mjs`; `tour-check.mjs` (its "no storage" case);
+`invitecard-check.mjs` (the host's invite, laptop and iPhone 15); `phonehost-check.mjs`; `tour-check.mjs` (its "no storage" case);
 `tests/online/browser_two_pages.mjs` (a real engine, by hand).
 
 ## Traps
