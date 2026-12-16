@@ -78,3 +78,18 @@ test('C171: storage that throws: no note, no throw', () => {
   assert.equal(rp.pending(), null);
   assert.equal(createReloadPause({ online, allowed: () => { throw new Error('no account'); }, storage: null }).pageHide(), false);
 });
+
+test('restoreNetworkGame: the shared entry point asks the engine, and its end comes back once', async () => {
+  const { restoreNetworkGame } = await import('../reloadpause.js');
+  assert.equal(restoreNetworkGame({ module: {}, career: 'Sunday', game: 'Sunday' }), -2);   // an engine without the walk
+  const calls = [], ends = [];
+  const M = { _rt_web_play_network: () => {}, ccall: (name, ret, types, args) => { calls.push([name, ...args]); return -1; } };
+  assert.equal(restoreNetworkGame({ module: M, career: 'Sunday', game: 'Sunday League', onEnd: (c) => ends.push(c) }), -1);
+  assert.deepEqual(calls, [['rt_web_play_network', 'Sunday', 'Sunday League']]);
+  M.rtResume(0);
+  assert.deepEqual(ends, [0]);
+  assert.equal(M.rtResume, null);
+  const refused = { _rt_web_play_network: () => {}, ccall: () => 8 };
+  assert.equal(restoreNetworkGame({ module: refused, career: 'Sunday', game: 'Sunday' }), 8);
+  assert.equal(refused.rtResume, null);
+});

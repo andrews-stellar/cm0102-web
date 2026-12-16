@@ -67,3 +67,25 @@ export function createReloadPause({ online, allowed = () => false, storage = bro
   }
   return { tick, saved, pageHide, pending, clear, state, on: () => on };
 }
+
+// Host a saved career again (the shared entry point: Resume your online game here, My games' "Host again",
+// docs/specs/2026-12-16-online-my-games.md). The engine restores it on the original's own screens: start screen,
+// Network Play, Restore Network Game, the game's name, Next, the save, Ok (win/play.c win_play_network,
+// rt_web_play_network), from the newer of "<career> (online).sav" and "<career>.sav". The restored game then registers
+// as any hosted game: online.js lobbyHost takes the career's stored code and token (cm0102-online-codes, by game name and
+// database), with C170's rule (a code that was in Open games only for a hosting that is listed too).
+//   module: the engine's Module. career: the career's file name (with or without .sav or " (online)"). game: the network
+//   game's name to type (at most 49 bytes). onEnd(code): the walk's end, 0 when the game loads the save, else play.c's
+//   PLAY_* code (9 neither save is there, 10 no Network Play). Returns -1 when the walk is on its way, else why not at
+//   once (PLAY_* code; -2: this engine has no such walk).
+export function restoreNetworkGame({ module, career, game, onEnd = () => {} }) {
+  const M = module;
+  if (typeof M?._rt_web_play_network !== 'function' || typeof M?.ccall !== 'function') return -2;
+  // play.js's Module.rtPlay hands a walk it did not ask for to Module.rtResume.
+  M.rtResume = (end) => { M.rtResume = null; try { onEnd(end); } catch { /* the caller's own */ } };
+  let code;
+  try { code = M.ccall('rt_web_play_network', 'number', ['string', 'string'], [String(career ?? ''), String(game ?? '')]); } catch { code = -2; }
+  if (code !== -1) M.rtResume = null;
+  return code;
+}
+

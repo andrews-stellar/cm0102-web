@@ -248,3 +248,23 @@ and 3b need the engine build and game files for their checks.
 - **Tests**: `web/test/online.test.js` (relay), `onlinepage.test.js` (page against the relay), `reloadpause.test.js`,
   `tests/leavesave/test_leave_save.c`, `web/test/online-check.mjs` (the line, the locked line, the box), and the real
   engine `tests/online/browser_reload_resume.mjs` (restore, online save, reload, the box, the same code, the friend back).
+
+## 10. The shared entry point: host a saved career again
+
+For "Resume your online game" here and My games' "Host again" (docs/specs/2026-12-16-online-my-games.md):
+
+```js
+import { restoreNetworkGame } from './reloadpause.js';
+const code = restoreNetworkGame({ module: window.Module, career, game, onEnd });
+```
+
+- `career`: the career's file name (with or without `.sav` or ` (online)`); `game`: the network game's name to type
+  (at most 49 bytes). The engine (`win/play.c` `rt_web_play_network`) restores the newer of `<career> (online).sav` and
+  `<career>.sav` on Network Play, Restore Network Game, from the start screen (with a game in play it refuses: restart
+  first, as Play does).
+- Returns -1 when the walk is on its way; else why not at once: play.c's `PLAY_*` (1 letters, 2 too long, 3 a game in
+  play, 8 another walk runs), or -2 when the engine has no such walk. `onEnd(code)`: 0 when the game loads the save,
+  else `PLAY_*` (4 no start screen, 5/6 a screen or the entry did not take it, 9 neither save is there, 10 no Network Play).
+- The code: nothing to pass. The restored game registers as any hosted game, and `online.js` `lobbyHost` takes the
+  career's stored code and token (`cm0102-online-codes`, by game name and database) with C170's rule; the relay gives
+  back a code whose game it still holds (4006 to its old friends, who join again).
