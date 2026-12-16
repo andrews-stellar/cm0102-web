@@ -186,6 +186,15 @@ try {
       // and another limit go with the next listing; unticked, it is unlisted.
       listed = `${await p.locator('#online-list-state').innerText()} | ${await p.locator('#online-list').isChecked()} |`;
       if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: resolve(SHOTS, `online-hosting-${name}-default.png`) }); }
+      if (list === 'unlist-fails') {
+        // The lobby does not take the unlist (its DELETE fails): never "Not listed" before it does (the owner's report).
+        await p.click('#online-list');
+        await p.waitForTimeout(300);
+        listed += ` ${await p.locator('#online-list-state').innerText()} |`;
+        await p.waitForTimeout(15000);                  // the tries after 1, 3 and 9 s
+        listed += ` ${await p.locator('#online-list-state').innerText()} | retry ${await p.isVisible('#online-list-retry')}`;
+        if (SHOTS) await p.screenshot({ path: resolve(SHOTS, `online-hosting-${name}-stuck.png`) });
+      }
       if (list === 'change') {
         await p.fill('#online-nick', 'Kenny');
         await p.locator('#online-nick').blur();
@@ -218,6 +227,11 @@ try {
     listing.listBodies.some((b) => /"nick":"Kenny"/.test(b) && /"max":4/.test(b)) && listing.listBodies.at(-1)?.startsWith('DELETE')
     && /Not listed: only friends with your link or code can join/.test(listing.listed), `${listing.listed} / ${listing.listBodies.join(',')}`);
   check('Open games, a host: how to remove a player (Kick on the Network tab)', /Network tab, Kick/.test(listing.text));
+  const unlistFails = await hosting('open-games-unlist-fails', { list: 'unlist-fails', pass: json(200, { pass: 'p', listPass: 'l', expireSeconds: 3600 }),
+    lobby: (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 503, contentType: 'application/json', headers: { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' }, body: '{"error":"unavailable"}' }) : lobbyOk(r)) });
+  check('Open games, unticked while the lobby does not take it: removing, then still listed with Try again, never not listed',
+    /Removing your game from Open games/.test(unlistFails.listed) && /Still listed in Open games/.test(unlistFails.listed) && /retry true/.test(unlistFails.listed)
+    && !/Not listed/.test(unlistFails.listed) && unlistFails.listBodies.filter((b) => b.startsWith('DELETE')).length === 4, `${unlistFails.listed} / ${unlistFails.listBodies.length}`);
   const career = await hosting('open-games-career', { list: true, clubs: ['Arsenal', 'Leeds'], pass: json(200, { pass: 'p', listPass: 'l', expireSeconds: 3600 }), lobby: lobbyOk });
   check('Open games, a career with other human managers: not listed by default, and the line says why',
     /keeps places for its human managers/.test(career.listed) && /\| false \|/.test(career.listed) && !career.listBodies.length, `${career.listed} / ${career.listBodies.join(',')}`);

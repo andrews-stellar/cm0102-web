@@ -1667,4 +1667,6 @@ export default {
   "A nickname cannot be an email address.": "Un soprannome non può essere un indirizzo email.",
   "{players} of {max} players": "{players} di {max} giocatori",
   "Your own game is listed here when you host it, unless you untick \"List my game in Open games\" on Host and join.": "La tua partita compare qui quando la ospiti, a meno che tu non tolga la spunta a \"Mostra la mia partita in Partite aperte\" in Crea ed entra.",
+  "Removing your game from Open games…": "Tolgo la tua partita da Partite aperte…",
+  "Still listed in Open games: removing it did not work. Try again.": "Ancora in Partite aperte: toglierla non è riuscito. Premi Riprova.",
 };

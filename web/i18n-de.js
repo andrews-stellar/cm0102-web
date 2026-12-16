@@ -1667,4 +1667,6 @@ export default {
   "A nickname cannot be an email address.": "Ein Spitzname darf keine E-Mail-Adresse sein.",
   "{players} of {max} players": "{players} von {max} Spielern",
   "Your own game is listed here when you host it, unless you untick \"List my game in Open games\" on Host and join.": "Dein eigenes Spiel steht hier, wenn du es hostest, außer du nimmst das Kreuz bei \"Mein Spiel in Offene Spiele zeigen\" unter Erstellen und mitspielen weg.",
+  "Removing your game from Open games…": "Dein Spiel wird aus Offene Spiele genommen…",
+  "Still listed in Open games: removing it did not work. Try again.": "Noch in Offene Spiele: Das Entfernen hat nicht geklappt. Tippe auf Erneut versuchen.",
 };

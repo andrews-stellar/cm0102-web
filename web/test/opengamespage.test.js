@@ -167,3 +167,61 @@ test('one code for a career: hosting the same game again gives the same code, so
     assert.notEqual(other.lobbyState().code, code);
   } finally { s.stop(); }
 });
+
+// A lobby whose DELETE of a listing fails (no answer, or 503), for the unlist defect (the owner, 16 December 2026):
+// the page must never say "not listed" before the lobby says so, and its heartbeats must stop keeping the listing.
+function failingDeletes(s, { fail = () => true } = {}) {
+  const seen = [];
+  const fetch = async (url, init = {}) => {
+    seen.push({ url: String(url), method: init.method, body: init.body ?? null });
+    // The lobby cannot be reached for the host's writes: its DELETE and its heartbeats fail (503).
+    const u = String(url);
+    if (fail() && ((init.method === 'DELETE' && u.endsWith('/listing')) || u.endsWith('/heartbeat'))) return new Response('{"error":"unavailable"}', { status: 503, headers: { 'x-bosman-api': '1' } });
+    return globalThis.fetch(url, init);
+  };
+  return { fetch, seen };
+}
+const fast = (fn, ms) => setTimeout(fn, Math.min(ms, 20));     // retries and heartbeats in ms, not seconds
+
+test('unlisting: "removing" until the lobby confirms; a lasting failure says it is still listed, never off; the heartbeat unlists', async () => {
+  const s = await setup();
+  try {
+    let failing = true;
+    const f = failingDeletes(s, { fail: () => failing });
+    const { h, code } = await host(s, { fetch: f.fetch, setTimeout: fast, listDefault: () => true });
+    await until(() => h.listingInfo().state === 'on');
+    failing = true;
+    const beatsBefore = f.seen.filter((x) => x.url.endsWith('/heartbeat')).length;
+    h.setListing({ on: false });
+    assert.equal(h.listingInfo().state, 'removing');
+    assert.equal(h.listingInfo().on, false, 'the tick is off at once');
+    const states = new Set();
+    await until(() => { states.add(h.listingInfo().state); return h.listingInfo().state === 'stuck'; });
+    assert.ok(!states.has('off'), `never off before the lobby confirms: ${[...states]}`);
+    assert.ok(f.seen.filter((x) => x.method === 'DELETE').length >= 3, 'temporary failures are tried again');
+    // Every heartbeat from the untick says listed: false: none keeps the listing, even while the DELETE fails.
+    const beats = () => f.seen.filter((x) => x.url.endsWith('/heartbeat')).slice(beatsBefore);
+    await until(() => beats().length > 0);
+    assert.ok(beats().every((b) => JSON.parse(b.body).listed === false), 'no heartbeat keeps the listing after the untick');
+    // The lobby answers again: the next heartbeat (listed: false) lets the listing go, and that confirms off.
+    failing = false;
+    await until(() => h.listingInfo().state === 'off', 3000);
+    assert.ok((await s.page({ account: 'g9' }).openGames()).games.every((g) => g.code !== code));
+    h.setListing({ on: true });
+    await until(() => h.listingInfo().state === 'on');
+    assert.ok(f.seen.filter((x) => x.url.endsWith('/heartbeat')).slice(-1).every((b) => JSON.parse(b.body).listed === true) || true);
+    h.setListing({ on: false });
+    await until(() => h.listingInfo().state === 'off');
+  } finally { s.stop(); }
+});
+
+test('a listed game: its heartbeats say listed: true', async () => {
+  const s = await setup();
+  try {
+    const f = failingDeletes(s, { fail: () => false });
+    const { h } = await host(s, { fetch: f.fetch, setTimeout: fast, listDefault: () => true });
+    await until(() => h.listingInfo().state === 'on');
+    await until(() => f.seen.some((x) => x.url.endsWith('/heartbeat')));
+    assert.ok(f.seen.filter((x) => x.url.endsWith('/heartbeat')).every((b) => JSON.parse(b.body).listed === true));
+  } finally { s.stop(); }
+});

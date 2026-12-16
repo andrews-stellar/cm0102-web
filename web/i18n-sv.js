@@ -1667,4 +1667,6 @@ export default {
   "A nickname cannot be an email address.": "Ett smeknamn kan inte vara en e-postadress.",
   "{players} of {max} players": "{players} av {max} spelare",
   "Your own game is listed here when you host it, unless you untick \"List my game in Open games\" on Host and join.": "Ditt eget spel står här när du är värd, om du inte tar bort krysset vid \"Visa mitt spel i Öppna spel\" under Skapa och var med.",
+  "Removing your game from Open games…": "Tar bort ditt spel från Öppna spel…",
+  "Still listed in Open games: removing it did not work. Try again.": "Finns kvar i Öppna spel: det gick inte att ta bort det. Tryck på Försök igen.",
 };

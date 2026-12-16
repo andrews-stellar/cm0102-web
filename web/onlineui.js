@@ -175,6 +175,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     return `<p class="row"><label class="check"><input type="checkbox" id="online-list"${l.on ? ' checked' : ''}> <span>${esc(t('List my game in Open games'))}</span></label>
         ${gamesState() === 'early' ? badgeHtml() : ''}</p>
       <p class="small${l.on ? '' : ' bad'}" id="online-list-state"><b>${esc(listText())}</b></p>
+      <p class="row" id="online-list-retry-row"${l.state === 'stuck' ? '' : ' hidden'}><button type="button" id="online-list-retry">${esc(t('Try again'))}</button></p>
       <p class="row"><label for="online-max" class="small">${esc(t('Players, you included'))}</label> <select id="online-max">${options}</select></p>
       <p class="row"><label for="online-nick" class="small">${esc(t('Your nickname there (optional)'))}</label>
         <input id="online-nick" maxlength="24" autocomplete="nickname" spellcheck="false" value="${esc(nick)}" placeholder="${esc(t('Not your email'))}" data-raw></p>`;
@@ -185,6 +186,9 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       : t('Not listed: only friends with your link or code can join.');
     if (l.state === 'waiting') return t('Listed in Open games once your game is online.');
     if (l.state === 'sending') return t('Listing your game…');
+    // Unticked: not "not listed" until the lobby says so (the owner's report of 16 December 2026).
+    if (l.state === 'removing') return t('Removing your game from Open games…');
+    if (l.state === 'stuck') return t('Still listed in Open games: removing it did not work. Try again.');
     if (l.state === 'on') return t('Listed in Open games: anyone can join, up to {max} players. It leaves the list when it is full or you stop hosting.', { max: l.max });
     if (l.error === 'no_list_pass') return t('Listing in Open games is for Club Legends for now.');
     if (l.error === 'name_not_allowed') return t('That nickname is not allowed: no email address or rude words.');
@@ -195,7 +199,9 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     if (!el) return;
     const want = listText(), on = online.listingInfo?.().on;
     if (el.textContent !== want) el.innerHTML = `<b>${esc(want)}</b>`;
-    el.classList.toggle('bad', !on);
+    const state = online.listingInfo?.().state;
+    el.classList.toggle('bad', !on && state !== 'removing');
+    if ($('online-list-retry-row')) $('online-list-retry-row').hidden = state !== 'stuck';
   }
   function setListed(on) {
     const n = String($('online-nick')?.value ?? nick).trim();
@@ -330,6 +336,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     $('online-list')?.addEventListener('change', (e) => setListed(e.target.checked));
     $('online-nick')?.addEventListener('change', () => setListed(null));
     $('online-max')?.addEventListener('change', () => setListed(null));
+    $('online-list-retry')?.addEventListener('click', () => { online.setListing({ on: false }); showListState(); });
     $('online-join')?.addEventListener('click', go);
     $('online-code')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   }

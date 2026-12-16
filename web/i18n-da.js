@@ -1667,4 +1667,6 @@ export default {
   "A nickname cannot be an email address.": "Et kaldenavn kan ikke være en e-mailadresse.",
   "{players} of {max} players": "{players} af {max} spillere",
   "Your own game is listed here when you host it, unless you untick \"List my game in Open games\" on Host and join.": "Dit eget spil står her, når du er vært, medmindre du fjerner fluebenet ved \"Vis mit spil i Åbne spil\" under Opret og deltag.",
+  "Removing your game from Open games…": "Fjerner dit spil fra Åbne spil…",
+  "Still listed in Open games: removing it did not work. Try again.": "Står stadig i Åbne spil: det lykkedes ikke at fjerne det. Tryk på Prøv igen.",
 };

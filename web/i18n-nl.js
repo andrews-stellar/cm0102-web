@@ -1667,4 +1667,6 @@ export default {
   "A nickname cannot be an email address.": "Een bijnaam kan geen e-mailadres zijn.",
   "{players} of {max} players": "{players} van {max} spelers",
   "Your own game is listed here when you host it, unless you untick \"List my game in Open games\" on Host and join.": "Je eigen spel staat hier als je het host, tenzij je \"Mijn spel tonen in Open spellen\" uitvinkt bij Starten en meedoen.",
+  "Removing your game from Open games…": "Je spel wordt uit Open spellen gehaald…",
+  "Still listed in Open games: removing it did not work. Try again.": "Staat nog in Open spellen: weghalen is niet gelukt. Tik op Opnieuw proberen.",
 };

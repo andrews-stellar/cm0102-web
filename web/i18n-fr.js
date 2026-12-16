@@ -1667,4 +1667,6 @@ export default {
   "A nickname cannot be an email address.": "Un pseudo ne peut pas être une adresse e-mail.",
   "{players} of {max} players": "{players} sur {max} joueurs",
   "Your own game is listed here when you host it, unless you untick \"List my game in Open games\" on Host and join.": "Votre partie apparaît ici quand vous l'hébergez, sauf si vous décochez \"Afficher ma partie dans Parties ouvertes\" dans Créer et rejoindre.",
+  "Removing your game from Open games…": "Retrait de votre partie de Parties ouvertes…",
+  "Still listed in Open games: removing it did not work. Try again.": "Toujours dans Parties ouvertes : le retrait n'a pas marché. Appuyez sur Réessayer.",
 };

@@ -165,7 +165,7 @@ export function parseHeartbeat(body) {
   if (o.pingMs !== undefined) out.pingMs = int(o, 'pingMs', 0, 9999);
   const plainPc = flag(o, 'plainPc');
   const pw = o.password === undefined ? undefined : password(o);
-  return { info: out, password: pw, plainPc };
+  return { info: out, password: pw, plainPc, listed: flag(o, 'listed') };
 }
 // A listing's nickname (none: the clubs say who): at most 24 characters, filtered as names are, never an email
 // address; its limit of players, host included: 2 to 16, 2 when none.
@@ -427,7 +427,10 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (!g) { fail(req, res, 'unknown_game'); return; }
       if (!isHost(code, bearer(req))) { fail(req, res, 'not_host'); return; }
       Object.assign(g.info, beat.info);
-      if (g.listing) g.listing.until = now() + LIST_SECONDS * 1000;   // a listing shows while the heartbeats come
+      // Open games: listed: true keeps a listing (it shows while these come); false ends it (the host unticked: a DELETE
+      // that failed is made good); a heartbeat without it keeps nothing.
+      if (beat.listed === false) g.listing = null;
+      else if (beat.listed === true && g.listing) g.listing.until = now() + LIST_SECONDS * 1000;
       if (beat.password !== undefined) g.password = passwordRecord(beat.password);
       if (beat.plainPc !== null) g.plainPc = beat.plainPc;
       g.lastSeen = now();

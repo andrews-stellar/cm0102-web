@@ -85,7 +85,7 @@ test('the listing lives while the heartbeat keeps it, and goes when unlisted, fu
   try {
     const a = await hosted(s);
     await a.list();
-    const beat = (body = {}) => s.call('POST', `/v1/games/${a.code}/heartbeat`, body, a.auth);
+    const beat = (body = {}) => s.call('POST', `/v1/games/${a.code}/heartbeat`, { listed: true, ...body }, a.auth);
     s.tick((LIST_SECONDS - 10) * 1000);
     await beat();
     s.tick((LIST_SECONDS - 10) * 1000);
@@ -224,5 +224,27 @@ test('one code for a career: a new hosting registers with its stored code and to
     await new Promise((r) => setTimeout(r, 30));
     const again = await s.call('POST', '/v1/games', game({ gameId: 'save-0003-new', hostPass: pass, code: first.code, hostToken: first.hostToken }));
     assert.deepEqual([again.status, again.body.code], [200, first.code]);
+  } finally { s.stop(); }
+});
+
+test('the heartbeat says whether the game stays listed: listed: false unlists it, and a heartbeat without it does not keep it', async () => {
+  const s = await start();
+  try {
+    const a = await hosted(s);
+    const beat = (body) => s.call('POST', `/v1/games/${a.code}/heartbeat`, body, a.auth);
+    await a.list();
+    s.tick((LIST_SECONDS - 10) * 1000);
+    await beat({ listed: true });
+    s.tick((LIST_SECONDS - 10) * 1000);
+    assert.equal((await openGames(s)).body.games.length, 1, 'listed: true keeps it');
+    await beat({});
+    s.tick(11_000);
+    assert.equal((await openGames(s)).body.games.length, 0, 'a heartbeat that does not say listed does not keep it');
+    await a.list();
+    assert.equal((await openGames(s)).body.games.length, 1);
+    await beat({ listed: false });
+    assert.equal((await openGames(s)).body.games.length, 0, 'listed: false: gone at once (a DELETE that failed is made good)');
+    await beat({ listed: true });
+    assert.equal((await openGames(s)).body.games.length, 0, 'listed: true does not list a game again: only a listing does');
   } finally { s.stop(); }
 });

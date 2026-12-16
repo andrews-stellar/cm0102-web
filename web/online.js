@@ -34,6 +34,7 @@ export async function fetchHostPass(fetch = globalThis.fetch?.bind(globalThis)) 
 export const PING_MS = 30000, RETRY_MS = 60000, REPLAY_BYTES = 256 * 1024, WAKE_PONG_MS = 5000;
 export const HOST_FRAME = 1024 * 1024, MANAGER_FRAME = 64 * 1024;                              // online.mjs caps
 const CODES_STORE = 'cm0102-online-codes', CODES_KEPT = 20;
+export const UNLIST_RETRY_MS = [1000, 3000, 9000];         // an unlist that failed for a while: tried again after these
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
 // base: the lobby's address (https://online.cm0102.app). hostPass(): a promise of fetchHostPass's answer (a plain pass
@@ -73,7 +74,8 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   // December 2026: listed by default; onlineui.js says when not). nick: optional, never an email; max: the limit of
   // players, host included (2: one against one). A game is listed once it is open online, and again after each
   // register (the lobby restarted and forgot it). state: off, waiting (no open game yet), sending, on, refused (error:
-  // the lobby's code, no_list_pass when the site gave no list pass).
+  // the lobby's code, no_list_pass when the site gave no list pass), removing (unticked: until the lobby confirms),
+  // stuck (the lobby did not confirm: still listed, until a heartbeat with listed: false or Try again).
   const listing = { choice: null, on: false, nick: '', max: 2, state: 'off', error: '', n: 0 };
   // One code for a career (the owner, 16 December 2026: a friend's old link works next time): the code and host token
   // of each game name and database, in the browser (storage), at most CODES_KEPT. The lobby takes a code back with its
@@ -155,11 +157,19 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     const g = host.game, body = stateFields(g);
     if ((g.password ?? '') !== host.sentPassword) body.password = g.password ?? '';
     if (cfg.plainPc !== host.sentPlain) body.plainPc = cfg.plainPc;
+    // Open games: listed: true keeps the listing alive; false lets it go (online.mjs), so the moment the host unticks,
+    // no heartbeat keeps the game listed even when the DELETE failed (the owner's report of 16 December 2026).
+    const wasOn = listing.on;
+    body.listed = wasOn;
     const r = await call('POST', `/v1/games/${host.code}/heartbeat`, { token: host.token, body });
     if (stale(sess)) return;                           // the heartbeat of a game that closed: nothing follows from it
     if (r.result === LH.OK) {
       if ('password' in body) host.sentPassword = body.password;
       if ('plainPc' in body) host.sentPlain = body.plainPc;
+      if (!wasOn && !listing.on && (listing.state === 'removing' || listing.state === 'stuck')) {   // the lobby let it go
+        listing.n++, listing.state = 'off', listing.error = '';
+        log('online: Open games: off (the heartbeat)');
+      }
     } else if (r.result === LH.API_ERROR && r.code === 'unknown_game') {
       host.state = STATE.REGISTERING; register(); return;                               // again, with code and token
     } else if (r.result === LH.API_ERROR && r.code === 'not_host') {
@@ -173,9 +183,27 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     const n = ++listing.n, sess = host.session;          // the newest ask wins
     if (!listing.on) {
       const was = listing.state;
-      listing.state = 'off', listing.error = '';
-      if (was !== 'off' && was !== 'waiting' && host.state === STATE.OPEN && host.code) await call('DELETE', `/v1/games/${host.code}/listing`, { token: host.token });
-      return;
+      // Nothing listed (never, not yet, or refused), or no game open: off at once.
+      if (was === 'off' || was === 'waiting' || (was === 'refused' && listing.error === 'no_list_pass') || host.state !== STATE.OPEN || !host.code || host.closed) {
+        listing.state = 'off', listing.error = '';
+        return;
+      }
+      // Listed: "removing" until the lobby says it is gone (the DELETE, or a heartbeat with listed: false). A
+      // temporary failure is tried again; a lasting one says it is still listed, with Try again (onlineui.js).
+      listing.state = 'removing', listing.error = '';
+      for (let i = 0; ; i++) {
+        const r = await call('DELETE', `/v1/games/${host.code}/listing`, { token: host.token });
+        if (n !== listing.n || stale(sess)) return;
+        if (r.result === LH.OK || (r.result === LH.API_ERROR && r.code === 'unknown_game')) { listing.state = 'off'; log('online: Open games: off'); return; }
+        const temporary = r.result === LH.UNAVAILABLE || r.result === LH.FULL_TODAY;
+        if (!temporary || i >= UNLIST_RETRY_MS.length) {
+          listing.state = 'stuck', listing.error = r.code || 'unavailable';
+          log(`online: Open games: still listed (${listing.error})`);
+          return;
+        }
+        await new Promise((res) => setTimeout(res, UNLIST_RETRY_MS[i]));
+        if (n !== listing.n || stale(sess)) return;
+      }
     }
     if (host.state !== STATE.OPEN || !host.code || host.closed) { listing.state = 'waiting', listing.error = ''; return; }
     if (!host.listPass) { listing.state = 'refused', listing.error = 'no_list_pass'; return; }
