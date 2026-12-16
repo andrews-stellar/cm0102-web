@@ -302,7 +302,7 @@ try {
     await ctx.close();
     return { games, rows, badge, play, listBox, joined, asked: askedBefore, errors };
   }
-  const release = (await (await fetch(`${site.BASE}/files.json`)).json()).release ?? '';
+  const info = await (await fetch(`${site.BASE}/files.json`)).json(), release = info.play || info.release || '';   // online.js onlineVersion
   const EARLY_GAMES = { ...EARLY, 'online-open-games': LATER };
   const gLegend = await openGames(who('legend', EARLY_GAMES, true), { shotName: 'legend' });
   check('Open games, a Club Legend: the finder with the Early access badge, and the listed game', gLegend.rows === 1 && gLegend.badge
