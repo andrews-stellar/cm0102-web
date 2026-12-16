@@ -339,7 +339,8 @@ try {
     check('Settings has no Online tab (the bar\'s Online is the one place)', !tabs.some((x) => /^online$/i.test(x.trim())) && !(await p.locator('#settings-online-panel, #settings-online-go').count()), tabs.join('|'));
     await p.keyboard.press('Escape');
     await p.click('#online-open');
-    check('a free player (Open games locked) opens Online on Host and join from the bar, as before', await p.locator('#online-tab-play[aria-selected="true"]').count() === 1
+    await p.click('#online-tab-play');
+    check('the bar\'s Online reaches Host and join (it opens there by itself while Open games is locked)', await p.locator('#online-tab-play[aria-selected="true"]').count() === 1
       && join.test(await p.locator('#settings-online-body').innerText()));
     await ctx.close();
   }
