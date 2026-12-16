@@ -331,13 +331,10 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   function draw() {
     if (!panel) return;
     panel.innerHTML = `${hostHtml()}${joinHtml()}`;
-    const info = hosted();
-    if (info) {
-      const url = inviteUrl(info.code);
-      $('online-host-copy')?.addEventListener('click', () => copyLink(url, $('online-host-link'), $('online-host-copy')));
-      $('online-host-copy-code')?.addEventListener('click', () => copyCode(info.code, $('online-host-code'), $('online-host-copy-code')));
-      $('online-host-share')?.addEventListener('click', () => shareLink(info.code, url, $('online-host-link')));
-    }
+    // C176: each button reads the live code when pressed; a window left open (focus inside, so not drawn again) may show an older one.
+    $('online-host-copy')?.addEventListener('click', () => { const i = hosted(); if (i) copyLink(inviteUrl(i.code), $('online-host-link'), $('online-host-copy')); });
+    $('online-host-copy-code')?.addEventListener('click', () => { const i = hosted(); if (i) copyCode(i.code, $('online-host-code'), $('online-host-copy-code')); });
+    $('online-host-share')?.addEventListener('click', () => { const i = hosted(); if (i) shareLink(i.code, inviteUrl(i.code), $('online-host-link')); });
     $('online-plain')?.addEventListener('change', (e) => {
       plainPc = e.target.checked;
       try { storage?.setItem(PLAIN_STORE, plainPc ? '1' : '0'); } catch { /* no storage */ }

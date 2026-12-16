@@ -173,6 +173,17 @@ try {
   await host.p.click('#online-host-share');
   await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Share with no share sheet copies');
   check('Share with no share sheet copies the link', true);
+  // C176: a new code while the game stays open and the focus stays in the window (no redraw): Copy and Share use the live code.
+  await host.p.evaluate(() => { const o = window.Module.cmOnline, real = o.hostInfo.bind(o); window.__realHostInfo = real; o.hostInfo = () => ({ ...real(), code: 'ZZZZZZZZ' }); });
+  await host.p.focus('#online-host-share');
+  await host.p.evaluate(() => navigator.clipboard.writeText(''));
+  await host.p.click('#online-host-share');
+  check('C176: Share sends the live code, not the one drawn', await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === `${site.BASE}/?join=ZZZZZZZZ`, 3000, 'Share copies the new link'));
+  await host.p.click('#online-host-copy-code');
+  check('C176: Copy code copies the live code', await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === 'ZZZZZZZZ', 3000, 'the new code is copied'));
+  await host.p.click('#online-host-copy');
+  check('C176: Copy link copies the live link', await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === `${site.BASE}/?join=ZZZZZZZZ`, 3000, 'the new link is copied'));
+  await host.p.evaluate(() => { window.Module.cmOnline.hostInfo = window.__realHostInfo; });
 
   // ---- the game closes: the card and Invite go ----
   await host.p.evaluate(() => window.Module.cmOnline.lobbyClose());
