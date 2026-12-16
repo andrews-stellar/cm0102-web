@@ -58,6 +58,8 @@ export function mountPlay({ module, log, toast, restart, isRunning = () => true,
     return true;
   };
   M().rtPlay = (code) => {
+    // A walk this module did not ask for (Resume your online game, onlineui.js): its own answer.
+    if (typeof M().rtResume === 'function') { try { M().rtResume(code); } catch { /* the page's own */ } return; }
     if (!code) { log(`page: play ${asked ?? 'The save'}: Ok pressed, the game loads it`); return; }
     say(asked, code);
   };

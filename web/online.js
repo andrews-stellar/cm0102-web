@@ -520,9 +520,9 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       cfg.invite = c, cfg.pendingLink = `cm0102://join/${c}/`, cfg.inviteOpen = Boolean(open);
       return true;
     },
-    // relayDown: the host's relay connection failed 3 times in a row: friends cannot reach the game (onlineui.js says so).
     // The hosted game's name and database (reloadpause.js: the name a resume types), or null.
     hostGame: () => (host.game && !host.closed ? { name: String(host.game.name ?? ''), database: String(host.game.database ?? '') } : null),
+    // relayDown: the host's relay connection failed 3 times in a row: friends cannot reach the game (onlineui.js says so).
     hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal, offline: hostOff, session: host.session,
       relayDown: !relay.stopped && !relay.open && relay.fails >= 3 }),
     hostAway: () => [...links.values()].some((l) => l.kind === 'join' && !l.ended && l.hostAway),

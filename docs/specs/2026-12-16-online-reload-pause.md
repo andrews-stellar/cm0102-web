@@ -222,3 +222,29 @@ and 3b need the engine build and game files for their checks.
   rejoin, and each friend clicks their manager and types their manager password (the original's rejoin). The other way
   (keeping the game password in the friend's page memory to fill the box) needs an engine change and keeps a password
   in the page.
+
+## 9. As built (16 December 2026)
+
+- **Relay** (`web/online.mjs`): `CLOSE_HOST_RELOAD` 4005, `CLOSE_HOST_RESTARTED` 4006, `RELOAD_HOLD_SECONDS` 300. A
+  4005 close holds the game also with no friend; a register of its own away code with a new `gameId` (same account,
+  right token) takes the code back and ends the old channels with 4006; a resume line with `got: null` ends them with
+  4006 (it was 4000). Friends get the exact `{"t":"away"}` first, then `{"t":"reload"}`. A host that drops otherwise
+  (1006, no 4005) is as before (the phone's 600 s with friends; no hold without).
+- **Page** (`web/online.js`, `web/reloadpause.js`, `web/onlineui.js`, `web/loader.js`, `web/play.js`): `stop({ reload })`;
+  a page's first relay connection for a code sends `got: null`; the joiner's `hostReloading`, `takeRejoin` (polls
+  `relay-state` every 3 s after a 4006, at most the hold and a minute); `askOnlineSave` / `takeOnlineSaveAsk` /
+  `onlineSaved`. `reloadpause.js` asks the online save at once when the game is open and then every 5 minutes, keeps the
+  note `cm0102-online-resume` at pagehide only when an online save of this hosting exists (else the game ends as
+  before), and the next page's box "Resume your online game" (index.html `#online-resume`) calls
+  `rt_web_play_network`. While the game is open, Host and join says what a reload does (or shows the key's locked line
+  with the old "closing it ends the game for them").
+- **Engine**: `win/net_session.c` `save_online` (browser only) takes the ask only where `leave_save_may` allows (the
+  human turn 0x5cde40); it writes `<career> (online).sav` and keeps the game's file name (+0x113), the save flag
+  0xdd7130 and the save date 0xdd70a0 as they were, so Save Game still offers the career's file and Exit Game still asks
+  "Save Game Before Exit" (0x762b9e..0x762be4, read from cm0102.exe 3.9.68 on 16 December 2026). `win/leave_save.c`
+  `online_save_names`. `win/play.c` `win_play_network`: the Restore Network Game walk (addresses in its header), the
+  newer of the two saves by time, and the career's name back in +0x113 after a load of the online save. The second
+  Next on Enter Network Game Name does not wait for the entry to let go of the keys (it keeps them).
+- **Tests**: `web/test/online.test.js` (relay), `onlinepage.test.js` (page against the relay), `reloadpause.test.js`,
+  `tests/leavesave/test_leave_save.c`, `web/test/online-check.mjs` (the line, the locked line, the box), and the real
+  engine `tests/online/browser_reload_resume.mjs` (restore, online save, reload, the box, the same code, the friend back).

@@ -528,10 +528,13 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       reloadPause.clear();
       const M = globalThis.Module;
       let code = -2;
+      const failed = () => toast(t('Your online game could not open by itself. On the start screen: Network Play, Restore Network Game.'), { kind: 'bad', ms: 9000 });
+      // The walk's end (win/play.c, through play.js's Module.rtPlay): 0 when the game loads the save.
+      if (M) M.rtResume = (end) => { log(`page: online: resume ${r.game}: ${end ? `the walk stopped (${end})` : 'the game loads it'}`); if (end) failed(); M.rtResume = null; };
       try { code = typeof M?._rt_web_play_network === 'function' ? M.ccall('rt_web_play_network', 'number', ['string', 'string'], [r.career, r.game]) : -2; } catch { code = -2; }
       log(`page: online: resume ${r.game} (${r.career}): ${code === -1 ? 'the game restores it' : `refused (${code})`}`);
       if (code === -1) toast(t('Opening {name}…', { name: r.game }));
-      else toast(t('Your online game could not open by itself. On the start screen: Network Play, Restore Network Game.'), { kind: 'bad', ms: 9000 });
+      else { if (M) M.rtResume = null; failed(); }
     };
     openModal(dlg);
   }
