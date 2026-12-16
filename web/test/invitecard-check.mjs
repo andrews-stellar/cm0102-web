@@ -37,8 +37,9 @@ origins.push(site.BASE);
 const LATER = new Date(Date.now() + 5 * 86400e3).toISOString().slice(0, 10);
 const offer = { price: '$5 a month', free: false, coffee: true, url: 'https://example.com/coffee' };
 const LEGEND = { auth: true, user: { email: 'legend@example.com', level: 'legend', cloud: true }, offer, maxSaves: 30,
-  early: { legend: true, features: { 'online-play': LATER, 'online-plain-pc': LATER, 'online-phone-host': LATER }, opened: {} } };
+  early: { legend: true, features: { 'online-play': LATER, 'online-plain-pc': LATER, 'online-phone-host': LATER, 'browser-tip': LATER }, opened: {} } };
 const FREE = { auth: true, user: { email: 'free@example.com', level: 'free', cloud: false }, offer, maxSaves: 30, early: { legend: false, features: {}, opened: {} } };
+const LOCKED = { ...FREE, early: { legend: false, features: { 'browser-tip': LATER }, opened: {} } };
 let games = 0;
 const GAME = () => JSON.stringify({ gameId: `save-web-${String(++games).padStart(4, '0')}`, name: 'Sunday League', hostName: 'Matt',
   version: 'r100', database: '3.9.68', season: 2001, day: '2001-07-14', humanClubs: ['Arsenal'], awayClubs: [], freeSeats: 15,
@@ -46,11 +47,12 @@ const GAME = () => JSON.stringify({ gameId: `save-web-${String(++games).padStart
 
 const browser = await chromium.launch();
 // share: 'stub' (navigator.share records its calls), 'none' (no navigator.share), or 'abort' (the player closes the sheet).
-async function open(me, { device = null, share = 'none', name = 'page', path = '/' } = {}) {
+async function open(me, { device = null, share = 'none', name = 'page', path = '/', app = false } = {}) {
   const ctx = await browser.newContext(device ? { ...devices[device] } : { viewport: { width: 1280, height: 860 }, deviceScaleFactor: SHOTS ? 2 : 1 });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: site.BASE });
   await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(me) }));
   await ctx.route('**/api/online/host-pass', (r) => r.fulfill({ json: { pass: signPass(SECRET, name), expireSeconds: 3600 } }));
+  if (app) await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, 'standalone', { configurable: true, get: () => true }));   // the Home Screen app
   await ctx.addInitScript((mode) => {
     localStorage.setItem('cm0102-tour-seen', '1');
     localStorage.setItem('cm0102-news-seen', '9999-12-31');
@@ -99,6 +101,8 @@ try {
   check('the card: "Your game is online. Invite a friend", the code and the link', /Your game is online\. Invite a friend/.test(text)
     && text.includes(`Code: ${code}`) && await host.p.locator('#online-host-link').inputValue() === link, text.slice(0, 160));
   check('the card has Copy link and Share', await visible(host.p, '#online-host-copy') && await visible(host.p, '#online-host-share'));
+  check('the card has Copy code, next to Copy link', await visible(host.p, '#online-host-copy-code'));
+  check('a laptop: no browser tip', !(await visible(host.p, '#browser-tip')));
   check('the bar\'s Invite is there while the game is online', await visible(host.p, '#online-invite-open'));
   await shot(host.p, 'invite-card-laptop');
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
@@ -110,6 +114,13 @@ try {
   await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Copy link copies the link');
   // The toasts show one at a time: "Link copied" may wait for the open game's own toast (6 s, the host-silent toasts).
   check('Copy link copies the link, and says so', await until(async () => await host.p.getByText('Link copied').count() > 0, 9000, '"Link copied"'));
+  // Copy code: the code alone, with the same indication, then the label again.
+  await host.p.evaluate(() => navigator.clipboard.writeText(''));
+  await host.p.click('#online-host-copy-code');
+  check('Copy code says "Code copied" on the button at once', await until(async () => /Code copied/.test(await host.p.locator('#online-host-copy-code').innerText()), 1000, 'the button says Code copied'));
+  check('Copy code copies the code alone', await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === code, 3000, 'the code is copied'));
+  await host.p.waitForTimeout(2500);
+  check('then the button is Copy code again', /^Copy code$/.test((await host.p.locator('#online-host-copy-code').innerText()).trim()));
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
   await host.p.click('#online-host-share');
   await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Share with no share sheet copies');
@@ -173,8 +184,15 @@ try {
   await shot(phone.p, 'invite-card-iphone-15');
   await phone.p.click('#online-host-share');
   const shared = await phone.p.evaluate(() => window.__shares);
-  check('Share on a phone: the share sheet gets the title, the text and the link', shared.length === 1 && shared[0].url === `${site.BASE}/?join=${pcode}`
-    && /Join my CM 01\/02 game/.test(shared[0].title) && shared[0].text.includes(pcode), JSON.stringify(shared));
+  check('Share on a phone: the share sheet gets the title and one text with the link, the Home Screen note and the code',
+    shared.length === 1 && shared[0].url === undefined && /Join my CM 01\/02 game/.test(shared[0].title)
+    && shared[0].text === `Join my CM01/02 game: ${site.BASE}/?join=${pcode}. Have CM01/02 on your Home Screen? Open it there, tap Network Play and enter the code ${pcode}.`, JSON.stringify(shared));
+  check('an iPhone in the browser, no ?join=: the browser tip, without a code', await visible(phone.p, '#browser-tip')
+    && /You're in the browser\. Have CM01\/02 on your Home Screen/.test(await phone.p.locator('#browser-tip').innerText())
+    && !(await visible(phone.p, '#browser-tip-copy')));
+  await shot(phone.p, 'browser-tip-iphone-15');
+  await phone.p.click('#browser-tip-close');
+  check('the tip closes', !(await visible(phone.p, '#browser-tip')));
   const cbox = await phone.p.locator('#online-host-card').boundingBox(), vw = phone.p.viewportSize().width;
   check('on the iPhone the card fits the screen\'s width', cbox && cbox.x >= 0 && cbox.x + cbox.width <= vw, JSON.stringify(cbox));
   await phone.p.click('#online-host-close');
@@ -186,10 +204,37 @@ try {
   await shot(phone.p, 'settings-online-iphone-15');
   await phone.p.click('#online-share');
   const shared2 = await phone.p.evaluate(() => window.__shares);
-  check('Settings, Online on a phone: Share gets the same title, text and link', shared2.length === 2 && shared2[1].url === shared[0].url
+  check('Settings, Online on a phone: Share gets the same title, text and link', shared2.length === 2 && shared2[1].url === undefined
     && shared2[1].title === shared[0].title && shared2[1].text === shared[0].text, JSON.stringify(shared2));
   check('no page errors (iPhone)', !phone.errors.length, phone.errors.join('; '));
   await phone.ctx.close();
+
+  // ---- the browser tip from a ?join= link on an iPhone: the code, Copy code with the same indication; in the app: none ----
+  const tipPhone = await open(FREE, { device: 'iPhone 15', name: 'tip', path: '/?join=K7M2Q9RT' });
+  await until(() => visible(tipPhone.p, '#browser-tip'), 5000, 'the tip shows on the iPhone');
+  check('from a ?join= link the tip also gives the code and Copy code', /K7M2Q9RT/.test(await tipPhone.p.locator('#browser-tip').innerText()) && await visible(tipPhone.p, '#browser-tip-copy'));
+  await shot(tipPhone.p, 'browser-tip-join-iphone-15');
+  const tbox = await tipPhone.p.locator('#browser-tip').boundingBox(), ibox = await tipPhone.p.locator('#online-invite').boundingBox();
+  check('the tip fits the screen and the friend\'s card sits below it, not over it', tbox && ibox && tbox.x >= 0 && tbox.x + tbox.width <= tipPhone.p.viewportSize().width && ibox.y >= tbox.y + tbox.height, JSON.stringify({ tbox, ibox }));
+  await tipPhone.p.evaluate(() => navigator.clipboard.writeText(''));
+  await tipPhone.p.click('#browser-tip-copy');
+  check('Copy code in the tip says "Code copied" on the button', await until(async () => /Code copied/.test(await tipPhone.p.locator('#browser-tip-copy').innerText()), 1000, 'Code copied'));
+  check('and copies the code alone', await until(async () => (await tipPhone.p.evaluate(() => navigator.clipboard.readText())) === 'K7M2Q9RT', 3000, 'the code is copied'));
+  check('no page errors (tip)', !tipPhone.errors.length, tipPhone.errors.join('; '));
+  await tipPhone.ctx.close();
+  const inApp = await open(FREE, { device: 'iPhone 15', name: 'inapp', path: '/?join=K7M2Q9RT', app: true });
+  await inApp.p.waitForTimeout(1500);
+  check('inside the installed app: no tip', !(await visible(inApp.p, '#browser-tip')));
+  await inApp.ctx.close();
+  const lockedPhone = await open(LOCKED, { device: 'iPhone 15', name: 'lockedtip' });
+  await until(() => visible(lockedPhone.p, '#browser-tip'), 5000, 'the locked tip shows');
+  const lt = await lockedPhone.p.locator('#browser-tip').innerText();
+  check('below Club Legend while it is early: the locked line, no code button', /Club Legends have it now/.test(lt) && !(await visible(lockedPhone.p, '#browser-tip-copy')), lt.slice(0, 120));
+  await lockedPhone.ctx.close();
+  const openPhone = await open(FREE, { device: 'iPhone 15', name: 'opentip' });
+  await until(() => visible(openPhone.p, '#browser-tip'), 5000, 'the open tip shows');
+  check('open to everyone: the tip, no badge, no locked line', !/Early access|Club Legends have it/.test(await openPhone.p.locator('#browser-tip').innerText()));
+  await openPhone.ctx.close();
 
   // ---- a share sheet that the player closes: nothing else happens (no copy) ----
   const closer = await open(LEGEND, { share: 'abort', name: 'closer' });

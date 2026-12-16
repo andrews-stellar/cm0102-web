@@ -21,6 +21,9 @@ import { KEY as PHONE_KEY, createPhoneHost } from './phonehost.js';
 
 export const KEY = 'online-play';
 export const PLAIN_KEY = 'online-plain-pc';
+// The browser tip (features.js browser-tip, Club Legends first): on a phone that is in a browser, not in the installed app.
+export const TIP_KEY = 'browser-tip';
+const TIP_STORE = 'cm0102-browser-tip';
 // CM01/02.app Link's installer, from the site's own address (linkdownload.mjs, the newest link-v release). The page asks
 // it once (HEAD) and shows the download only when there is one.
 export const LINK_DOWNLOAD = '/download/link-windows';
@@ -31,6 +34,19 @@ const LEVELS = ['free', 'supporter', 'squad', 'legend'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const PLAIN_STORE = 'cm0102-online-plain-pc';
 const RJ_HOST_AWAY = 6;                               // online.js RJ.HOST_AWAY (win/relay.h)
+
+// What Share sends: the link with a short note for a friend who has the game on their Home Screen (a link opens in the
+// browser and never in that app, and its saves are not there). The link is in the text, not beside it: a share sheet
+// that shows both would show the link twice.
+export const inviteMessage = (code, url) => t('Join my CM01/02 game: {url}. Have CM01/02 on your Home Screen? Open it there, tap Network Play and enter the code {code}.', { url, code });
+
+// Whether the browser tip shows: a phone (phone: phonehost.js phoneKind's) that is not in the installed app, and the tip
+// not closed. dismissed: what the player closed, '1' for the plain tip or the invite's code; a new invite shows it again.
+export function browserTipWanted({ phone, standalone, dismissed = '', joinCode = '' }) {
+  return Boolean(phone) && !standalone && dismissed !== (joinCode || '1');
+}
+const inApp = () => (globalThis.matchMedia?.('(display-mode: standalone)').matches || globalThis.matchMedia?.('(display-mode: fullscreen)').matches
+  || globalThis.navigator?.standalone === true) === true;
 
 // Whether this player may host, and why not: 'ok', 'locked' (early, not a Club Legend), or 'members' (after the early
 // days, below Squad Player). The server's host pass makes the same check (onlinepass.mjs). phone: phonehost.js
@@ -213,21 +229,24 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   const hostCard = $('online-host-card'), inviteOpen = $('online-invite-open');
   let cardSession = 0;
   const hosted = () => { const i = online.hostInfo(); return i.state === 2 && i.code && access() === 'ok' ? i : null; };
-  // button: says "Link copied" on itself for 2 s (review C162: the toast may wait behind another one), as well as the toast.
-  function copyLink(url, field, button = null) {
-    const done = () => {
-      toast(t('Link copied'));
+  // One copy for the link and the code: the toast, and the button says "<done>" on itself for 2 s (review C162: the toast
+  // may wait behind another one), then its own label again. field: its input, selected where the browser cannot copy.
+  function copyText(text, { field = null, button = null, label, done }) {
+    const ok = () => {
+      toast(done);
       if (!button) return;
       clearTimeout(button.copiedTimer);
-      button.textContent = t('Link copied');
-      button.copiedTimer = setTimeout(() => { button.textContent = t('Copy link'); }, 2000);
+      button.textContent = done;
+      button.copiedTimer = setTimeout(() => { button.textContent = label; }, 2000);
     };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(done, () => { field?.select(); });
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(ok, () => { field?.select(); });
     else field?.select();
   }
+  const copyLink = (url, field, button = null) => copyText(url, { field, button, label: t('Copy link'), done: t('Link copied') });
+  const copyCode = (code, field, button = null) => copyText(code, { field, button, label: t('Copy code'), done: t('Code copied') });
   async function shareLink(code, url, field) {
     if (typeof navigator.share === 'function') {
-      try { await navigator.share({ title: t('Join my CM 01/02 game'), text: t('Join my CM 01/02 game. Code: {code}', { code }), url }); return; }
+      try { await navigator.share({ title: t('Join my CM 01/02 game'), text: inviteMessage(code, url) }); return; }
       catch (e) { if (e?.name === 'AbortError') return; }      // the player closed the share sheet
     }
     copyLink(url, field);
@@ -241,10 +260,12 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       <p class="small">${esc(t('Code: {code}', { code: info.code }))}</p>
       <p class="row"><input id="online-host-link" readonly value="${esc(url)}" data-raw></p>
       <p class="row"><button type="button" id="online-host-copy">${esc(t('Copy link'))}</button>
+        <button type="button" id="online-host-copy-code">${esc(t('Copy code'))}</button>
         <button type="button" class="primary" id="online-host-share">${esc(t('Share'))}</button></p>
       <p class="small">${esc(t('Friends open the link and join free.'))}</p>`;
     $('online-host-close').onclick = () => { hostCard.hidden = true; };
     $('online-host-copy').onclick = () => copyLink(url, $('online-host-link'), $('online-host-copy'));
+    $('online-host-copy-code').onclick = () => copyCode(info.code, $('online-host-link'), $('online-host-copy-code'));
     $('online-host-share').onclick = () => shareLink(info.code, url, $('online-host-link'));
   }
   function showHostCard() { if (!hostCard || !hosted()) return; drawHostCard(); hostCard.hidden = false; }
@@ -255,6 +276,30 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     if (inviteOpen) inviteOpen.hidden = false;
     if (info.session !== cardSession) { cardSession = info.session; showHostCard(); }
     else if (hostCard && !hostCard.hidden && !hostCard.contains(document.activeElement)) drawHostCard();   // a new code
+  }
+
+
+  // The browser tip (features.js browser-tip): on a phone in a browser, a link never opens the Home Screen app, and that
+  // app's saves are not in the browser. A short line, dismissible; from a ?join= link it also gives the code to enter in
+  // Network Play there, with Copy code. Not on a computer, not inside the app.
+  const tip = $('browser-tip');
+  // The friend's and the host's cards sit under the tip (index.html), whatever its height in the player's language.
+  const tipHeight = () => document.documentElement.style.setProperty('--tip-h', `${tip.hidden ? 0 : Math.ceil(tip.getBoundingClientRect().height)}px`);
+  if (tip && typeof ResizeObserver === 'function') new ResizeObserver(tipHeight).observe(tip);
+  const tipDismissed = () => { try { return storage?.getItem(TIP_STORE) ?? ''; } catch { return ''; } };
+  function drawTip() {
+    if (!tip) return;
+    const state = earlyState(me(), TIP_KEY);
+    if (!browserTipWanted({ phone, standalone: inApp(), dismissed: tipDismissed(), joinCode: CODE_RE.test(joinCode) ? joinCode : '' })) { tip.hidden = true; return; }
+    const code = CODE_RE.test(joinCode) ? joinCode : '';
+    tip.innerHTML = `<button type="button" class="x" id="browser-tip-close" aria-label="${esc(t('Close'))}">×</button>
+      <p class="small">${state === 'early' ? `${badgeHtml()} ` : ''}${esc(t('You\'re in the browser. Have CM01/02 on your Home Screen? Open it there: full screen, with your saves.'))}</p>
+      ${state === 'locked' ? lockedHtml(me()?.early?.features?.[TIP_KEY], { signedIn: Boolean(me()?.user), offer: me()?.offer ?? null }) : ''}
+      ${code && state !== 'locked' ? `<p class="small">${esc(t('There, tap Network Play and enter the code {code}.', { code }))}
+        <button type="button" id="browser-tip-copy">${esc(t('Copy code'))}</button></p>` : ''}`;
+    tip.hidden = false;
+    $('browser-tip-close').onclick = () => { tip.hidden = true; try { storage?.setItem(TIP_STORE, code || '1'); } catch { /* no storage */ } };
+    $('browser-tip-copy')?.addEventListener('click', () => copyCode(code, null, $('browser-tip-copy')));
   }
 
   // A friend: the host switched apps (a phone) and comes back.
@@ -290,10 +335,11 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       else if (outcome) toast(outcomeText(info), { kind: 'bad', ms: 9000 });
     }
   }, 1000);
-  account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); });
+  account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); drawTip(); });
   // A change of language draws the cards again only when they are open: a closed one stays closed.
-  onLanguage(() => { draw(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); if (hostCard && !hostCard.hidden) drawHostCard(); });
+  onLanguage(() => { draw(); drawTip(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); if (hostCard && !hostCard.hidden) drawHostCard(); });
   draw();
+  drawTip();
   inviteCard();
   return { draw, hostAccess: access, phoneHost };
 }

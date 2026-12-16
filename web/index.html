@@ -289,15 +289,17 @@
   #sets-lib tr.lib-locked .lib-card, #sets-lib tr.lib-locked [data-raw], #sets-lib tr.lib-locked td:not(:first-child) { opacity: .55; }
   .early-locked { margin-top: 4px; }
   /* A friend's invite (onlineui.js): how to join from the standard PC game instead. */
-  #online-invite, #online-host-card { position: fixed; right: 16px; top: 56px; z-index: 30; max-width: min(420px, calc(100vw - 32px));
+  #online-invite, #online-host-card, #browser-tip { position: fixed; right: 16px; top: 56px; z-index: 30; max-width: min(420px, calc(100vw - 32px));
     background: var(--panel, #161b22); color: var(--text, #e6edf3); border: 1px solid var(--line, #30363d); border-radius: 12px;
     padding: 12px 36px 4px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
-  #online-invite .x, #online-host-card .x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; }
+  #online-invite .x, #online-host-card .x, #browser-tip .x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; }
   #settings-online-body input[readonly] { flex: 1; min-width: 0; }
   /* The host's invite card (onlineui.js): the link field takes the row; its two buttons side by side. */
   #online-host-card { width: min(380px, calc(100vw - 32px)); box-sizing: border-box; }
   #online-host-card input[readonly] { flex: 1; min-width: 0; width: 100%; }
-  #online-host-card .row { gap: 8px; }
+  #online-host-card .row { gap: 8px; flex-wrap: wrap; }
+  #browser-tip { left: 16px; right: 16px; max-width: none; z-index: 29; padding-bottom: 8px; }
+  #browser-tip:not([hidden]) ~ #online-invite, #browser-tip:not([hidden]) ~ #online-host-card { top: calc(64px + var(--tip-h, 0px)); }
   /* Hosting from a phone (phonehost.js): marked Experimental, in amber beside the Early access badge. */
   #settings-online-body .online-experimental { background: color-mix(in srgb, #d29922 22%, transparent); color: #d29922; }
   .early-links { display: inline-flex; gap: 8px; align-items: center; margin-left: 4px; white-space: nowrap; }
@@ -1175,6 +1177,7 @@
 
   <!-- Settings (settings.js): the Account tab (account.js, as the Account dialog was) and the Options tab (the page's
        settings, moved from Help with their ids, and the game's options). -->
+  <div id="browser-tip" role="status" hidden></div>
   <div id="online-invite" role="status" hidden></div>
   <div id="online-host-card" role="dialog" aria-label="Invite a friend" data-t-attr="aria-label" hidden></div>
   <dialog id="account" aria-labelledby="account-title">
