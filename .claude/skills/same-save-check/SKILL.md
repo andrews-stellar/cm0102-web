@@ -19,6 +19,12 @@ Run from the repo with `G=/Users/max/Projects/cm0102/clean-3968`:
 
 Each run list is in `smoke_run.py` (`SAME_SAVE_RUNS`, `MATCH_RUNS`). A new switch adds itself to the `off` run and adds a pair `<name>-on` and `<name>-off` to both lists. A change with no option adds a test-only environment variable that turns it off and a `_env` run (for example `sleep-off` with `RECOMP_IDLE_SLEEP=0`), or compares against another build with `--ref-build`.
 
+## A browser-only fix of the engine
+
+Keep the change inside `#ifdef __EMSCRIPTEN__`. Then the PC build is the same code: prove it with `gcc -E` of the
+touched files, or `objdump -d` of the native objects, byte-identical against main. That proof replaces the same-save
+runs when the native code is identical; say so in the handoff. Any change outside the `#ifdef` needs the runs above.
+
 ## Full test set (once per build, at the end)
 
 The checks above, plus in parallel: smoke in classic and widescreen (`smoke_run.py build/cm0102_recomp $G /Users/max/Projects/cm0102/smoke-ref --mode <mode>`), `ctest -R options` in `build/`, `tests/recomp/test_load.py <exe> <data> <load program>` (build the program first, see its docstring), `tests/recomp/test_crashguards.py <exe>`, `tests/smoke/picker_check.py build/cm0102_recomp $G start.sav`. Start them from one script. The hook does not wrap commands inside a script, so the script writes each log to a file. A command that the hook knows gets its log from the wrapper in `/Users/max/Projects/cm0102/run-logs/`. Wait on a file the script writes at the end.
