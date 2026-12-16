@@ -287,7 +287,7 @@ try {
         season: 2025, day: '2025-07-21', humanClubs: ['Arsenal'], awayClubs: [], freeSeats: 15, managersOnline: 1, pingMs: 0 })));
       await p.waitForTimeout(2500);
       await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
-      await p.click('#online-open');
+      if (!(await p.locator('#online[open]').count())) await p.click('#online-open');   // it opens by itself once a hosted game is online
       await p.click('#online-tab-play');
       await p.waitForTimeout(300);
       text = await p.locator('#settings-online-body').innerText();
