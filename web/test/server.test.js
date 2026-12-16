@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp, inventory, verify, forgetAccount, forgetLeftovers, finishPending, newsLinks } from '../server.mjs';
+import { createApp, inventory, verify, forgetAccount, forgetLeftovers, finishPending, newsLinks, playVersionOf } from '../server.mjs';
 import { engineUrl, pickEngine } from '../engine.js';
 
 let tmp, gameDir, buildDir, manifestPath, base, server;
@@ -200,6 +200,43 @@ test('version.json: the release of the page and the engines, also in files.json;
   utimesSync(wasm, later, later);                                   // a new engine
   const next = (await (await fetch(`${base}/version.json`)).json()).release;
   assert.notEqual(next, release);
+});
+
+// The version of online play (net_lobby.c version(), through online.js): what the host and a joiner must share for the
+// game to stay in step, the game's release and the engines, never the page files. The owner's report of 16 December
+// 2026: a page-only deploy (be91a7ed) changed the site's release, and a friend who reloaded could not join a game hosted
+// by a tab of the deploy before ("Unable To Join ... Install Bosman Edition 9e57fe46df78").
+test('the version of online play: the game and the engines; a page-only change keeps it, an engine change changes it', async () => {
+  const inv = (o = {}) => ({ game: '0.8.1', engines: [{ base: '/engine/', suspend: 'jspi', version: 'mq1abc' },
+    { base: '/engine/asyncify/', suspend: 'asyncify', version: 'mq1abd' }], ...o });
+  const v = playVersionOf(inv());
+  assert.match(v, /^[0-9A-Za-z.+-]{1,24}$/, 'in the lobby\'s alphabet, at most 24 (online.mjs version)');
+  assert.ok(v.startsWith('0.8.1+'), v);
+  assert.doesNotMatch(v, /^[0-9a-f]{12}$/, 'never the shape of a site release, so a page of before this change never matches it');
+  assert.equal(playVersionOf(inv({ files: [{ path: 'x', size: 1 }], channel: 'preview' })), v, 'the page files and the rest do not count');
+  assert.equal(playVersionOf(inv({ engines: [...inv().engines].reverse() })), v, 'nor the order of the engines');
+  assert.notEqual(playVersionOf(inv({ engines: [{ ...inv().engines[0], version: 'mq1zzz' }, inv().engines[1]] })), v, 'a new JSPI engine');
+  assert.notEqual(playVersionOf(inv({ engines: [inv().engines[0], { ...inv().engines[1], version: 'mq1zzz' }] })), v, 'a new Asyncify engine');
+  assert.notEqual(playVersionOf(inv({ game: '0.8.2' })), v, 'another Bosman Edition release');
+  assert.equal(playVersionOf(inv({ engines: [] })), '', 'no engine: none (the page then sends the site\'s release)');
+
+  // On the server: files.json names it; a page file of another time (a page-only deploy) changes the release, not it.
+  const files = async () => (await fetch(`${base}/files.json`)).json();
+  const { utimesSync } = await import('node:fs');
+  const first = await files();
+  assert.match(first.play, /^[0-9A-Za-z.+-]{1,24}$/);
+  const page = new URL('../release.js', import.meta.url).pathname, { statSync } = await import('node:fs');
+  const was = statSync(page);
+  try {
+    const touched = new Date(was.mtimeMs + 3600e3);
+    utimesSync(page, touched, touched);                              // a deploy of the page alone
+    const after = await files();
+    assert.notEqual(after.release, first.release, 'the site\'s release moved (release.js: a new version button)');
+    assert.equal(after.play, first.play, 'the version of online play did not');
+  } finally { utimesSync(page, was.atime, was.mtime); }
+  const wasm = join(buildDir, 'cm0102_recomp.wasm'), later = new Date(Date.now() + 240000);
+  utimesSync(wasm, later, later);                                    // a new engine
+  assert.notEqual((await files()).play, first.play);
 });
 
 test('a Buy Me a Coffee link (CM_COFFEE_URL): in files.json when it is an https address, else none', async () => {
