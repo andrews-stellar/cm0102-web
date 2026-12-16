@@ -98,18 +98,21 @@ async function hostOnline(p) {
 try {
   // ---- a host on a laptop, with no navigator.share: the card, Copy, Share's copy, Close and Invite ----
   const host = await open(LEGEND, { name: 'host' });
-  check('before the game is online: no card, no Invite', !(await visible(host.p, '#online-host-card')) && !(await visible(host.p, '#online-invite-open')));
+  const dlgOpen = (p) => p.evaluate(() => document.getElementById('online').open && !document.getElementById('online-play-panel').hidden);
+  const gone = (p) => p.evaluate(() => !document.getElementById('online-invite-open') && !document.getElementById('online-host-card'));
+  check('the owner, 16 December 2026: no separate Invite button and no floating card, ever', await gone(host.p));
+  check('before the game is online: the Online window is closed, its button has no dot', !(await dlgOpen(host.p)) && !(await host.p.evaluate(() => document.getElementById('online-open').classList.contains('hosting'))));
   const code = await hostOnline(host.p);
   const link = `${site.BASE}/?join=${code}`;
-  await until(() => visible(host.p, '#online-host-card'), 5000, 'the card shows once the game is online');
-  const text = await host.p.locator('#online-host-card').innerText();
-  check('the card: "Your game is online. Invite a friend", the code and the link', /Your game is online\. Invite a friend/.test(text)
+  await until(() => dlgOpen(host.p), 5000, 'the Online window opens on Host and join once the game is online');
+  const text = await host.p.locator('#settings-online-body').innerText();
+  check('Host and join: "Your game is online. Invite a friend", the code and the link', /Your game is online\. Invite a friend/.test(text)
     && text.includes(`Code: ${code}`) && (await host.p.locator('#online-host-link').innerText()).trim() === link, text.slice(0, 160));
-  check('the card has Copy link and Share', await visible(host.p, '#online-host-copy') && await visible(host.p, '#online-host-share'));
-  check('the card has Copy code, next to Copy link', await visible(host.p, '#online-host-copy-code'));
+  check('Host and join has Copy link and Share', await visible(host.p, '#online-host-copy') && await visible(host.p, '#online-host-share'));
+  check('Host and join has Copy code, next to the code', await visible(host.p, '#online-host-copy-code'));
+  check('the bar\'s Online button wears the dot while the game is online', await host.p.evaluate(() => document.getElementById('online-open').classList.contains('hosting')
+    && getComputedStyle(document.querySelector('#online-open .dot')).display !== 'none'));
   check('a laptop: no browser tip', !(await visible(host.p, '#browser-tip')));
-  check('the bar\'s Invite is there while the game is online', await visible(host.p, '#online-invite-open'));
-  await shot(host.p, 'invite-card-laptop');
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
   await host.p.click('#online-host-copy');
   // C162: the card says it at once on its own button (the toasts show one at a time, behind the open game's toast).
@@ -133,56 +136,64 @@ try {
   await host.p.click('#online-host-share');
   await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Share with no share sheet copies');
   check('Share where the browser has no share sheet: the link is copied', true);
-  // The card does not cover the game's buttons at the bottom (Cancel, Next, Continue) on the laptop.
-  const box = await host.p.locator('#online-host-card').boundingBox(), canvas = await host.p.locator('#canvas').boundingBox();
-  check('the card sits in the top part of the game, off its bottom row of buttons', box && canvas && box.y + box.height < canvas.y + canvas.height * 0.85,
-    JSON.stringify({ card: box, canvas }));
-  await host.p.click('#online-host-close');
-  check('Close hides the card', !(await visible(host.p, '#online-host-card')));
+  await shot(host.p, 'online-window-hosting-laptop');
+  await host.p.click('#online-close');
+  check('Close closes the window', !(await host.p.evaluate(() => document.getElementById('online').open)));
   await host.p.waitForTimeout(2500);
-  check('closed, it stays closed (the next checks of the page)', !(await visible(host.p, '#online-host-card')));
-  await host.p.click('#online-invite-open');
-  check('the bar\'s Invite opens it again', await visible(host.p, '#online-host-card'));
-  await host.p.click('#online-host-close');
+  check('closed, it stays closed (the next checks of the page)', !(await host.p.evaluate(() => document.getElementById('online').open)));
+  await host.p.click('#online-open');
+  check('while hosting, the Online button opens Host and join (one click to the invite), not Open games', await dlgOpen(host.p)
+    && (await host.p.locator('#online-host-link').innerText()).trim() === link);
+  await host.p.click('#online-tab-games');
+  check('Open games is one tab away', await visible(host.p, '#online-games-panel'));
+  await host.p.click('#online-close');
 
   // ---- a friend joins: never the card ----
   const friend = await open(FREE, { name: 'friend' });
   const join = await friend.p.evaluate((c) => window.Module.cmOnline.joinStart(c, 'r100', 'Sam', ''), code);
   await until(() => friend.p.evaluate((id) => window.Module.cmOnline.joinState(id).state >= 0, join), 15000, 'the friend joins');
   await friend.p.waitForTimeout(2500);
-  check('a friend who joins sees no card and no Invite', !(await visible(friend.p, '#online-host-card')) && !(await visible(friend.p, '#online-invite-open')));
+  check('a friend who joins: the Online window does not open by itself, no dot', !(await friend.p.evaluate(() => document.getElementById('online').open || document.getElementById('online-open').classList.contains('hosting'))));
 
   // ---- the host's connection breaks and comes back (a resume): the card is not shown again ----
   await host.p.evaluate(() => window.Module.cmOnline._breakHost());
   await until(() => friend.p.evaluate(() => window.Module.cmOnline.hostAway()), 5000, 'the friend sees the host away');
   await until(() => friend.p.evaluate(() => !window.Module.cmOnline.hostAway()), 15000, 'the host is back');
   await host.p.waitForTimeout(2500);
-  check('after a reconnect and resume, the card is not shown again', !(await visible(host.p, '#online-host-card')) && await visible(host.p, '#online-invite-open'));
+  check('after a reconnect and resume, the window does not open again, and the dot stays', await host.p.evaluate(() => !document.getElementById('online').open && document.getElementById('online-open').classList.contains('hosting')));
 
-  // Online, Host and join (it was Settings, Online) is as it was: its link and Copy link.
+  // Online, Host and join: Copy link and Share (the one place now).
   await host.p.click('#online-open');
-  await host.p.click('#online-tab-play');
   await host.p.waitForTimeout(300);
-  check('Settings, Online still has the link and Copy link', (await host.p.locator('#online-link').innerText()).trim() === link && await visible(host.p, '#online-copy'));
-  await host.p.click('#online-copy');
-  check('Settings, Online: its Copy link icon turns into a check mark too', await until(() => iconIs(host.p, '#online-copy', 'check'), 1000, 'the icon is a check mark'));
+  await host.p.click('#online-host-copy');
+  check('Host and join: its Copy link icon turns into a check mark', await until(() => iconIs(host.p, '#online-host-copy', 'check'), 1000, 'the icon is a check mark'));
   const tab = await host.p.locator('#settings-online-body').innerText();
-  check('Settings, Online has Share and the same invite text', await visible(host.p, '#online-share') && /Friends open the link and join free\./.test(tab), tab.slice(0, 200));
+  check('Host and join has the invite text', /Friends open the link and join free\./.test(tab), tab.slice(0, 200));
   await host.p.evaluate(() => navigator.clipboard.writeText(''));
-  await host.p.click('#online-share');
-  await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Settings, Online: Share with no share sheet copies');
-  check('Settings, Online: Share with no share sheet copies the link', true);
-  await host.p.keyboard.press('Escape');
+  await host.p.click('#online-host-share');
+  await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === link, 3000, 'Share with no share sheet copies');
+  check('Share with no share sheet copies the link', true);
+  // C176: a new code while the game stays open and the focus stays in the window (no redraw): Copy and Share use the live code.
+  await host.p.evaluate(() => { const o = window.Module.cmOnline, real = o.hostInfo.bind(o); window.__realHostInfo = real; o.hostInfo = () => ({ ...real(), code: 'ZZZZZZZZ' }); });
+  await host.p.focus('#online-host-share');
+  await host.p.evaluate(() => navigator.clipboard.writeText(''));
+  await host.p.click('#online-host-share');
+  check('C176: Share sends the live code, not the one drawn', await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === `${site.BASE}/?join=ZZZZZZZZ`, 3000, 'Share copies the new link'));
+  await host.p.click('#online-host-copy-code');
+  check('C176: Copy code copies the live code', await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === 'ZZZZZZZZ', 3000, 'the new code is copied'));
+  await host.p.click('#online-host-copy');
+  check('C176: Copy link copies the live link', await until(async () => (await host.p.evaluate(() => navigator.clipboard.readText())) === `${site.BASE}/?join=ZZZZZZZZ`, 3000, 'the new link is copied'));
+  await host.p.evaluate(() => { window.Module.cmOnline.hostInfo = window.__realHostInfo; });
 
   // ---- the game closes: the card and Invite go ----
-  await host.p.click('#online-invite-open');
   await host.p.evaluate(() => window.Module.cmOnline.lobbyClose());
-  await until(async () => !(await visible(host.p, '#online-host-card')) && !(await visible(host.p, '#online-invite-open')), 5000, 'the card and Invite go when the game closes');
-  check('the game closed: no card, no Invite', true);
-  // A next hosted game shows its card again (once for each hosted game).
+  await until(async () => !(await host.p.evaluate(() => document.getElementById('online-open').classList.contains('hosting'))) && !(await visible(host.p, '#online-host-link')), 5000, 'the dot and the invite go when the game closes');
+  check('the game closed: no dot, no invite in the window', true);
+  await host.p.click('#online-close');
+  // A next hosted game opens the window again (once for each hosted game).
   const code2 = await hostOnline(host.p);
-  await until(() => visible(host.p, '#online-host-card'), 5000, 'the next hosted game shows its card');
-  check('the next hosted game: its card, with its own code', (await host.p.locator('#online-host-card').innerText()).includes(code2));
+  await until(() => dlgOpen(host.p), 5000, 'the next hosted game opens the window');
+  check('the next hosted game: its window, with its own code', (await host.p.locator('#settings-online-body').innerText()).includes(code2));
   check('no page errors (laptop host, friend)', !host.errors.length && !friend.errors.length, [...host.errors, ...friend.errors].join('; '));
   await host.ctx.close();
   await friend.ctx.close();
@@ -190,16 +201,16 @@ try {
   // ---- an iPhone 15 with a share sheet: Share hands it the link ----
   const phone = await open(LEGEND, { device: 'iPhone 15', share: 'stub', name: 'phone' });
   const pcode = await hostOnline(phone.p);
-  await until(() => visible(phone.p, '#online-host-card'), 5000, 'the card shows on the iPhone');
-  await shot(phone.p, 'invite-card-iphone-15');
+  await until(() => dlgOpen(phone.p), 5000, 'the Online window opens on the iPhone');
+  await shot(phone.p, 'online-window-hosting-iphone-15');
   const lb = await phone.p.locator('#online-host-link').boundingBox(), kb = await phone.p.locator('#online-host-copy').boundingBox();
-  const cardBox = await phone.p.locator('#online-host-card').boundingBox();
-  check('on the iPhone the link is plain text with its copy icon right beside it (44 px), all inside the card', lb && kb && cardBox && kb.x >= lb.x + lb.width - 1 && kb.y < lb.y + lb.height && kb.y + kb.height > lb.y
+  const cardBox = await phone.p.locator('#settings-online-body').boundingBox();
+  check('on the iPhone the link is plain text with its copy icon right beside it (44 px), all inside the window', lb && kb && cardBox && kb.x >= lb.x + lb.width - 1 && kb.y < lb.y + lb.height && kb.y + kb.height > lb.y
     && kb.width >= 44 && kb.height >= 44 && lb.x + lb.width <= cardBox.x + cardBox.width && kb.x + kb.width <= cardBox.x + cardBox.width, JSON.stringify({ lb, kb, cardBox }));
   // A long link breaks inside the card, never past it (a narrow window, a long address).
   await phone.p.evaluate(() => { document.getElementById('online-host-link').textContent += 'x'.repeat(120); });
-  const lw = await phone.p.evaluate(() => { const l = document.getElementById('online-host-link').getBoundingClientRect(), c = document.getElementById('online-host-card').getBoundingClientRect(); return { right: l.right, card: c.right }; });
-  check('a very long link wraps inside the card', lw.right <= lw.card, JSON.stringify(lw));
+  const lw = await phone.p.evaluate(() => { const l = document.getElementById('online-host-link').getBoundingClientRect(), c = document.getElementById('settings-online-body').getBoundingClientRect(); return { right: l.right, card: c.right }; });
+  check('a very long link wraps inside the window', lw.right <= lw.card, JSON.stringify(lw));
   await phone.p.evaluate(() => { const l = document.getElementById('online-host-link'); l.textContent = l.textContent.replace(/x+$/, ''); });
   await phone.p.click('#online-host-share');
   const shared = await phone.p.evaluate(() => window.__shares);
@@ -210,18 +221,19 @@ try {
     && /You're in the browser\. Have CM01\/02 on your Home Screen/.test(await phone.p.locator('#browser-tip').innerText())
     && !(await visible(phone.p, '#browser-tip-copy')));
   await shot(phone.p, 'browser-tip-iphone-15');
+  await phone.p.click('#online-close');
   await phone.p.click('#browser-tip-close');
   check('the tip closes', !(await visible(phone.p, '#browser-tip')));
-  const cbox = await phone.p.locator('#online-host-card').boundingBox(), vw = phone.p.viewportSize().width;
-  check('on the iPhone the card fits the screen\'s width', cbox && cbox.x >= 0 && cbox.x + cbox.width <= vw, JSON.stringify(cbox));
-  await phone.p.click('#online-host-close');
-  await shot(phone.p, 'invite-button-iphone-15');
+  const cbox = await phone.p.locator('#online-open').boundingBox(), vw = phone.p.viewportSize().width;
+  check('on the iPhone the Online button is on the screen, with its dot', cbox && cbox.x >= 0 && cbox.x + cbox.width <= vw, JSON.stringify(cbox));
+  await shot(phone.p, 'online-button-hosting-iphone-15');
   // Online, Host and join on the phone: its Share hands the sheet the same link.
   await phone.p.click('#online-open');
-  await phone.p.click('#online-tab-play');
   await phone.p.waitForTimeout(300);
+  const wbox = await phone.p.locator('#online').boundingBox();
+  check('on the iPhone the window fits the screen\'s width', wbox && wbox.x >= 0 && wbox.x + wbox.width <= vw, JSON.stringify(wbox));
   await shot(phone.p, 'settings-online-iphone-15');
-  await phone.p.click('#online-share');
+  await phone.p.click('#online-host-share');
   const shared2 = await phone.p.evaluate(() => window.__shares);
   check('Settings, Online on a phone: Share gets the same title, text and link', shared2.length === 2 && shared2[1].url === undefined
     && shared2[1].title === shared[0].title && shared2[1].text === shared[0].text, JSON.stringify(shared2));
@@ -255,7 +267,7 @@ try {
   // ---- a share sheet that the player closes: nothing else happens (no copy) ----
   const closer = await open(LEGEND, { share: 'abort', name: 'closer' });
   await hostOnline(closer.p);
-  await until(() => visible(closer.p, '#online-host-card'), 5000, 'the card shows');
+  await until(() => visible(closer.p, '#online-host-share'), 5000, 'the Online window shows the invite');
   await closer.p.evaluate(() => navigator.clipboard.writeText('before'));
   await closer.p.click('#online-host-share');
   await closer.p.waitForTimeout(500);
