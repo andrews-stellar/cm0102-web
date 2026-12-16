@@ -9,7 +9,11 @@
  *    has the code, bad_ticket. Either answer says that the relay works. upgrade_required says that something on
  *    the way took the Upgrade header off: a proxy or a firewall that would stop every relay connection. The
  *    request stores nothing on the server.
- * Each step uses lobby_http (lobby_http.h), so it goes over the same connection as the game's own lobby calls. */
+ * Each step uses lobby_http (lobby_http.h), so it goes over the same connection as the game's own lobby calls.
+ *
+ * The browser has no threads and its lobby is the site's own (CM_ONLINE_URL): the page runs the test (web/online.js
+ * testStart, GET /v1/health of that lobby) and this side reads its result (the owner's report of 16 December 2026:
+ * the Test always said that the lobby does not answer). */
 #include "net_errors.h"
 #include "lobby_http.h"
 #include "../host_net.h"
@@ -68,6 +72,38 @@ static void test_thread(void *unused)
     finish(NT_RELAY_DOWN, 0);
 }
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+
+EM_JS(void, js_test_start, (void), {
+    const o = Module['cmOnline'];
+    if (o && o.testStart) o.testStart();
+});
+EM_JS(int, js_test_state, (int *ms), {
+    const o = Module['cmOnline'];
+    if (!o || !o.testState) return 3;                   /* NT_NO_ADDRESS: this page has no online play */
+    const s = o.testState();
+    if (ms) HEAP32[ms >> 2] = s.ms | 0;
+    return s.state | 0;
+});
+
+static int web_off;                                     /* the last Test found Online play off */
+
+void net_test_start(int online, const char *base)
+{
+    (void)base, (void)test_thread;
+    web_off = !online;
+    if (online) js_test_start();
+}
+
+NetTest net_test_state(int *ms)
+{
+    if (ms) *ms = 0;
+    if (web_off) return NT_OFF;
+    int t = js_test_state(ms);
+    return t > NT_NONE && t < NT_COUNT ? (NetTest)t : NT_NONE;
+}
+#else
 void net_test_start(int online, const char *base)
 {
     hn_lock();
@@ -93,3 +129,4 @@ NetTest net_test_state(int *ms)
     hn_unlock();
     return t;
 }
+#endif
