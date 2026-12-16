@@ -17,9 +17,14 @@ The steps, in a 2001/02 game of England with changing rules on (a season game, s
     4. a new program loads samesave.sav: no message box (the 0.6.0 build shows "index.cpp 5809" here when the
        game holds renamed records), and the game goes on to a human turn
     5. the crash left temp_save_file.sav: the renamed records with no season part, as the player's file. A new
-       program loads it: the load refuses it with the box "This save is incomplete. Load an earlier save." and
-       never shows "index.cpp 5809"
-The pass rule: all five steps as above. The run folder holds one folder per step with its stderr.txt.
+       program loads it under that name: the load refuses it with the box "This save is incomplete. Load an
+       earlier save." and never shows "index.cpp 5809"
+    6. the same file under another name (plain.sav) is a save that nothing marks as the Bosman Edition's: step 2
+       writes the original's parts (RECOMP_SAVE_PARTS=keep, no merged part), and the records had their new names
+       from the new game, so no part has an old name (season_load_check.c, the marks). It stands for a save of
+       CM 01/02 3.9.68 without the Bosman Edition from a database of other names: the load does not refuse it
+       as incomplete, and the original's load runs (its "index.cpp 5809" boxes are the original's own)
+The pass rule: all six steps as above. The run folder holds one folder per step with its stderr.txt.
 """
 import filecmp
 import os
@@ -40,6 +45,14 @@ def has_part(path):
         head = f.read(12 + 1000 * 0x10c)
     count = struct.unpack_from("<I", head, 8)[0]
     return any(head[12 + k * 0x10c + 8:12 + k * 0x10c + 8 + len(PART) + 1] == PART + b"\0" for k in range(count))
+
+
+def part_names(path):
+    """The names of the rows of a save container, each up to and with its first 0 byte."""
+    with open(path, "rb") as f:
+        head = f.read(12 + 1000 * 0x10c)
+    count = struct.unpack_from("<I", head, 8)[0]
+    return [head[12 + k * 0x10c + 8:12 + k * 0x10c + 8 + 260].split(b"\0")[0] + b"\0" for k in range(count)]
 
 
 def main(argv):
@@ -71,10 +84,12 @@ def main(argv):
     os.makedirs(os.path.join(work, "user"))
     shutil.copyfile(kept, os.path.join(work, "user", "samesave.sav"))
     os.environ["RECOMP_TEST_PART_CRASH"] = "1"
+    os.environ["RECOMP_SAVE_PARTS"] = "keep"            # step 6: a file of the original's parts only
     try:
         code, took, box = soak_run.load_leg(o, work, kept, days)
     finally:
         del os.environ["RECOMP_TEST_PART_CRASH"]
+        del os.environ["RECOMP_SAVE_PARTS"]
     left = os.path.join(work, "user", "samesave.sav")
     print(f"2 load and save with the crash switch: code {code}, {took:.0f} s, box {box}")
     if code == 0:
@@ -95,10 +110,18 @@ def main(argv):
     else:
         cut = os.path.join(keep, "cut.sav")
         shutil.copyfile(temp, cut)
-        code, took, box = soak_run.load_leg(o, os.path.join(keep, "5-cut"), cut, 1)
+        code, took, box = soak_run.load_leg(o, os.path.join(keep, "5-cut"), cut, 1, name="temp_save_file.sav")
         print(f"5 load of the file without its part: code {code}, {took:.0f} s, box {box}")
         if not box or "This save is incomplete" not in box or "5809" in box:
             fails.append(f"step 5: the load gives {box or 'code %s' % code}, not the box of an incomplete save")
+        if any(n.endswith(b".parts\0") or n.startswith(b"bosman_") for n in part_names(cut)):
+            fails.append("step 6: the file of step 2 has a part of the Bosman Edition (RECOMP_SAVE_PARTS=keep)")
+        else:
+            code, took, box = soak_run.load_leg(o, os.path.join(keep, "6-plain"), cut, 1, name="plain.sav")
+            print(f"6 load of the same file as plain.sav: code {code}, {took:.0f} s, box {box}")
+            log = open(os.path.join(keep, "6-plain", "stderr.txt"), errors="replace").read()
+            if "This save is incomplete" in (box or "") or "so the game does not load it" in log:
+                fails.append(f"step 6: the load refuses a save that nothing marks as the Bosman Edition's: {box}")
     for f in fails:
         print("FAIL ", f)
     print("FAIL" if fails else "PASS")

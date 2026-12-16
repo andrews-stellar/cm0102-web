@@ -398,6 +398,23 @@ void season_change_rename(uint32_t rec, const char *name)
     memcpy(g_mem + rec + NAME_AT, now, strlen(now));
 }
 
+/* See season_change.h. */
+void season_change_keep_data_name(uint32_t index, const char *name)
+{
+    if (rename_of(index)) return;
+    if (rename_count == rename_room) {
+        int room = rename_room ? 2 * rename_room : 16;
+        SeasonRename *p = realloc(renames, (size_t)room * sizeof *p);
+        if (!p) return;
+        renames = p;
+        rename_room = room;
+    }
+    memset(&renames[rename_count], 0, sizeof renames[rename_count]);
+    renames[rename_count].index = index;
+    snprintf(renames[rename_count].original, NAME_ROOM, "%.*s", NAME_ROOM - 1, name);
+    rename_count++;
+}
+
 /* Slice 26: see season_change.h. */
 const char *season_change_data_name(uint32_t rec)
 {

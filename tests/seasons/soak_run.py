@@ -177,11 +177,11 @@ def copy_save(src, dst, move=False):
         os.remove(dst + SHAPES)
 
 
-def load_leg(o, work, save, save_days):
+def load_leg(o, work, save, save_days, name="soak.sav"):
     import fixtures
     user, home, shots = folders(work)
     settings(user, o["rules"], o["database"], o.get("option", "3.9.68"))
-    copy_save(save, os.path.join(user, "soak.sav"))
+    copy_save(save, os.path.join(user, name))
     # The save was made on holiday, so the loaded game goes on by itself and shows no first news to wait for.
     load = smoke_run.without_intro_click(fixtures.LOAD_STEPS)
     steps = [x for x in load if x != "wait first-news"] + [f"{o['timeout'] * 1000} quit"]

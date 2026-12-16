@@ -141,6 +141,13 @@ int season_club_world_history_thunk(void);
  * an address that is not a record. */
 const char *season_change_data_name(uint32_t rec);
 
+/* A load of a save of CM 01/02 3.9.68 without the Bosman Edition, from a database that names a key competition
+ * otherwise (season.c load_game, season_load_check.c season_key_comps_map): the record of index (in the array at
+ * [0xae23d0]) keeps its name, and the key match (the wrap of 0x60efd0) sees name, as for a record that the season
+ * code renamed. The name goes into the season part of the next save. Call it after season_change_reset, before the
+ * original's load runs. No change when the record has a name in the data already. */
+void season_change_keep_data_name(uint32_t index, const char *name);
+
 /* The number of records with a changed name in this game (slice 15): at a load, the names of the season part. */
 int season_change_renames(void);
 

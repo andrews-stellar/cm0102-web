@@ -2343,13 +2343,16 @@ function runEngine(files, info) {
       } else if (lines.slice(-20).some((l) => MEMORY_FATAL.test(l))) {
         memoryRefused(lines.slice(-20).map((l) => MEMORY_FATAL.exec(l)).filter(Boolean).pop()[1]);
       } else if (refusedLoad(lines)) {
-        // The game refused a save (incomplete, or a damaged season part) and, as the original does after a failed
+        // The game refused a save (incomplete, a damaged season part, or a database too different from this game's) and, as the original does after a failed
         // load from Restore Saved Game, ended (endtext.js): said plainly, with what to do.
         const r = refusedLoad(lines);
         // The box's reason in the page's language (a message: the log and the report keep the English).
         const why = { 'This save is incomplete. Load an earlier save.': { key: 'This save is incomplete: the game stopped while it was being written.' },
           'This saved game cannot be loaded. Its season data is damaged, or it comes from a newer version of the Bosman Edition.':
-            { key: 'Its season data is damaged, or it comes from a newer version of the Bosman Edition.' } }[r.box] ?? r.box;
+            { key: 'Its season data is damaged, or it comes from a newer version of the Bosman Edition.' },
+          // A save of CM 01/02 from a database whose names this game cannot match (season.c key_comps_check 2).
+          "This save's database is too different from this game's to load it.":
+            { key: "Its database is too different from this game's: load it in the program it was made with." } }[r.box] ?? r.box;
         fail({ key: 'The save did not load' }, r.save
           ? { key: '{name} cannot be loaded. {why} After a save it cannot load, the game closes, as the original does. Press Start again and load another save: Saved games keeps the older copies of each save.', vars: { name: r.save, why } }
           : { key: 'That save cannot be loaded. {why} After a save it cannot load, the game closes, as the original does. Press Start again and load another save: Saved games keeps the older copies of each save.', vars: { why } },

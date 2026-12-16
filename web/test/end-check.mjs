@@ -14,9 +14,15 @@ const REFUSED = ['recomp: the save /user/_outside/temp_save_file.sav has no seas
   'cm0102_recomp: the save C:\\\\temp_save_file.sav has renamed competitions but no season part, so the game does not load it.',
   'recomp: season box: Load Game: This save is incomplete. Load an earlier save.',
   'recomp: message box from 0x81c668: Error: v3.9.68 Setup..cpp 1044'];
+// A plain save of a database too different from this game's (season.c load_game, key_comps_check 2).
+const MODIFIED = ["recomp: the save /user/Career.sav has no season part and its database lacks 127 key ids (after 186 key competition names went to records of the same id): a database too different from this game's",
+  "cm0102_recomp: the save C:\\\\Career.sav has a database too different from this game's, so the game does not load it.",
+  "recomp: season box: Load Game: This save's database is too different from this game's to load it.",
+  'recomp: message box from 0x81c668: Error: v3.9.68 Setup..cpp 1044'];
 try {
   for (const [name, lines, want, not, refused] of [
     ['a refused save', REFUSED, /The save did not load.*temp_save_file\.sav cannot be loaded\. This save is incomplete: the game stopped while it was being written\..*Press Start again/s, /error of its own/, true],
+    ['a save of a database too different', MODIFIED, /The save did not load.*Career\.sav cannot be loaded\. Its database is too different from this game's: load it in the program it was made with\./s, /error of its own|incomplete/, true],
     ['another error', ['recomp: message box from 0x5a1234: Error: v3.9.68 Match.cpp 99'], /error of its own: "v3\.9\.68 Match\.cpp 99"/, /did not load/, false],
   ]) {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });

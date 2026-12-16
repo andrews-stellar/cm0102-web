@@ -831,6 +831,12 @@ if(NOT WIN32)
     target_include_directories(season_load_check_test PRIVATE src/recomp_rt/win include)
     get_filename_component(CM0102_GAME_DIR "${CM0102_EXE}" DIRECTORY)
     add_test(NAME season_load_check COMMAND season_load_check_test "${CM0102_EXE}" "${CM0102_GAME_DIR}/Data")
+    # Which save without a season part is refused as incomplete: one the Bosman Edition wrote, not a save of 3.9.68
+    # from a database of other names. No cm0102.exe needed.
+    add_executable(season_load_marks_test tests/seasons/test_season_load_marks.c
+        src/recomp_rt/win/season_load_check.c src/cm3/key_comp_names.c src/cm3/key_ids_table.c)
+    target_include_directories(season_load_marks_test PRIVATE src/recomp_rt/win include)
+    add_test(NAME season_load_marks COMMAND season_load_marks_test)
     # The nation rules (0.6.0 slice 17): windows, foreign player limits and the work permit rule. The encoder reads
     # the research parts; its outputs are committed and checked here; the lookup runs on the C table.
     add_executable(season_nation_test tests/seasons/test_season_nation.c src/recomp_rt/win/season_nation.c
