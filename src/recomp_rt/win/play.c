@@ -47,6 +47,7 @@
 #include "win.h"
 #include "cp1252.h"
 #include "../host.h"
+#include "leave_save.h"
 
 #include <SDL.h>
 #include <stdio.h>
@@ -100,7 +101,12 @@ static void end(int code, const char *what)
         uint32_t options = rd32(g_mem, GAME_OPTIONS);
         char *name = options ? (char *)(g_mem + options + 0x113) : NULL;
         size_t n = name ? strnlen(name, NAME_MAX + 16) : 0, k = strlen(ONLINE_END);
-        if (n > k && !strcmp(name + n - k, ONLINE_END)) { name[n - k] = 0; fprintf(stderr, "recomp: play: the game's file name is %s again\n", name); }
+        if (n > k && !strcmp(name + n - k, ONLINE_END)) {
+            name[n - k] = 0;
+            /* The career's own save is behind the online save just loaded: Exit Game asks (review C180). */
+            exit_ask_after_online_load(g_mem);
+            fprintf(stderr, "recomp: play: the game's file name is %s again; Exit Game asks to save\n", name);
+        }
     }
     fprintf(stderr, "recomp: play: %s: %s\n", shown, what);
 #ifdef __EMSCRIPTEN__

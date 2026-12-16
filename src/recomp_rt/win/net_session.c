@@ -56,11 +56,8 @@
 #define SAVE_FLAGS 0x16u            /* the Auto Save's (0x7617d5) */
 #define MAKEPATH 0x00945b13u        /* cdecl (out, drive, folder, name, extension), as at 0x7617c9 */
 #define MESSAGE_BOX 0x005e8290u     /* cdecl (title, text, 0) */
-/* Exit Game asks "Save Game Before Exit" unless the game has a save file (0xdd7130, set by load_game_data 0x82a9c0
- * and save_game_data 0x82e430) and the date of that save (0xdd70a0, 8 bytes) is not before the game's date 0xae2c90
- * (0x762b9e..0x762be4, read from cm0102.exe 3.9.68 on 16 December 2026). The online save keeps both as they were. */
-#define SAVED_FLAG 0xdd7130u
-#define SAVED_DATE 0xdd70a0u
+/* Exit Game's "Save Game Before Exit" reads the save flag, the save date and the changed flag 0xa801bc: the online save
+ * keeps all three as they were (leave_save.h exit_ask_keep, review C180). */
 #define NAME_ROOM 0x80u
 
 static int turns;                   /* human turns of the game that runs: it has started */
@@ -166,14 +163,12 @@ static void save_online(void)
     uint32_t path_args[5] = {out, 0, options + 0xf, name_at, extension};
     rt_callback(MAKEPATH, 5, path_args);
     g_mem[out + 0x1ff] = 0;
-    uint8_t date[8];
-    memcpy(date, g_mem + SAVED_DATE, sizeof date);
-    uint32_t flag = rd32(g_mem, SAVED_FLAG);
+    ExitAsk ask;
+    exit_ask_keep(g_mem, &ask);
     fprintf(stderr, "recomp: net: the host's online save: saving %s\n", (const char *)g_mem + out);
     uint32_t args[2] = {out, SAVE_FLAGS};
     uint32_t r = rt_callback(SAVE_GAME, 2, args);
-    memcpy(g_mem + SAVED_DATE, date, sizeof date);
-    wr32(g_mem, SAVED_FLAG, flag);
+    exit_ask_put(g_mem, &ask);
     if (strcmp((const char *)g_mem + options + 0x113, game)) memcpy(g_mem + options + 0x113, game, strlen(game) + 1);
     fprintf(stderr, "recomp: net: the host's online save ended (result %u)\n", r);
     net_web_online_saved(1, online, career);

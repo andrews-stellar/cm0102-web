@@ -14,4 +14,16 @@ int leave_save_may(int hosting, int turns, int game_on, int in_turn);
  * host's quit save names it. 1, or 0 when a name does not fit. */
 int online_save_names(const char *game, char *online, unsigned online_room, char *career, unsigned career_room);
 
+/* Exit Game's "Save Game Before Exit" (C180): it asks unless the game has a save file (0xdd7130), the save's date
+ * (0xdd70a0, 8 bytes) is not before the game's date, and nothing changed since (0xa801bc == 0; set at 0x6b60b2, read at
+ * 0x762a08 and 0x762bde). save_game_data 0x82e430 sets the first two and clears the third (0x82f699..0x82f6aa), and
+ * load_game_data clears the third (0x82cd74). Addresses read from cm0102.exe 3.9.68 on 16 December 2026. mem: the game's
+ * memory (g_mem). The online save keeps the three around its save_game_data; a load of the online save sets 0xa801bc,
+ * so Exit Game asks while the career's own save is behind. */
+#include <stdint.h>
+typedef struct { uint8_t date[8]; uint8_t flag[4], changed[4]; } ExitAsk;
+void exit_ask_keep(const uint8_t *mem, ExitAsk *k);
+void exit_ask_put(uint8_t *mem, const ExitAsk *k);
+void exit_ask_after_online_load(uint8_t *mem);
+
 #endif

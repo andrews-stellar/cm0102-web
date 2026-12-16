@@ -21,3 +21,27 @@ int online_save_names(const char *game, char *online, unsigned online_room, char
     snprintf(online, online_room, "%s%s", career, ONLINE);
     return 1;
 }
+
+#define SAVED_FLAG 0xdd7130u
+#define SAVED_DATE 0xdd70a0u
+#define CHANGED 0xa801bcu
+
+void exit_ask_keep(const uint8_t *mem, ExitAsk *k)
+{
+    memcpy(k->date, mem + SAVED_DATE, sizeof k->date);
+    memcpy(k->flag, mem + SAVED_FLAG, sizeof k->flag);
+    memcpy(k->changed, mem + CHANGED, sizeof k->changed);
+}
+
+void exit_ask_put(uint8_t *mem, const ExitAsk *k)
+{
+    memcpy(mem + SAVED_DATE, k->date, sizeof k->date);
+    memcpy(mem + SAVED_FLAG, k->flag, sizeof k->flag);
+    memcpy(mem + CHANGED, k->changed, sizeof k->changed);
+}
+
+void exit_ask_after_online_load(uint8_t *mem)
+{
+    static const uint8_t one[4] = {1, 0, 0, 0};
+    memcpy(mem + CHANGED, one, sizeof one);
+}
