@@ -278,10 +278,12 @@ void win_play_poll(void)
             stage = NAMED, clicks = 1, released = 0, since = now;
             return;
         }
-        /* NAMED: the first Next may only have ended the typing; Next again, as Ok below. */
+        /* NAMED: the first Next may only have ended the typing; Next again once that click has ended and two input
+         * polls ran. Unlike the dialog's entry, this one may take keys again at once (a run of 16 December 2026: the
+         * entry kept its cursor and a wait for it to let go never ended), so the walk does not wait for that. */
         if (win_click_busy()) { released = 0; return; }
         if (!released) { released = 1; released_poll = waits_poll_count(); return; }
-        if (keys_typing_text() || waits_poll_count() - released_poll < 2 || clicks >= OK_TRIES) return;
+        if (waits_poll_count() - released_poll < 2 || clicks >= OK_TRIES) return;
         if (!keys_button(NEXT_ID, &x, &y) || !win_click(x, y)) return;
         clicks++;
         released = 0;
