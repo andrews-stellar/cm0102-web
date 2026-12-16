@@ -34,6 +34,11 @@ export async function fetchHostPass(fetch = globalThis.fetch?.bind(globalThis)) 
   return { error: 'unavailable' };
 }
 export const PING_MS = 30000, RETRY_MS = 60000, REPLAY_BYTES = 256 * 1024, WAKE_PONG_MS = 5000;
+// A host's reload is a pause (features.js online-reload-pause; docs/specs/2026-12-16-online-reload-pause.md): the page
+// that reloads closes its relay socket with CLOSE_HOST_RELOAD and sends no DELETE; the relay holds the game
+// RELOAD_HOLD_MS. A friend whose link ends with CLOSE_HOST_RESTARTED (the host is back with a fresh game) asks the
+// relay every REJOIN_POLL_MS whether the host is connected, then its page joins again (takeRejoin).
+export const CLOSE_HOST_RELOAD = 4005, CLOSE_HOST_RESTARTED = 4006, RELOAD_HOLD_MS = 300000, REJOIN_POLL_MS = 3000;
 export const HOST_FRAME = 1024 * 1024, MANAGER_FRAME = 64 * 1024;                              // online.mjs caps
 const CODES_STORE = 'cm0102-online-codes', CODES_KEPT = 20;
 // The browser's storage, or null where reading it throws (storage denied: a private window, site data blocked; C171).
@@ -48,8 +53,8 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
   WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
   log = () => {}, testMs = TEST_MS, wakePongMs = WAKE_PONG_MS, storage = browserStorage(), listDefault = () => false } = {}) {
   const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {}, onJoinRefused: () => {},
-    onSaved: () => {}, listDefault, testLine: (ms) => `Lobby reachable (${ms} ms)` };
-  let saveAsk = false, hostOff = false, test = { state: NT.NONE, ms: 0 }, testTry = 0;
+    onSaved: () => {}, onOnlineSaved: () => {}, listDefault, testLine: (ms) => `Lobby reachable (${ms} ms)` };
+  let saveAsk = false, onlineSaveAsk = false, rejoin = null, hostOff = false, test = { state: NT.NONE, ms: 0 }, testTry = 0;
   const wsBase = () => cfg.base.replace(/^http/, 'ws').replace(/\/+$/, '');
   const api = (path) => `${cfg.base.replace(/\/+$/, '')}${path}`;
 
@@ -287,8 +292,14 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       if (relay.fails) log(`online: host relay: open again after ${relay.fails} failed tries`);
       else log(`online: host relay: open (${now() - t0} ms)`);
       relay.fails = 0;
-      const got = {};
-      for (const [ch, l] of relay.channels) if (!l.ended) got[ch] = l.got ?? 0;
+      // This page's first connection for the code: a fresh game (got: null), so friends kept from a page before a reload
+      // are told to join again (4006, online-reload-pause). Later ones say what each channel has.
+      let got = null;
+      if (!relay.fresh) {
+        got = {};
+        for (const [ch, l] of relay.channels) if (!l.ended) got[ch] = l.got ?? 0;
+      }
+      relay.fresh = false;
       ws.send(JSON.stringify({ t: 'resume', got }));
     };
     ws.onmessage = (e) => {
@@ -448,7 +459,8 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     ws.onmessage = (e) => {
       if (typeof e.data !== 'string') { received(l, new Uint8Array(e.data)); return; }
       if (e.data === '{"t":"away"}') l.hostAway = true;
-      else if (e.data === '{"t":"back"}') l.hostAway = false;
+      else if (e.data === '{"t":"reload"}') l.hostReload = true;
+      else if (e.data === '{"t":"back"}') l.hostAway = false, l.hostReload = false;
     };
     ws.onclose = (e) => {
       const before = !l.open;
@@ -459,8 +471,25 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
         log(`online: join ${j.code}: the relay refused the socket (code ${e.code}, ${now() - t0} ms)`);
         if (j.state < 0) whyRefused(j);                // a browser cannot read why: the relay says (relay-state)
       } else if (!before) log(`online: join ${j.code}: the relay socket closed (code ${e.code})`);
+      if (!before && e.code === CLOSE_HOST_RESTARTED) rejoinWhenBack(j);
     };
     ws.onerror = () => { if (!l.open) ws.onclose({ code: 1006 }); };
+  }
+  // The host is back with a fresh game (its page reloaded): once its relay connection is there, the page joins again
+  // (takeRejoin; onlineui.js loads the invite). Asked for at most RELOAD_HOLD_MS and a minute.
+  function rejoinWhenBack(j) {
+    const r = { code: j.code, open: Boolean(cfg.inviteOpen && j.code === cfg.invite), ready: false, until: now() + RELOAD_HOLD_MS + 60000 };
+    rejoin = r;
+    log(`online: join ${j.code}: the host's page reloaded and is back: joining again once it is connected`);
+    const ask = async () => {
+      if (rejoin !== r) return;
+      const s = await call('GET', `/v1/games/${r.code}/relay-state`);
+      if (rejoin !== r) return;
+      if (s.result === LH.OK && s.json?.host === 'connected') { r.ready = true; return; }
+      if ((s.result === LH.API_ERROR && s.code === 'unknown_game') || now() >= r.until) { rejoin = null; log(`online: join ${r.code}: the host did not come back`); return; }
+      setTimeout(ask, REJOIN_POLL_MS);
+    };
+    ask();
   }
   // After a refused socket: host away or not connected, no seat, the game gone, or (the relay says all is well, or does
   // not answer) the relay does not answer this browser.
@@ -495,6 +524,11 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     hostInfo: () => ({ state: host.state, code: host.code, refusal: host.refusal, offline: hostOff, session: host.session,
       relayDown: !relay.stopped && !relay.open && relay.fails >= 3 }),
     hostAway: () => [...links.values()].some((l) => l.kind === 'join' && !l.ended && l.hostAway),
+    // online-reload-pause: the host's page reloaded (or closed); the game waits for it.
+    hostReloading: () => [...links.values()].some((l) => l.kind === 'join' && !l.ended && l.hostAway && l.hostReload),
+    // The host is back from a reload and connected: { code, open } once, for the page to join again; else null.
+    takeRejoin() { if (!rejoin?.ready) return null; const r = rejoin; rejoin = null; return { code: r.code, open: r.open }; },
+    rejoinWaiting: () => Boolean(rejoin),
     // Open games: list the hosted game with this nickname, or null to unlist it; what came of it; the finder's list.
     // Open games: the host's tick (on), nickname and limit; what came of it; the finder's list.
     setListing({ on, nick, max } = {}) {
@@ -596,11 +630,11 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     relayHost(code, token) {
       if (relay.code === code && relay.token === token && !relay.stopped) return;
       self.relayHostStop(false);
-      Object.assign(relay, { code, token, stopped: false, retry: 1000, fails: 0 });
+      Object.assign(relay, { code, token, stopped: false, retry: 1000, fails: 0, fresh: true });
       hostConnect();
       relay.pinger = setInterval?.(() => { if (relay.open && now() - relay.lastFrame >= PING_MS) { relay.ws.send('ping'); relay.lastFrame = now(); } }, PING_MS);
     },
-    relayHostStop(finish) {
+    relayHostStop(finish, closeCode = 1000) {
       if (relay.stopped) return;
       relay.stopped = true;
       clearTimeout(relay.timer);
@@ -611,7 +645,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       for (const l of relay.channels.values()) l.ended = true;
       relay.channels.clear();
       relay.incoming = [];
-      if (relay.ws) { try { relay.ws.close(1000); } catch { /* closed */ } }
+      if (relay.ws) { try { relay.ws.close(closeCode, closeCode === CLOSE_HOST_RELOAD ? 'reload' : undefined); } catch { /* closed */ } }
       relay.ws = null, relay.open = false, relay.code = relay.token = '';
     },
     // Phone hosting (phonehost.js): the page is back in view; whether this page hosts a game with its relay connection.
@@ -622,6 +656,12 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     askSave() { saveAsk = true; },
     takeSaveAsk() { const a = saveAsk; saveAsk = false; return a; },
     hostSaved(saved) { try { cfg.onSaved(Boolean(saved)); } catch { /* the page's own */ } },
+    // The online save (online-reload-pause, reloadpause.js): the page asks now and then while it hosts; the engine
+    // takes the ask at its screen loop (win/net_session.c) and writes "<game> (online).sav", never the career's own save.
+    // files: { online, career }, the file names without .sav, when it saved.
+    askOnlineSave() { onlineSaveAsk = true; },
+    takeOnlineSaveAsk() { const a = onlineSaveAsk; onlineSaveAsk = false; return a; },
+    onlineSaved(saved, files = null) { try { cfg.onOnlineSaved(Boolean(saved), files); } catch { /* the page's own */ } },
     relayTake() { const l = relay.incoming.shift(); return l && !l.ended ? { link: l.id, ch: l.ch } : null; },
 
     joinStart(code, version, name, password) {
@@ -664,10 +704,16 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       l.ended = true;
     },
     linkPlain: (id) => (links.get(id)?.plain ? 1 : 0),
-    // The page ends: the entry closes, and every connection and timer stops.
-    stop() {
-      self.lobbyClose();
-      self.relayHostStop(false);
+    // The page ends: the entry closes, and every connection and timer stops. reload (online-reload-pause): the host's
+    // page reloads or closes and its game waits: no DELETE, and the relay socket closes with 4005, not 1000.
+    stop({ reload = false } = {}) {
+      if (reload && host.state === STATE.OPEN && host.code) {
+        host.closed = true;
+        clearTimeout(host.timer);
+        log(`online: the page reloads: ${host.code} waits for it`);
+      } else self.lobbyClose();
+      self.relayHostStop(false, reload ? CLOSE_HOST_RELOAD : 1000);
+      rejoin = null;
       for (const l of links.values()) if (l.kind === 'join') { clearInterval?.(l.pinger); try { l.ws?.close(1000); } catch { /* closed */ } }
       links.clear();
     },

@@ -8,4 +8,10 @@
  * 1: save now, 0: the game cannot save here (the page reminds the host to save). */
 int leave_save_may(int hosting, int turns, int game_on, int in_turn);
 
+/* The online save of a host (features.js online-reload-pause; docs/specs/2026-12-16-online-reload-pause.md, D2): from the
+ * game's file name (game options + 0x113), the name of the online save, "<career> (online)", and the career's own,
+ * without a " (online)" at its end (a game restored from its online save). An empty name is "Network Game", as the
+ * host's quit save names it. 1, or 0 when a name does not fit. */
+int online_save_names(const char *game, char *online, unsigned online_room, char *career, unsigned career_room);
+
 #endif

@@ -56,6 +56,12 @@
 #define SAVE_FLAGS 0x16u            /* the Auto Save's (0x7617d5) */
 #define MAKEPATH 0x00945b13u        /* cdecl (out, drive, folder, name, extension), as at 0x7617c9 */
 #define MESSAGE_BOX 0x005e8290u     /* cdecl (title, text, 0) */
+/* Exit Game asks "Save Game Before Exit" unless the game has a save file (0xdd7130, set by load_game_data 0x82a9c0
+ * and save_game_data 0x82e430) and the date of that save (0xdd70a0, 8 bytes) is not before the game's date 0xae2c90
+ * (0x762b9e..0x762be4, read from cm0102.exe 3.9.68 on 16 December 2026). The online save keeps both as they were. */
+#define SAVED_FLAG 0xdd7130u
+#define SAVED_DATE 0xdd70a0u
+#define NAME_ROOM 0x80u
 
 static int turns;                   /* human turns of the game that runs: it has started */
 static int in_turn;                 /* inside the human turn 0x5cde40 (testrun.c's wrap), not the day's work */
@@ -132,6 +138,48 @@ int net_web_save_asked(void);
 void net_web_saved(int saved);
 #endif
 
+#ifdef __EMSCRIPTEN__
+int net_web_online_save_asked(void);
+void net_web_online_saved(int saved, const char *online, const char *career);
+
+/* The online save of a browser host (features.js online-reload-pause; docs/specs/2026-12-16-online-reload-pause.md):
+ * the same save as the host's quit (save_game_data 0x82e430, the Auto Save's flags 0x16, the path of _makepath 0x945b13
+ * with the save folder of the game options + 0xf), under the name "<game> (online)" (leave_save.c online_save_names),
+ * never the career's own file (the owner's decision D2 of 16 December 2026). The game's file name (+0x113), the save
+ * flag and the save date stay as they were, so Save Game still offers the career's name and Exit Game still asks
+ * "Save Game Before Exit" when the career's own save is behind. */
+static void save_online(void)
+{
+    static uint32_t out, name_at, extension;
+    uint32_t options = rd32(g_mem, GAME_OPTIONS);
+    char game[NAME_ROOM], online[NAME_ROOM], career[NAME_ROOM];
+    if (!options) { net_web_online_saved(0, "", ""); return; }
+    if (!out) {
+        out = win_static_alloc(0x200);
+        name_at = win_static_alloc(NAME_ROOM);
+        extension = win_static_alloc(8);
+        snprintf((char *)g_mem + extension, 8, ".sav");
+    }
+    snprintf(game, sizeof game, "%s", (const char *)g_mem + options + 0x113);
+    if (!online_save_names(game, online, sizeof online, career, sizeof career)) { net_web_online_saved(0, "", ""); return; }
+    snprintf((char *)g_mem + name_at, NAME_ROOM, "%s", online);
+    uint32_t path_args[5] = {out, 0, options + 0xf, name_at, extension};
+    rt_callback(MAKEPATH, 5, path_args);
+    g_mem[out + 0x1ff] = 0;
+    uint8_t date[8];
+    memcpy(date, g_mem + SAVED_DATE, sizeof date);
+    uint32_t flag = rd32(g_mem, SAVED_FLAG);
+    fprintf(stderr, "recomp: net: the host's online save: saving %s\n", (const char *)g_mem + out);
+    uint32_t args[2] = {out, SAVE_FLAGS};
+    uint32_t r = rt_callback(SAVE_GAME, 2, args);
+    memcpy(g_mem + SAVED_DATE, date, sizeof date);
+    wr32(g_mem, SAVED_FLAG, flag);
+    if (strcmp((const char *)g_mem + options + 0x113, game)) memcpy(g_mem + options + 0x113, game, strlen(game) + 1);
+    fprintf(stderr, "recomp: net: the host's online save ended (result %u)\n", r);
+    net_web_online_saved(1, online, career);
+}
+#endif
+
 int net_session_screen_idle(void)
 {
 #ifdef __EMSCRIPTEN__
@@ -148,6 +196,10 @@ int net_session_screen_idle(void)
     if (!quit_asked && net_web_save_asked())
         net_web_saved(leave_save_may(net_session_hosting(), turns, season_game_on() && !rt_unwinding, in_turn) &&
                       save_now("left the page"));
+    /* The online save (above): its ask is taken only where the game may save, so it waits for the human turn. */
+    if (!quit_asked && leave_save_may(net_session_hosting(), turns, season_game_on() && !rt_unwinding, in_turn) &&
+        net_web_online_save_asked())
+        save_online();
 #endif
     if (!quit_asked) return 0;
     if (must_save()) save_now("quits");

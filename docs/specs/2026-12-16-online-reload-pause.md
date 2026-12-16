@@ -7,6 +7,12 @@ what changes, the risks, the estimate and the owner's decisions it needs before 
 
 Branch `claude/online-reload-pause`. Feature key `online-reload-pause` (Club Legends first, skill `early-access`).
 
+**The owner's decisions (16 December 2026, through the orchestrator):** D1: the hold is **5 minutes**
+(`RELOAD_HOLD_SECONDS` 300), for a reload and a closed tab alike. D2: **(b)**, a separate `<name> (online).sav` beside
+the career's save; the career's own save is never overwritten. D3: the **full** version, the engine walk of Restore
+Network Game now. D4: no stored passwords; friends type the game password and their manager password again. Where the
+text below still offers a choice, these decisions settle it.
+
 ## 1. What happens today, step by step
 
 The career runs only in the host's tab: the friends' pages draw the host's packets, and the relay

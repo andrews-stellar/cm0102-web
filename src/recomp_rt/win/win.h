@@ -274,6 +274,7 @@ uint32_t waits_top_build(void);                /* the build function of the scre
 
 /* Play (play.c): the page's Play button of a save. */
 int win_play(const char *utf8_name);           /* load this save from the start screen; -1, or why not (PLAY_*) */
+int win_play_network(const char *career_utf8, const char *game_utf8);  /* Restore Network Game of the career (play.c) */
 void win_play_poll(void);                      /* at each input pump (user32.c) */
 int win_click(int x, int y);                   /* user32.c: a click of the left button there, as a key's click */
 int win_click_busy(void);                      /* user32.c: that click, or the player's left button, is down */

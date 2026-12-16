@@ -25,7 +25,25 @@
  * with its own messages when the file does not load. Nothing changes unless a play is asked for.
  *
  * The page hears how it went through Module.rtPlay(code), one of PLAY_* below; a request it refuses at once is the
- * return value of rt_web_play. */
+ * return value of rt_web_play.
+ *
+ * Resume an online game (features.js online-reload-pause; docs/specs/2026-12-16-online-reload-pause.md, part 3): after
+ * the host's page reloaded, the runtime restores the career as a network game on the original's own screens, as the
+ * host clicks them (tests/online/browser_restore_host.mjs), read from cm0102.exe 3.9.68 on 16 December 2026:
+ * - the start screen's button of action id 5, Network Play (setup_input 0x81bd70: command 5 starts the network session
+ *   and pushes Network Play, build 0x81edd0, input 0x81ef70);
+ * - Network Play's "Restore Network Game", action id 0x12 (its label at 0x81eeba, the id at 0x81eecf): its input sets
+ *   the screen's slot 0 to 1 and slot 1 to 0 and pushes Enter Network Game Name (build 0x81f1a0, input 0x81f2c0;
+ *   0x81f0aa..0x81f0d2);
+ * - Enter Network Game Name: the game's name in its entry (0xdd70dc, 0x32 bytes, the widget at 0x81f236..0x81f287), then
+ *   Next, action id -3 (the Back bar 0x5edcc0 makes it at 0x5eddbe). With a name and slot 0 set, the input opens the
+ *   file dialog 0x58f500 with ".sav", the save folder (game options + 0xf) and the game's file name (+ 0x113) as its
+ *   first text, and the check 0x838e10 (0x81f72b..0x81f84d). As for a player, the first Next may only end the typing.
+ * - the file dialog: the file's name, Ok (as Play above). The input then takes the dialog's result (0xdd6be0 = 5, the
+ *   path at 0xdd6be4), writes the file's stem to + 0x113 (0x81f342..0x81f359) and loads it (load_game_data 0x82a9c0 at
+ *   0x81f360); the restored game goes on to Manager Status as for a player.
+ * The file is the newer of "<career> (online).sav" (net_session.c's online save) and "<career>.sav". When it was the
+ * online save, + 0x113 gets the career's name back after the load, so Save Game offers the career's own file. */
 #include "win.h"
 #include "cp1252.h"
 
@@ -51,11 +69,23 @@
 
 /* The outcomes the page hears (web/play.js); -1: the play goes on. */
 enum { PLAY_OK, PLAY_LETTERS, PLAY_LONG, PLAY_IN_GAME, PLAY_NO_START, PLAY_NO_DIALOG, PLAY_NO_TYPING, PLAY_CLOSED,
-       PLAY_BUSY };
+       PLAY_BUSY, PLAY_NO_FILE, PLAY_NO_NETWORK };
+
+#define NETPLAY_BUILD 0x81edd0u     /* Network Play */
+#define NAME_BUILD 0x81f1a0u        /* Enter Network Game Name */
+#define NETWORK_ID 5                /* the start screen's Network Play */
+#define RESTORE_NET_ID 0x12         /* Network Play's Restore Network Game */
+#define NEXT_ID (-3)                /* Next of the Back bar */
+#define GAME_NAME_MAX 0x31          /* the name entry's buffer is 0x32 bytes */
+#define GAME_OPTIONS 0xae3138u      /* + 0xf the save folder, + 0x113 the game's file name */
+#define ONLINE_END " (online)"
 
 static char wanted[NAME_MAX + 1];   /* the file name's bytes, without ".sav" */
 static char shown[256];             /* the name as asked, for the log */
-static enum { IDLE, AT_START, IN_DIALOG, TYPED } stage;
+static char game_name[GAME_NAME_MAX + 1];   /* a network restore: the game's name */
+static char career[NAME_MAX + 1];   /* a network restore: the career's file name, without " (online)" and ".sav" */
+static int network;                 /* this play restores a network game */
+static enum { IDLE, AT_START, AT_NETPLAY, AT_NAME, NAMED, IN_DIALOG, TYPED } stage;
 static uint64_t since, typed_at;
 static uint32_t typed_poll, released_poll;
 static size_t typed_len;            /* the entry's length when the last key went */
@@ -64,6 +94,13 @@ static int tries, clicks, seen, released;
 static void end(int code, const char *what)
 {
     stage = IDLE;
+    if (network && code == PLAY_OK) {
+        /* Restored from the online save: the game's file name is the career's again (Save Game's own file). */
+        uint32_t options = rd32(g_mem, GAME_OPTIONS);
+        char *name = options ? (char *)(g_mem + options + 0x113) : NULL;
+        size_t n = name ? strnlen(name, NAME_MAX + 16) : 0, k = strlen(ONLINE_END);
+        if (n > k && !strcmp(name + n - k, ONLINE_END)) { name[n - k] = 0; fprintf(stderr, "recomp: play: the game's file name is %s again\n", name); }
+    }
     fprintf(stderr, "recomp: play: %s: %s\n", shown, what);
 #ifdef __EMSCRIPTEN__
     EM_ASM({ try { if (typeof Module.rtPlay === 'function') Module.rtPlay($0); } catch (e) { console.error(e); } }, code);
@@ -101,31 +138,76 @@ int win_play(const char *utf8)
     if (rd32(g_mem, GAME_MADE)) return refuse(name, PLAY_IN_GAME, "a game is in play");
     snprintf(shown, sizeof shown, "%s", name);
     memcpy(wanted, base, n + 1);
+    network = 0;
     stage = AT_START;
     since = SDL_GetTicks64();
     fprintf(stderr, "recomp: play: %s: waiting for the start screen\n", shown);
     return -1;
 }
 
-/* On the dialog: one key towards an entry that holds the name; 1 once it does. */
-static int type_name(uint64_t now)
+/* The newer of "<career> (online).sav" and "<career>.sav" in the save folder, into wanted; 0 when neither is there. */
+static int pick_file(void)
+{
+    uint32_t options = rd32(g_mem, GAME_OPTIONS);
+    if (!options) return 0;
+    const char *dir = (const char *)(g_mem + options + 0xf);
+    char online[NAME_MAX + 16], path[1200], host[2048];
+    snprintf(online, sizeof online, "%s%s", career, ONLINE_END);
+    const char *names[2] = {online, career};
+    int64_t best = -1, best_ns = -1;
+    for (int i = 0; i < 2; i++) {
+        HostStat st;
+        snprintf(path, sizeof path, "%s%s.sav", dir, names[i]);
+        if (!win_existing_file(path, host, sizeof host) || host_stat(host, &st)) continue;
+        if (st.mtime > best || (st.mtime == best && st.mtime_ns > best_ns)) {
+            best = st.mtime, best_ns = st.mtime_ns;
+            snprintf(wanted, sizeof wanted, "%s", names[i]);
+        }
+    }
+    return best >= 0;
+}
+
+/* One key towards an entry that holds the target; 1 once it does. */
+static int type_text(const char *target, uint64_t now)
 {
     const char *text = keys_typing_text();
     if (!text) return 0;
-    if (!strcmp(text, wanted)) return 1;
+    if (!strcmp(text, target)) return 1;
     if (waits_poll_count() == typed_poll || now - typed_at < TYPE_GAP_MS) return 0;   /* the last key is not in yet */
     size_t have = strlen(text);
-    int adding = have < strlen(wanted) && !strncmp(text, wanted, have);
+    int adding = have < strlen(target) && !strncmp(text, target, have);
     if (typed_len != have) { tries = 0; since = now; }  /* the entry took the last key: a step forward */
     else if (adding && ++tries >= TYPE_TRIES) {
         end(PLAY_NO_TYPING, "the File entry does not take the name (too wide for it)");
         return 0;
     }
     typed_len = have;
-    win_char(adding ? (uint8_t)wanted[have] : 0x08);
+    win_char(adding ? (uint8_t)target[have] : 0x08);
     typed_poll = waits_poll_count();
     typed_at = now;
     return 0;
+}
+
+int win_play_network(const char *career_utf8, const char *game_utf8)
+{
+    const char *c = career_utf8 ? career_utf8 : "", *g = game_utf8 ? game_utf8 : "";
+    if (stage != IDLE) return refuse(c, PLAY_BUSY, "another save is opening");
+    size_t n = strlen(c), k = strlen(ONLINE_END);
+    if (n > 4 && !SDL_strcasecmp(c + n - 4, ".sav")) n -= 4;
+    if (n > k && !strncmp(c + n - k, ONLINE_END, k)) n -= k;
+    if (!n || n + k > NAME_MAX || !g[0] || strlen(g) > GAME_NAME_MAX) return refuse(c, PLAY_LONG, "the names do not fit the game's entries");
+    if (!utf8_ok(c) || !utf8_ok(g)) return refuse(c, PLAY_LETTERS, "the names are not text");
+    if (rd32(g_mem, GAME_MADE)) return refuse(c, PLAY_IN_GAME, "a game is in play");
+    memcpy(career, c, n);
+    career[n] = 0;
+    snprintf(game_name, sizeof game_name, "%s", g);
+    snprintf(shown, sizeof shown, "%s (Restore Network Game \"%s\")", career, game_name);
+    wanted[0] = 0;
+    network = 1;
+    stage = AT_START;
+    since = SDL_GetTicks64();
+    fprintf(stderr, "recomp: play: %s: waiting for the start screen\n", shown);
+    return -1;
 }
 
 void win_play_poll(void)
@@ -147,10 +229,20 @@ void win_play_poll(void)
     if (stage == AT_START) {
         if (rd32(g_mem, GAME_MADE)) { end(PLAY_IN_GAME, "a game was made or loaded first"); return; }
         if (now - since > START_WAIT_MS) { end(PLAY_NO_START, "the start screen did not come"); return; }
-        if (!waits_screen_up(START_BUILD) || waits_in_box() || win_click_busy() || !keys_button(RESTORE_ID, &x, &y) ||
-            !win_click(x, y))
+        if (!waits_screen_up(START_BUILD) || waits_in_box() || win_click_busy()) return;
+        if (network && !pick_file()) { end(PLAY_NO_FILE, "neither the online save nor the career's save is there"); return; }
+        if (!keys_button(network ? NETWORK_ID : RESTORE_ID, &x, &y)) {
+            if (network) end(PLAY_NO_NETWORK, "the start screen has no Network Play");
             return;
-        fprintf(stderr, "recomp: play: %s: Restore Saved Game\n", shown);
+        }
+        if (!win_click(x, y)) return;
+        fprintf(stderr, "recomp: play: %s: %s\n", shown, network ? "Network Play" : "Restore Saved Game");
+        if (network) {
+            fprintf(stderr, "recomp: play: %s: the file is %s.sav\n", shown, wanted);
+            stage = AT_NETPLAY;
+            since = now;
+            return;
+        }
         stage = IN_DIALOG;
         since = now;
         typed_poll = waits_poll_count();
@@ -160,6 +252,41 @@ void win_play_poll(void)
         return;
     }
     if (rd32(g_mem, GAME_MADE)) { end(PLAY_OK, "Ok"); return; }     /* the save is loaded */
+    if (stage == AT_NETPLAY || stage == AT_NAME || stage == NAMED) {
+        if (now - since > STEP_WAIT_MS) {
+            end(stage == AT_NETPLAY ? PLAY_NO_NETWORK : stage == AT_NAME ? PLAY_NO_TYPING : PLAY_NO_DIALOG,
+                stage == AT_NETPLAY ? "Network Play did not open" : stage == AT_NAME ? "the game's name did not go in" : "Next did not open the saves");
+            return;
+        }
+        if (waits_in_box()) return;
+        if (stage == AT_NETPLAY) {
+            if (!waits_screen_up(NETPLAY_BUILD) || win_click_busy() || !keys_button(RESTORE_NET_ID, &x, &y) || !win_click(x, y)) return;
+            fprintf(stderr, "recomp: play: %s: Restore Network Game\n", shown);
+            stage = AT_NAME, since = now, typed_poll = waits_poll_count(), typed_at = 0, typed_len = (size_t)-1, tries = 0;
+            return;
+        }
+        if (waits_screen_up(DIALOG_BUILD)) {          /* Next opened the saves */
+            stage = IN_DIALOG, since = now, typed_poll = waits_poll_count(), typed_at = 0, typed_len = (size_t)-1;
+            tries = clicks = seen = released = 0;
+            return;
+        }
+        if (!waits_screen_up(NAME_BUILD)) return;
+        if (stage == AT_NAME) {
+            if (!type_text(game_name, now) || stage == IDLE || win_click_busy() || !keys_button(NEXT_ID, &x, &y) || !win_click(x, y)) return;
+            fprintf(stderr, "recomp: play: %s: the game's name, Next\n", shown);
+            stage = NAMED, clicks = 1, released = 0, since = now;
+            return;
+        }
+        /* NAMED: the first Next may only have ended the typing; Next again, as Ok below. */
+        if (win_click_busy()) { released = 0; return; }
+        if (!released) { released = 1; released_poll = waits_poll_count(); return; }
+        if (keys_typing_text() || waits_poll_count() - released_poll < 2 || clicks >= OK_TRIES) return;
+        if (!keys_button(NEXT_ID, &x, &y) || !win_click(x, y)) return;
+        clicks++;
+        released = 0;
+        fprintf(stderr, "recomp: play: %s: Next again\n", shown);
+        return;
+    }
     if (seen && waits_top_build() != DIALOG_BUILD && !waits_in_box()) {     /* the dialog is gone */
         if (stage == TYPED) end(PLAY_OK, "Ok");
         else end(PLAY_CLOSED, "Restore Saved Game was closed");
@@ -174,7 +301,7 @@ void win_play_poll(void)
     if (!waits_screen_up(DIALOG_BUILD) || waits_in_box()) return;
     seen = 1;
     if (stage == IN_DIALOG) {
-        if (!type_name(now) || stage == IDLE || win_click_busy() || !keys_button(OK_ID, &x, &y) || !win_click(x, y)) return;
+        if (!type_text(wanted, now) || stage == IDLE || win_click_busy() || !keys_button(OK_ID, &x, &y) || !win_click(x, y)) return;
         stage = TYPED;                                  /* this click may only end the typing */
         clicks = 1;
         released = 0;
@@ -196,6 +323,9 @@ void win_play_poll(void)
 /* The page's Play button (web/play.js): the file name of the save, in UTF-8. -1: on its way (Module.rtPlay tells the
  * end); else the PLAY_* code of a request refused at once. */
 EMSCRIPTEN_KEEPALIVE int rt_web_play(const char *utf8) { return win_play(utf8); }
+
+/* Resume an online game (web/reloadpause.js): the career's file name and the game's name, UTF-8. As rt_web_play. */
+EMSCRIPTEN_KEEPALIVE int rt_web_play_network(const char *career_utf8, const char *game_utf8) { return win_play_network(career_utf8, game_utf8); }
 
 /* 1 once a game is made or loaded: the page then restarts the game before a play. */
 EMSCRIPTEN_KEEPALIVE int rt_web_in_game(void) { return rd32(g_mem, GAME_MADE) != 0; }

@@ -31,6 +31,10 @@
 //   channels end). The relay answers {"t":"resumed","got":{"<ch>":<bytes it has from the host for that channel>}},
 //   sends each channel's bytes from the host's count, then the managers get {"t":"back"}. The host sends again its own
 //   bytes from the relay's count. Such a host does not use channel 255 (its frames to 255 are dropped).
+// - A host's reload (features.js online-reload-pause; docs/specs/2026-12-16-online-reload-pause.md): its page closes with
+//   4005 and sends no DELETE. The game is held RELOAD_HOLD_SECONDS, also with no friend connected; friends get
+//   {"t":"away"} then {"t":"reload"}. The host back with its code and token and a new gameId takes the code again, and
+//   the friends' channels end with 4006 (host_restarted), as at a resume line with got: null: their pages join again.
 // - The page calls it from cm0102.app: answers carry CORS headers for CM_ONLINE_ORIGINS, and a WebSocket with an
 //   Origin header must come from one of them (the PC game sends none).
 //
@@ -65,6 +69,11 @@ export const CHANNEL_QUEUE_BYTES = 1024 * 1024;    // a channel's bytes waiting 
 export const REPLAY_BYTES = 64 * 1024;           // a channel's bytes to a resume host kept for a resend
 export const HELD_BYTES = 256 * 1024;            // a channel's bytes held while its host is away; past it, the channel ends
 export const CLOSE_HOST_LEFT = 4000, CLOSE_REPLACED = 4001, CLOSE_KICKED = 4003, CLOSE_GAME_CLOSED = 4004;
+// A host's page that reloads (or closes) closes its socket with CLOSE_HOST_RELOAD (features.js online-reload-pause;
+// docs/specs/2026-12-16-online-reload-pause.md): the game is held RELOAD_HOLD_SECONDS (the owner, 16 December 2026: 5
+// minutes), with or without friends. The host back with a fresh game (a resume line with got: null, or a register of its
+// own away code with a new gameId) ends the friends' channels with CLOSE_HOST_RESTARTED, so their pages join again.
+export const CLOSE_HOST_RELOAD = 4005, CLOSE_HOST_RESTARTED = 4006, RELOAD_HOLD_SECONDS = 300;
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
@@ -315,12 +324,19 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (!isHost(oldCode, oldToken)) return ['not_host'];
       const old = games.get(oldCode);
       if (old && old.account !== account) return ['not_host'];
-      // One code for a career (a new hosting, a new gameId, with the stored code): not while that game is hosted.
-      if (old && old.gameId !== gameId && (old.host || old.awayUntil > now())) return ['code_in_use'];
+      // One code for a career (a new hosting, a new gameId, with the stored code): not while that game is hosted. Its own
+      // host back from a reload (online-reload-pause: away, not connected) takes it: the friends are told to join again.
+      if (old && old.gameId !== gameId && old.host) return ['code_in_use'];
+      const takeBack = Boolean(old && old.gameId !== gameId && old.awayUntil > now());
       const open = byGameId.get(gameId);
       if (open !== undefined && open !== oldCode) return ['game_already_open', { code: open }];
       if (gamesOf(account, oldCode) >= MAX_GAMES_PER_ACCOUNT) return ['too_many_games'];
       if (!old && games.size >= MAX_OPEN_GAMES) return ['lobby_full'];
+      if (takeBack) {
+        for (const ch of [...old.managers.keys()]) endChannel(old, ch, CLOSE_HOST_RESTARTED, 'host_restarted');
+        old.awayUntil = 0;
+        old.listing = null;
+      }
       if (old) {
         if (byGameId.get(old.gameId) === oldCode) byGameId.delete(old.gameId);
         Object.assign(old, { gameId, info, plainPc: input.plainPc, password: passwordRecord(input.password), lastSeen: now() });
@@ -592,9 +608,11 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (g.host !== ws) return;                       // a replaced connection
       g.host = null;
       if (code === 1000) { remove(g); return; }        // the game stopped hosting (relay.c: a normal close)
-      if (g.resume && games.get(g.code) === g && g.managers.size) {
-        if (!g.awayUntil) g.awayUntil = now() + HOST_AWAY_SECONDS * 1000;
-        for (const m of g.managers.values()) sendText(m, { t: 'away' });
+      const reload = code === CLOSE_HOST_RELOAD;
+      if (g.resume && games.get(g.code) === g && (g.managers.size || reload)) {
+        if (!g.awayUntil || reload) g.awayUntil = now() + (reload ? RELOAD_HOLD_SECONDS : HOST_AWAY_SECONDS) * 1000;
+        // The exact away line first: old pages compare the whole text (online.js); new pages also read reload.
+        for (const m of g.managers.values()) { sendText(m, { t: 'away' }); if (reload) sendText(m, { t: 'reload' }); }
         return;
       }
       g.awayUntil = 0;
@@ -606,7 +624,8 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
   function resumed(g, ws, got) {
     const answer = {};
     if (got === null || typeof got !== 'object') {
-      for (const ch of [...g.managers.keys()]) endChannel(g, ch, CLOSE_HOST_LEFT, 'host_left');
+      // A fresh game (the page was reloaded): the friends may join again (online-reload-pause).
+      for (const ch of [...g.managers.keys()]) endChannel(g, ch, CLOSE_HOST_RESTARTED, 'host_restarted');
     } else {
       for (const ch of [...g.managers.keys()]) {
         const n = got[ch];

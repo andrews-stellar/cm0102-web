@@ -5,12 +5,20 @@
 #include "leave_save.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static int fails;
 static void check(int got, int want, const char *what)
 {
     if (got != want) { printf("FAIL %s: %d, want %d\n", what, got, want); fails++; }
     else printf("ok   %s\n", what);
+}
+static void name(const char *game, const char *online, const char *career)
+{
+    char o[64], c[64];
+    int ok = online_save_names(game, o, sizeof o, c, sizeof c);
+    if (!ok || strcmp(o, online) || strcmp(c, career)) { printf("FAIL names of \"%s\": \"%s\", \"%s\"\n", game, o, c); fails++; }
+    else printf("ok   names of \"%s\": \"%s\" beside \"%s\"\n", game, o, c);
 }
 
 int main(void)
@@ -20,5 +28,12 @@ int main(void)
     check(leave_save_may(0, 3, 1, 1), 0, "not hosting: no save");
     check(leave_save_may(1, 0, 1, 1), 0, "no human turn yet: no save");
     check(leave_save_may(1, 3, 0, 1), 0, "no game: no save");
+    /* The online save (features.js online-reload-pause, the owner's D2): "<name> (online)" beside the career's save,
+     * never the career's own file; a game restored from its online save names the career again. */
+    name("Sunday", "Sunday (online)", "Sunday");
+    name("Sunday (online)", "Sunday (online)", "Sunday");
+    name("", "Network Game (online)", "Network Game");
+    char small[8], c[64];
+    check(online_save_names("Sunday", small, sizeof small, c, sizeof c), 0, "no room: no name");
     return fails ? 1 : 0;
 }

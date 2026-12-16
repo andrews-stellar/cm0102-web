@@ -93,6 +93,19 @@ EM_JS(void, js_host_saved, (int saved), {
 int net_web_save_asked(void) { return js_save_asked(); }
 void net_web_saved(int saved) { js_host_saved(saved); }
 
+/* The online save (online.js askOnlineSave, features.js online-reload-pause): asked now and then while the game hosts;
+ * the engine says the names of the online save and of the career's own save (UTF-8, without ".sav"). */
+EM_JS(int, js_online_save_asked, (void), {
+    const o = Module['cmOnline'];
+    return o && o.takeOnlineSaveAsk ? (o.takeOnlineSaveAsk() ? 1 : 0) : 0;
+});
+EM_JS(void, js_online_saved, (int saved, const char *online, const char *career), {
+    const o = Module['cmOnline'];
+    if (o && o.onlineSaved) o.onlineSaved(!!saved, saved ? { online: UTF8ToString(online), career: UTF8ToString(career) } : null);
+});
+int net_web_online_save_asked(void) { return js_online_save_asked(); }
+void net_web_online_saved(int saved, const char *online, const char *career) { js_online_saved(saved, online, career); }
+
 /* ---- sockets ---- */
 
 typedef struct {

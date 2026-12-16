@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import WebSocket from 'ws';
-import { createOnline, CLOSE_HOST_LEFT, CLOSE_KICKED, MAX_GAMES_PER_ACCOUNT, HOST_AWAY_SECONDS, MANAGER_FRAME_BYTES } from '../online.mjs';
+import { createOnline, CLOSE_HOST_LEFT, CLOSE_KICKED, MAX_GAMES_PER_ACCOUNT, HOST_AWAY_SECONDS, MANAGER_FRAME_BYTES,
+  CLOSE_HOST_RELOAD, CLOSE_HOST_RESTARTED, RELOAD_HOLD_SECONDS } from '../online.mjs';
 import { createOnlinePass, signPass, verifyPass, PASS_SECONDS } from '../onlinepass.mjs';
 
 const SECRET = 'a-test-secret-of-some-length';
@@ -283,7 +284,7 @@ test('a resume host that starts afresh ends the old channels; a host without res
     const gone = closed(m.ws);
     host = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}&resume=1`);
     host.ws.send(JSON.stringify({ t: 'resume', got: null }));             // the page was reloaded: nothing kept
-    assert.equal(await gone, CLOSE_HOST_LEFT);
+    assert.equal(await gone, CLOSE_HOST_RESTARTED);                       // online-reload-pause: the friends may join again
     host.ws.terminate();
     const plainHost = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}`);
     const m2 = await join();
@@ -369,6 +370,94 @@ test('C138: a host away for 3 minutes comes back, and the game is still open aft
     assert.equal((await s.call('GET', `/v1/games/${code}`)).status, 200);  // the next prune keeps it
     assert.equal(host.ws.readyState, WebSocket.OPEN);
     assert.equal(m.ws.readyState, WebSocket.OPEN);
+  } finally { s.stop(); }
+});
+
+// online-reload-pause (docs/specs/2026-12-16-online-reload-pause.md): a host's page that reloads closes with 4005.
+test('a host page that reloads (4005): the friends get away and reload, and the game waits 5 minutes', async () => {
+  let t = Date.parse('2026-12-16T18:00:00Z');
+  const s = await start({ now: () => t });
+  const ws = s.base.replace('http', 'ws');
+  try {
+    assert.deepEqual([CLOSE_HOST_RELOAD, CLOSE_HOST_RESTARTED, RELOAD_HOLD_SECONDS], [4005, 4006, 300]);
+    const { code, hostToken } = (await s.call('POST', '/v1/games', game({ hostPass: signPass(SECRET, 'g1', t) }))).body;
+    const host = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}&resume=1`);
+    host.ws.send(JSON.stringify({ t: 'resume', got: {} }));
+    await until(() => host.got.length === 1);
+    const m = await open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${(await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam' })).body.ticket}`);
+    await until(() => host.got.length === 2);
+    host.ws.close(CLOSE_HOST_RELOAD, 'reload');
+    await until(() => m.got.includes('{"t":"reload"}'));
+    assert.deepEqual(m.got.filter((x) => typeof x === 'string'), ['{"t":"away"}', '{"t":"reload"}']);   // the exact away first: old pages
+    assert.equal((await s.call('GET', `/v1/games/${code}/relay-state`)).body.host, 'away');
+    const gone = closed(m.ws);
+    t += RELOAD_HOLD_SECONDS * 1000 - 1000;
+    assert.equal((await s.call('GET', `/v1/games/${code}`)).status, 200);
+    assert.equal(m.ws.readyState, WebSocket.OPEN);
+    t += 2000;                                         // past the 5 minutes: the friends are let go, as a host that left
+    await s.call('GET', '/v1/health');
+    assert.equal(await gone, CLOSE_HOST_LEFT);
+  } finally { s.stop(); }
+});
+
+test('a host page that reloads with no friend connected: the game is held 5 minutes, not 90 s', async () => {
+  let t = Date.parse('2026-12-16T18:00:00Z');
+  const s = await start({ now: () => t });
+  const ws = s.base.replace('http', 'ws');
+  try {
+    const { code, hostToken } = (await s.call('POST', '/v1/games', game({ hostPass: signPass(SECRET, 'g1', t) }))).body;
+    const host = await open(`${ws}/v1/games/${code}/relay?role=host&token=${hostToken}&resume=1`);
+    host.ws.send(JSON.stringify({ t: 'resume', got: {} }));
+    await until(() => host.got.length === 1);
+    host.ws.close(CLOSE_HOST_RELOAD, 'reload');
+    await until(() => JSON.parse(s.online.dump())[0].awayUntil > 0);
+    t += 4 * 60_000;
+    assert.equal((await s.call('GET', `/v1/games/${code}`)).status, 200);
+    assert.equal((await s.call('GET', `/v1/games/${code}/relay-state`)).body.host, 'away');
+    t += 2 * 60_000;
+    assert.equal((await s.call('GET', `/v1/games/${code}`)).status, 404);
+    // A host that drops otherwise with no friend (not 4005) is as before: no hold.
+    const again = await s.call('POST', '/v1/games', game({ gameId: 'save-0002-x', hostPass: signPass(SECRET, 'g1', t) }));
+    const h2 = await open(`${ws}/v1/games/${again.body.code}/relay?role=host&token=${again.body.hostToken}&resume=1`);
+    h2.ws.send(JSON.stringify({ t: 'resume', got: {} }));
+    await until(() => h2.got.length === 1);
+    h2.ws.terminate();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal((await s.call('GET', `/v1/games/${again.body.code}/relay-state`)).body.host, 'not_connected');
+  } finally { s.stop(); }
+});
+
+test('the reloaded host takes its own code back (a new gameId), and its friends are told to join again (4006)', async () => {
+  let t = Date.parse('2026-12-16T18:00:00Z');
+  const s = await start({ now: () => t });
+  const ws = s.base.replace('http', 'ws');
+  try {
+    const pass = signPass(SECRET, 'g1', t);
+    const { code, hostToken } = (await s.call('POST', '/v1/games', game({ hostPass: pass }))).body;
+    const hostUrl = `${ws}/v1/games/${code}/relay?role=host&token=${hostToken}&resume=1`;
+    const host = await open(hostUrl);
+    host.ws.send(JSON.stringify({ t: 'resume', got: {} }));
+    await until(() => host.got.length === 1);
+    const m = await open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${(await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam' })).body.ticket}`);
+    await until(() => host.got.length === 2);
+    // While the host is connected, another hosting of the code is refused (as before).
+    assert.equal((await s.call('POST', '/v1/games', game({ gameId: 'save-0001-new', hostPass: pass, code, hostToken }))).body.error, 'code_in_use');
+    host.ws.close(CLOSE_HOST_RELOAD, 'reload');
+    await until(() => m.got.includes('{"t":"reload"}'));
+    // Another account with a token of its own cannot take it.
+    assert.equal((await s.call('POST', '/v1/games', game({ gameId: 'save-0001-new', hostPass: signPass(SECRET, 'g2', t), code, hostToken }))).body.error, 'not_host');
+    t += 60_000;
+    const gone = closed(m.ws);
+    const back = await s.call('POST', '/v1/games', game({ gameId: 'save-0001-new', hostPass: pass, code, hostToken }));
+    assert.deepEqual([back.status, back.body.code], [200, code]);
+    assert.equal(await gone, CLOSE_HOST_RESTARTED);
+    const h2 = await open(hostUrl);
+    h2.ws.send(JSON.stringify({ t: 'resume', got: null }));
+    await until(() => h2.got.length === 1);
+    assert.deepEqual(JSON.parse(h2.got[0]), { t: 'resumed', got: {} });
+    assert.equal((await s.call('GET', `/v1/games/${code}/relay-state`)).body.host, 'connected');
+    const m2 = await open(`${ws}/v1/games/${code}/relay?role=manager&ticket=${(await s.call('POST', `/v1/games/${code}/join`, { version: '0.8.1', name: 'Sam' })).body.ticket}`);
+    assert.equal(m2.status, 101);
   } finally { s.stop(); }
 });
 

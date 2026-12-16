@@ -448,3 +448,65 @@ test('owner: the Test\'s success line says "Lobby reachable", in the page\'s wor
   await until(() => down.testState().state !== NT.RUNNING);
   assert.equal(down.testState().line, '');                                       // the engine's own line for the rest
 });
+
+// online-reload-pause (docs/specs/2026-12-16-online-reload-pause.md): a host's page that reloads is a pause.
+test('reload pause: the host page that reloads sends no DELETE, closes with 4005, and the friend is told', async () => {
+  const s = await setup();
+  try {
+    const { h, j, code } = await hostAndJoiner(s);
+    h.stop({ reload: true });
+    await until(() => j.hostAway() && j.hostReloading(), 3000);
+    const rs = await (await fetch(`${s.base}/v1/games/${code}/relay-state`)).json();
+    assert.equal(rs.host, 'away');
+    assert.equal((await fetch(`${s.base}/v1/games/${code}`)).status, 200);   // the lobby entry stays
+  } finally { s.stop(); }
+});
+
+test('reload pause: without it, a stop ends the game at once (C145)', async () => {
+  const s = await setup();
+  try {
+    const { h, j, code, joinLink } = await hostAndJoiner(s);
+    h.stop();
+    await until(() => j.linkAvail(joinLink) === -1, 3000);
+    assert.equal(j.hostReloading(), false);
+    assert.equal((await fetch(`${s.base}/v1/games/${code}`)).status, 404);
+  } finally { s.stop(); }
+});
+
+test('reload pause: the reloaded host takes its code back, and the friend\'s page is asked to join again', async () => {
+  const s = await setup();
+  try {
+    const storage = new Map();
+    const store = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) };
+    const { h, j, code } = await hostAndJoiner(s, { storage: store });
+    assert.equal(j.takeRejoin(), null);
+    h.stop({ reload: true });
+    await until(() => j.hostReloading(), 3000);
+    // The new page: the same browser (its codes), a new engine (a new gameId).
+    const h2 = s.page({ storage: store });
+    h2.lobbyHost(game({ gameId: 'save-web-0001-again' }));
+    await until(() => h2.lobbyState().state === STATE.OPEN);
+    assert.equal(h2.lobbyState().code, code);
+    assert.equal(j.takeRejoin(), null);                 // not yet: the host's relay connection is not back
+    h2.relayHost(code, h2.lobbyState().token);
+    let r;
+    await until(() => (r = j.takeRejoin()), 8000);
+    assert.deepEqual(r, { code, open: false });
+    assert.equal(j.takeRejoin(), null);                 // once
+  } finally { s.stop(); }
+});
+
+test('reload pause: the online save is asked and taken once, and its answer reaches the page', async () => {
+  const s = await setup();
+  try {
+    const saved = [];
+    const h = s.page();
+    h.configure({ onOnlineSaved: (ok, files) => saved.push([ok, files]) });
+    assert.equal(h.takeOnlineSaveAsk(), false);
+    h.askOnlineSave();
+    assert.equal(h.takeOnlineSaveAsk(), true);
+    assert.equal(h.takeOnlineSaveAsk(), false);
+    h.onlineSaved(true, { online: 'Sunday (online)', career: 'Sunday' });
+    assert.deepEqual(saved, [[true, { online: 'Sunday (online)', career: 'Sunday' }]]);
+  } finally { s.stop(); }
+});
