@@ -236,6 +236,18 @@ try {
   check('open to everyone: the tip, no badge, no locked line', !/Early access|Club Legends have it/.test(await openPhone.p.locator('#browser-tip').innerText()));
   await openPhone.ctx.close();
 
+  // ---- the host card's Copy code is the invite card's, not the tip's: a host with no browser-tip key has it ----
+  const noTip = await open({ ...LEGEND, early: { legend: true, features: { 'online-play': LATER }, opened: {} } }, { name: 'notip' });
+  await hostOnline(noTip.p);
+  await until(() => visible(noTip.p, '#online-host-card'), 5000, 'the card shows');
+  check('a host without browser-tip: the host card has Copy code', await visible(noTip.p, '#online-host-copy-code'));
+  await noTip.ctx.close();
+  const lockedHost = await open({ ...LEGEND, early: { legend: false, features: { 'browser-tip': LATER }, opened: {} }, user: { ...LEGEND.user, level: 'squad' } }, { name: 'lockedhost' });
+  await hostOnline(lockedHost.p);
+  await until(() => visible(lockedHost.p, '#online-host-card'), 5000, 'the card shows');
+  check('a host who is locked out of the tip still has Copy code on the card', await visible(lockedHost.p, '#online-host-copy-code'));
+  await lockedHost.ctx.close();
+
   // ---- a share sheet that the player closes: nothing else happens (no copy) ----
   const closer = await open(LEGEND, { share: 'abort', name: 'closer' });
   await hostOnline(closer.p);
