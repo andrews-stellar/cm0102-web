@@ -37,6 +37,12 @@ export function updateAsk({ hosting = false, inGame = false, play = '', newPlay 
   return inGame ? 'game' : null;
 }
 
+// The server's version of online play now (version.json play), for the question at the click (review C178: the one
+// watchRelease handed may be stale after a second deploy); '' when the server does not answer or say (the plain question).
+export async function serverPlay({ get = fromServer } = {}) {
+  try { const v = await get(); return typeof v?.play === 'string' ? v.play : ''; } catch { return ''; }
+}
+
 // A start whose game files do not match this page's list (a size other than files.json gives): a page from the service
 // worker's kept copy (sw.js, a server that did not answer in 6 s, as a machine waking after a deploy) runs an older
 // release than the server, whose /game/ files are the new ones, and no retry could help (7 December 2026: names.tsv

@@ -42,7 +42,7 @@ import { storageCopiesFiles, sweepDisk } from './disk.js';
 import { mountAnswers } from './answers.js';
 import { mountReport, watchSaveInPlay } from './report.js';
 import { mountPlay } from './play.js';
-import { reloadForNewer, updateAsk, watchRelease } from './release.js';
+import { reloadForNewer, serverPlay, updateAsk, watchRelease } from './release.js';
 import { watchProgress } from './progress.js';
 import { createTacticSync } from './tacticsync.js';
 import { mountDraw } from './drawui.js';
@@ -2269,11 +2269,14 @@ function runEngine(files, info) {
         host: () => t('Reloading ends your online game for your friends. What you did since your last save is lost. Load the new version now?'),
         game: () => t('Load the new version now? The game in play closes: what you did since your last save is lost.'),
       };
-      $('update').onclick = () => {
+      $('update').onclick = async () => {
         if (!running) { leaving = true; location.reload(); return; }
         // An engine without rt_web_in_game (before Play) cannot say: it asks, as for a game in play.
         const inGame = typeof M._rt_web_in_game === 'function' ? M._rt_web_in_game() : true;
-        const ask = updateAsk({ hosting: Boolean(online?.hosting()), inGame, play: info?.play ?? '', newPlay });
+        const hosting = Boolean(online?.hosting());
+        // A host: the server's play now, not the first new release's (review C178: a second deploy may have changed it).
+        if (hosting) newPlay = await serverPlay();
+        const ask = updateAsk({ hosting, inGame, play: info?.play ?? '', newPlay });
         if (ask && !confirm(updateQuestion[ask]())) return;
         if (ask?.startsWith('host')) log(`page: New version while hosting (${ask}): the host chose to load it`);
         M.rtRestart();
