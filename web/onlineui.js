@@ -2,7 +2,8 @@
 // button (the owner, 16 December 2026: players could not find others to play with). Two tabs:
 // - Open games (features.js online-open-games, Club Legends first): the games hosts have listed, each a button that
 //   joins it the way a code does (?join=<code>). A host lists its game on the other tab ("List my game in Open games",
-//   off by default, with a nickname, never an email). The lobby shows a listing while the host's heartbeat comes and
+//   on by default but for a career with other human managers; a limit of players, 2 by default; an optional nickname,
+//   never an email). The lobby shows a listing while the host's heartbeat comes and
 //   the game has a place free (online.mjs).
 // - Host and join: what was Settings, Online (below). Settings keeps its Online tab, with a button to this panel.
 //
@@ -21,13 +22,13 @@
 // Hosting from a phone (features.js online-phone-host, Club Legends first, marked Experimental; phonehost.js): a phone
 // hosts only where that key is on for the player too; everyone else on a phone sees its locked line in place of Host a
 // game. While a phone hosts, the tab says to keep the page open, and, with no screen wake lock, to set Auto-Lock to Never.
-import { onLanguage, t, tn } from './i18n.js';
+import { onLanguage, t } from './i18n.js';
 import { badgeHtml, earlyDate, earlyState, lockedHtml } from './early.js';
 import { KEY as PHONE_KEY, createPhoneHost } from './phonehost.js';
 
 export const KEY = 'online-play';
 export const GAMES_KEY = 'online-open-games';
-const NICK_STORE = 'cm0102-online-nick';
+const NICK_STORE = 'cm0102-online-nick', MAX_STORE = 'cm0102-online-max';
 export const GAMES_REFRESH_MS = 20000;               // the finder asks the lobby again while it is in view
 export const PLAIN_KEY = 'online-plain-pc';
 // CM01/02.app Link's installer, from the site's own address (linkdownload.mjs, the newest link-v release). The page asks
@@ -39,7 +40,7 @@ const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const LEVELS = ['free', 'supporter', 'squad', 'legend'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const PLAIN_STORE = 'cm0102-online-plain-pc';
-const RJ_HOST_AWAY = 6;                               // online.js RJ.HOST_AWAY (win/relay.h)
+const RJ_HOST_AWAY = 6, RJ_FULL = 5;                 // online.js RJ.HOST_AWAY, RJ.FULL (win/relay.h)
 
 // Whether this player may host, and why not: 'ok', 'locked' (early, not a Club Legend), or 'members' (after the early
 // days, below Squad Player). The server's host pass makes the same check (onlinepass.mjs). phone: phonehost.js
@@ -86,7 +87,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   const apply = () => online.configure({ plainPc: plainPc && plainAllowed() });
   // A friend's join that found the host away (the owner's test of 15 December 2026: host and friend on one phone, in
   // two apps: switching apps pauses the host's page). The game's box says it in English; the toast in the player's language.
-  online.configure({ onJoinRefused: (state) => { if (state === RJ_HOST_AWAY) toast(t('The host\'s game is paused: the host left the page or switched apps. Try again when they are back. Hosting and joining on one phone does not work: the host\'s page pauses when you switch apps.'), { kind: 'bad', ms: 12000 }); } });
+  online.configure({ onJoinRefused: (state) => { if (state === RJ_FULL) toast(t('This game is full: its host chose how many players it takes.'), { kind: 'bad', ms: 9000 });
+    if (state === RJ_HOST_AWAY) toast(t('The host\'s game is paused: the host left the page or switched apps. Try again when they are back. Hosting and joining on one phone does not work: the host\'s page pauses when you switch apps.'), { kind: 'bad', ms: 12000 }); } });
   online.configure({ host: () => access() === 'ok', onHostRefused: () => toast(refusedText()), onSaved: (ok) => { phoneHost?.saved(ok); if (ok) onSaved(); } });
   apply();
 
@@ -130,7 +132,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     let status;
     if (info.offline) status = `<p class="small bad">${esc(offlineText())}</p>`;
     else if (info.state === 2 && info.code) {
-      status = `<p class="small">${esc(t('Your game is open online. Send your friends this link:'))}</p>
+      status = `${listHtml()}<p class="small">${esc(t('Your game is open online. Send your friends this link:'))}</p>
         <p class="row"><input id="online-link" readonly value="${esc(inviteUrl(info.code))}" data-raw>
         <button type="button" id="online-copy">${esc(t('Copy link'))}</button>
         <button type="button" class="primary" id="online-share">${esc(t('Share'))}</button></p>
@@ -153,47 +155,60 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       : '';
     const phoneIntro = phone ? `<p class="small">${esc(t('Hosting from a phone is an experiment. Your friends play while this page stays open on your phone.'))}</p>` : '';
     return `<h3>${esc(t('Host a game'))}${early}${experimental}</h3>${phoneIntro}${status}
-      <p class="small">${esc(t('A game password is set in the game: Bosman Edition Options, Network tab.'))}</p>${listHtml()}${plain}`;
+      <p class="small">${esc(t('A game password is set in the game: Bosman Edition Options, Network tab.'))}</p>${info.state === 2 && info.code ? '' : listHtml()}${plain}`;
   }
 
-  // Open games, the host's half: "List my game in Open games" (off by default) and the nickname shown there. Not drawn
-  // while Open games is locked for this player (its tab has the locked line).
-  let nick = '';
-  try { nick = storage?.getItem(NICK_STORE) ?? ''; } catch { /* no storage */ }
+  // Open games, the host's half (the owner, 16 December 2026): "List my game in Open games", on by default (a career
+  // with other human managers is not: their places stay theirs), its limit of players (2, one against one, by default)
+  // and an optional nickname (never an email). While the game is online, it sits at the top of the hosting lines with
+  // a plain line that says whether the game is listed. Not drawn while Open games is locked for this player.
+  let nick = '', max = 2;
+  try { nick = storage?.getItem(NICK_STORE) ?? ''; max = Number(storage?.getItem(MAX_STORE)) || 2; } catch { /* no storage */ }
+  if (!(max >= 2 && max <= 16)) max = 2;
   const gamesState = () => earlyState(me(), GAMES_KEY);
+  online.configure({ listDefault: (g) => gamesState() !== 'locked' && (g?.humanClubs?.length ?? 0) <= 1 });
+  online.setListing?.({ nick, max });
   function listHtml() {
     if (gamesState() === 'locked') return '';
-    const on = Boolean(online.listingInfo?.().nick);
-    return `<p class="row"><label class="check"><input type="checkbox" id="online-list"${on ? ' checked' : ''}> <span>${esc(t('List my game in Open games'))}</span></label>
+    const l = online.listingInfo?.() ?? { on: false };
+    const options = Array.from({ length: 15 }, (_, i) => i + 2).map((n) => `<option value="${n}"${n === max ? ' selected' : ''}>${esc(n === 2 ? t('2 (one against one)') : String(n))}</option>`).join('');
+    return `<p class="row"><label class="check"><input type="checkbox" id="online-list"${l.on ? ' checked' : ''}> <span>${esc(t('List my game in Open games'))}</span></label>
         ${gamesState() === 'early' ? badgeHtml() : ''}</p>
-      <p class="row"><label for="online-nick" class="small">${esc(t('Your nickname there'))}</label>
-        <input id="online-nick" maxlength="24" autocomplete="nickname" spellcheck="false" value="${esc(nick)}" placeholder="${esc(t('Not your email'))}" data-raw></p>
-      <p class="small" id="online-list-state">${esc(listText())}</p>`;
+      <p class="small${l.on ? '' : ' bad'}" id="online-list-state"><b>${esc(listText())}</b></p>
+      <p class="row"><label for="online-max" class="small">${esc(t('Players, you included'))}</label> <select id="online-max">${options}</select></p>
+      <p class="row"><label for="online-nick" class="small">${esc(t('Your nickname there (optional)'))}</label>
+        <input id="online-nick" maxlength="24" autocomplete="nickname" spellcheck="false" value="${esc(nick)}" placeholder="${esc(t('Not your email'))}" data-raw></p>`;
   }
   function listText() {
     const l = online.listingInfo?.() ?? { state: 'off' };
-    if (l.state === 'off') return t('Anyone can find a listed game in Open games and join it. Off until you tick it.');
-    if (l.state === 'waiting') return t('Your game is listed once it is open online.');
+    if (l.state === 'off') return l.byDefault && l.reserved ? t('Not listed: this career keeps places for its human managers. Tick it to list the game anyway.')
+      : t('Not listed: only friends with your link or code can join.');
+    if (l.state === 'waiting') return t('Listed in Open games once your game is online.');
     if (l.state === 'sending') return t('Listing your game…');
-    if (l.state === 'on') return t('Your game is listed in Open games. It goes when the game is full or you stop hosting.');
+    if (l.state === 'on') return t('Listed in Open games: anyone can join, up to {max} players. It leaves the list when it is full or you stop hosting.', { max: l.max });
     if (l.error === 'no_list_pass') return t('Listing in Open games is for Club Legends for now.');
     if (l.error === 'name_not_allowed') return t('That nickname is not allowed: no email address or rude words.');
     return t('Open games did not take your game ({why}).', { why: l.error || '?' });
   }
-  const validNick = (n) => n.length > 0 && n.length <= 24 && !n.includes('@');
+  function showListState() {
+    const el = $('online-list-state');
+    if (!el) return;
+    const want = listText(), on = online.listingInfo?.().on;
+    if (el.textContent !== want) el.innerHTML = `<b>${esc(want)}</b>`;
+    el.classList.toggle('bad', !on);
+  }
   function setListed(on) {
-    const field = $('online-nick');
-    const n = String(field?.value ?? nick).trim();
-    if (on && !validNick(n)) {
-      if ($('online-list')) $('online-list').checked = false;
-      if ($('online-list-state')) $('online-list-state').textContent = t('Type a nickname first (not your email).');
-      field?.focus();
+    const n = String($('online-nick')?.value ?? nick).trim();
+    if (n.includes('@')) {
+      if ($('online-list-state')) $('online-list-state').textContent = t('A nickname cannot be an email address.');
+      $('online-nick')?.focus();
       return;
     }
     nick = n;
-    try { storage?.setItem(NICK_STORE, n); } catch { /* no storage */ }
-    online.setListing(on ? n : null);
-    if ($('online-list-state')) $('online-list-state').textContent = listText();
+    max = Number($('online-max')?.value) || max;
+    try { storage?.setItem(NICK_STORE, n); storage?.setItem(MAX_STORE, String(max)); } catch { /* no storage */ }
+    online.setListing({ ...(on === null ? {} : { on }), nick: n, max });
+    showListState();
   }
 
   // Open games, the finder: everyone's while the key is open; a Club Legend's (with the badge) while it is early; the
@@ -201,10 +216,10 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   let games = null, gamesError = false, gamesTimer = null, gamesAsked = 0;
   function gameRow(g) {
     const seasonText = `${g.season}/${String((g.season + 1) % 100).padStart(2, '0')}`;
-    const places = tn(g.freeSeats, { one: '{n} place free', other: '{n} places free' });
+    const places = t('{players} of {max} players', { players: g.players, max: g.max });
     const pc = g.plainPc ? t('PC players can join') : t('Browser players only');
     return `<button type="button" class="online-game" data-code="${esc(g.code)}">
-      <b data-raw>${esc(g.nick)}</b> <span data-raw>${esc((g.clubs ?? []).join(', '))}</span>
+      <b data-raw>${esc(g.nick || (g.clubs ?? []).join(', '))}</b>${g.nick ? ` <span data-raw>${esc((g.clubs ?? []).join(', '))}</span>` : ''}
       <span>${esc(t('{database}, season {season}, {date}', { database: g.database, season: seasonText, date: earlyDate(g.day) }))}</span>
       <span>${esc(places)} · ${esc(pc)}${g.password ? ` · ${esc(t('Password needed'))}` : ''}</span></button>`;
   }
@@ -224,7 +239,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     gamesBody.innerHTML = `${head}<p class="small">${esc(t('Games other players have listed. Tap one to join it: joining is free.'))}</p>
       ${list}
       <p class="row"><button type="button" id="online-games-refresh">${esc(t('Refresh'))}</button></p>
-      <p class="small">${esc(t('To list your own game: host it, then tick "List my game in Open games" on Host and join.'))}</p>`;
+      <p class="small">${esc(t('Your own game is listed here when you host it, unless you untick "List my game in Open games" on Host and join.'))}</p>`;
     $('online-games-refresh').onclick = () => loadGames();
     for (const b of gamesBody.querySelectorAll('.online-game')) b.onclick = () => joinCodeNow(b.dataset.code);
   }
@@ -313,7 +328,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       joinCodeNow(code);
     };
     $('online-list')?.addEventListener('change', (e) => setListed(e.target.checked));
-    $('online-nick')?.addEventListener('change', () => { if ($('online-list')?.checked) setListed(true); else nick = String($('online-nick').value).trim(); });
+    $('online-nick')?.addEventListener('change', () => setListed(null));
+    $('online-max')?.addEventListener('change', () => setListed(null));
     $('online-join')?.addEventListener('click', go);
     $('online-code')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   }
@@ -419,8 +435,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     syncHostCard();
     const info = online.hostInfo();
     const key = `${info.state}:${info.refusal ?? ''}:${info.offline ? 1 : 0}:${info.relayDown ? 1 : 0}`;
-    const ls = $('online-list-state');
-    if (ls && document.activeElement !== $('online-nick')) { const want = listText(); if (ls.textContent !== want) ls.textContent = want; }
+    if (document.activeElement !== $('online-nick')) showListState();
+    if ($('online-list') && $('online-list').checked !== Boolean(online.listingInfo?.().on)) $('online-list').checked = Boolean(online.listingInfo?.().on);
     if (info.relayDown && !relayToast) toast(relayDownText(), { kind: 'bad', ms: 9000 });
     relayToast = Boolean(info.relayDown);
     if (key !== lastState) { lastState = key; if (!panel?.closest('[hidden]')) draw(); }
@@ -433,7 +449,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       else if (outcome) toast(outcomeText(info), { kind: 'bad', ms: 9000 });
     }
   }, 1000);
-  account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); drawGames(); if (gamesState() === 'locked' && Boolean(online.listingInfo?.().nick)) online.setListing(null); });
+  account.onAccountChange?.(() => { apply(); online.hostRetry?.(); draw(); drawGames(); if (gamesState() === 'locked' && online.listingInfo?.().on) online.setListing({ on: false }); });
   // A change of language draws the cards again only when they are open: a closed one stays closed.
   onLanguage(() => { draw(); drawGames(); if ($('online-invite') && !$('online-invite').hidden) inviteCard({ again: true }); if (hostCard && !hostCard.hidden) drawHostCard(); });
   draw();

@@ -8,10 +8,12 @@
 //   /api/online/host-pass for a member. At most MAX_GAMES_PER_ACCOUNT open games for each account.
 // - Games are private (the owner, 14 December 2026): GET /v1/games lists none; a friend joins by the game's code.
 // - Open games (features.js online-open-games; the owner, 16 December 2026): a host may list its game for anyone to find,
-//   POST /v1/games/<code>/listing { nick, listPass } with its host token (the list pass from cm0102.app says the
+//   POST /v1/games/<code>/listing { nick?, max, listPass } with its host token (the list pass from cm0102.app says the
 //   account may list: onlinepass.mjs), and unlist it with DELETE. GET /v1/open-games gives the listed games with a
-//   place free and a host connected to the relay: the nickname, the clubs, the database, the date, the free places and
-//   whether PC players may join. A listing shows for LIST_SECONDS after the listing or the host's last heartbeat (a host
+//   place free and a host connected to the relay: the nickname, the clubs, the database, the date, the players of the
+//   host's limit (max, 2 to 16; 2 when none, one against one; the original has no limit of its own but its 16 places)
+//   and whether PC players may join. While listed, the lobby and the relay refuse a friend past the limit (game_full); a
+//   full game leaves the list at once. A listing shows for LIST_SECONDS after the listing or the host's last heartbeat (a host
 //   whose page stopped beating is not shown, and is again at its next heartbeat); it goes with the game. Off by default: a game is never listed unless its host asks.
 // - Everything is in memory. A restart ends the games; a host registers again with its code and token (the token is
 //   a keyed hash of the code, so it still checks after a restart), and its human managers join again.
@@ -75,6 +77,7 @@ const MESSAGES = {
   upgrade_required: ['This address needs a WebSocket connection', 426], lobby_full: ['Online games are full, try again later', 503],
   unavailable: ['Online games are not available now, try again later', 503], forbidden: ['Not allowed from this site', 403],
   no_list_pass: ['Listing a game in Open games is not open to you yet', 403],
+  game_full: ['The game has all the players its host wants', 409], code_in_use: ['This game code is hosted now', 409],
 };
 
 // --- Fields (server/src/validate.ts, the same rules) ---
@@ -164,12 +167,17 @@ export function parseHeartbeat(body) {
   const pw = o.password === undefined ? undefined : password(o);
   return { info: out, password: pw, plainPc };
 }
-// A listing's nickname: at most 24 characters, filtered as names are, and never an email address.
+// A listing's nickname (none: the clubs say who): at most 24 characters, filtered as names are, never an email
+// address; its limit of players, host included: 2 to 16, 2 when none.
 export function parseListing(body) {
   const o = obj(body);
-  const nick = text(o, 'nick', 24);
-  if (nick.includes('@') || !nameAllowed(nick)) throw new FieldError('nick', 'name_not_allowed');
-  return { nick, listPass: typeof o.listPass === 'string' ? o.listPass : null };
+  let nick = null;
+  if (o.nick !== undefined && o.nick !== null && !(typeof o.nick === 'string' && !o.nick.trim())) {
+    nick = text(o, 'nick', 24);
+    if (nick.includes('@') || !nameAllowed(nick)) throw new FieldError('nick', 'name_not_allowed');
+  }
+  const max = o.max === undefined ? 2 : int(o, 'max', 2, MAX_MANAGERS);
+  return { nick, max, listPass: typeof o.listPass === 'string' ? o.listPass : null };
 }
 export function parseJoin(body) {
   const o = obj(body);
@@ -259,10 +267,14 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
 
   // --- Games ---
   const view = (g) => ({ code: g.code, ...g.info, password: g.password !== null });
-  // Open games: a listed game that someone can join now.
-  const listed = (g, t) => g.listing && g.listing.until > t && g.host && !g.awayUntil && g.info.freeSeats > 0 && g.managers.size < MAX_MANAGERS;
+  // Open games. Players: the host and its human managers connected, or the career's human clubs (rows a restored game
+  // keeps for its managers, MAX_MANAGERS less the free seats), the larger. A listed game takes friends up to its limit.
+  const players = (g) => Math.max(1 + g.managers.size, MAX_MANAGERS - g.info.freeSeats);
+  const atLimit = (g) => Boolean(g.listing) && 1 + g.managers.size >= g.listing.max;
+  const listed = (g, t) => g.listing && g.listing.until > t && g.host && !g.awayUntil && g.info.freeSeats > 0 && players(g) < g.listing.max
+    && g.managers.size < MAX_MANAGERS;
   const openView = (g) => ({ code: g.code, nick: g.listing.nick, clubs: g.info.humanClubs, database: g.info.database, season: g.info.season,
-    day: g.info.day, freeSeats: g.info.freeSeats, plainPc: g.plainPc, password: g.password !== null, version: g.info.version });
+    day: g.info.day, players: players(g), max: g.listing.max, plainPc: g.plainPc, password: g.password !== null, version: g.info.version });
   const gamesOf = (account, except) => [...games.values()].filter((g) => g.account === account && g.code !== except).length;
   function closeSockets(g, hostCode, hostReason) {
     for (const ws of g.managers.values()) safeClose(ws, CLOSE_HOST_LEFT, 'host_left');
@@ -298,6 +310,8 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (!isHost(oldCode, oldToken)) return ['not_host'];
       const old = games.get(oldCode);
       if (old && old.account !== account) return ['not_host'];
+      // One code for a career (a new hosting, a new gameId, with the stored code): not while that game is hosted.
+      if (old && old.gameId !== gameId && (old.host || old.awayUntil > now())) return ['code_in_use'];
       const open = byGameId.get(gameId);
       if (open !== undefined && open !== oldCode) return ['game_already_open', { code: open }];
       if (gamesOf(account, oldCode) >= MAX_GAMES_PER_ACCOUNT) return ['too_many_games'];
@@ -328,6 +342,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
   }
 
   function join(g, input, addrKey) {
+    if (atLimit(g)) return ['game_full'];
     if (input.plain && !g.plainPc) return ['plain_not_allowed'];
     if (!input.plain && input.version !== g.info.version) return ['version_mismatch', { hostVersion: g.info.version }];
     if (g.password !== null) {
@@ -435,7 +450,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (!isHost(code, bearer(req))) { fail(req, res, 'not_host'); return; }
       if (!input) { g.listing = null; json(req, res, 200, { ok: true }); return; }
       if (verifyListPass(secret, input.listPass, now()) !== g.account) { fail(req, res, 'no_list_pass'); return; }
-      g.listing = { nick: input.nick, since: g.listing?.since ?? now(), until: now() + LIST_SECONDS * 1000 };
+      g.listing = { nick: input.nick, max: input.max, since: g.listing?.since ?? now(), until: now() + LIST_SECONDS * 1000 };
       json(req, res, 200, { ok: true, listSeconds: LIST_SECONDS });
       return;
     }
@@ -447,7 +462,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       if (method !== 'GET') { fail(req, res, 'method_not_allowed'); return; }
       if (!g) { fail(req, res, 'unknown_game'); return; }
       const host = g.host && !g.awayUntil ? 'connected' : g.awayUntil > now() ? 'away' : 'not_connected';
-      json(req, res, 200, { host, seats: Math.max(0, MAX_MANAGERS - g.managers.size) });
+      json(req, res, 200, { host, seats: atLimit(g) ? 0 : Math.max(0, MAX_MANAGERS - g.managers.size) });
       return;
     }
     req.resume();
@@ -481,6 +496,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       let ch = 0;
       while (g.managers.has(ch)) ch++;
       if (ch >= MAX_MANAGERS) return refuseUpgrade(socket, 'relay_full');
+      if (atLimit(g)) return refuseUpgrade(socket, 'game_full');
       const ticket = checkTicket(g, url.searchParams.get('ticket'));
       if (!ticket) return refuseUpgrade(socket, 'bad_ticket');
       g.managers.set(ch, null);                        // the channel is taken while the upgrade finishes

@@ -33,6 +33,7 @@ export async function fetchHostPass(fetch = globalThis.fetch?.bind(globalThis)) 
 }
 export const PING_MS = 30000, RETRY_MS = 60000, REPLAY_BYTES = 256 * 1024, WAKE_PONG_MS = 5000;
 export const HOST_FRAME = 1024 * 1024, MANAGER_FRAME = 64 * 1024;                              // online.mjs caps
+const CODES_STORE = 'cm0102-online-codes', CODES_KEPT = 20;
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 
 // base: the lobby's address (https://online.cm0102.app). hostPass(): a promise of fetchHostPass's answer (a plain pass
@@ -40,9 +41,9 @@ const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 // their own).
 export function createOnline({ base = '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
   WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
-  log = () => {}, wakePongMs = WAKE_PONG_MS } = {}) {
+  log = () => {}, wakePongMs = WAKE_PONG_MS, storage = globalThis.localStorage, listDefault = () => false } = {}) {
   const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {}, onJoinRefused: () => {},
-    onSaved: () => {} };
+    onSaved: () => {}, listDefault };
   let saveAsk = false, hostOff = false;
   const wsBase = () => cfg.base.replace(/^http/, 'ws').replace(/\/+$/, '');
   const api = (path) => `${cfg.base.replace(/\/+$/, '')}${path}`;
@@ -67,11 +68,26 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   // an entry that such a reply made is deleted, so it neither stays in the lobby nor gives its code to the next game.
   const host = { state: STATE.NONE, code: '', token: '', refusal: '', game: null, sentPassword: null, sentPlain: null,
     busy: false, retryAt: 0, beatMs: 30000, timer: null, closed: false, session: 0, listPass: null };
-  // Open games (features.js online-open-games): the nickname the host lists its game with, or null (not listed, the
-  // default). It stays for the page's visit, over the hosted games; each game is listed once it is open online, and
-  // again after each register (the lobby restarted and forgot it). state: off, waiting (no open game yet), sending, on,
-  // refused (error: the lobby's code, no_list_pass when the site gave no list pass).
-  const listing = { nick: null, state: 'off', error: '', n: 0 };
+  // Open games (features.js online-open-games). on: this hosted game is listed; at each new hosted game it is the
+  // host's choice (choice, from the tick; it lasts until that game closes) or else cfg.listDefault(game) (the owner, 16
+  // December 2026: listed by default; onlineui.js says when not). nick: optional, never an email; max: the limit of
+  // players, host included (2: one against one). A game is listed once it is open online, and again after each
+  // register (the lobby restarted and forgot it). state: off, waiting (no open game yet), sending, on, refused (error:
+  // the lobby's code, no_list_pass when the site gave no list pass).
+  const listing = { choice: null, on: false, nick: '', max: 2, state: 'off', error: '', n: 0 };
+  // One code for a career (the owner, 16 December 2026: a friend's old link works next time): the code and host token
+  // of each game name and database, in the browser (storage), at most CODES_KEPT. The lobby takes a code back with its
+  // token (online.mjs register); a code another hosting holds now is refused, and the game gets a new one.
+  const careerKey = (g) => `${g?.name ?? ''}|${g?.database ?? ''}`;
+  function storedCodes() { try { return JSON.parse(storage?.getItem(CODES_STORE) ?? '{}') ?? {}; } catch { return {}; } }
+  function keepCode(g, code, token) {
+    const all = storedCodes();
+    delete all[careerKey(g)];
+    all[careerKey(g)] = { code, token };
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - CODES_KEPT))) delete all[k];
+    try { storage?.setItem(CODES_STORE, JSON.stringify(all)); } catch { /* no storage */ }
+  }
   let sessions = 0;
   const stale = (sess) => sess !== host.session || host.closed;
   function newSession() {
@@ -106,7 +122,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     const g = host.game;
     const body = { ...g, hostPass: pass, plainPc: cfg.plainPc, ...(host.code ? { code: host.code, hostToken: host.token } : {}) };
     let r = await call('POST', '/v1/games', { body });
-    if (!stale(sess) && r.result === LH.API_ERROR && r.code === 'not_host' && host.code) {   // the game expired: a new code
+    if (!stale(sess) && r.result === LH.API_ERROR && (r.code === 'not_host' || r.code === 'code_in_use') && host.code) {   // a new code
       host.code = host.token = '';
       r = await call('POST', '/v1/games', { body: { ...g, hostPass: pass, plainPc: cfg.plainPc } });
     }
@@ -119,6 +135,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       host.code = r.json.code, host.token = r.json.hostToken, host.state = STATE.OPEN, host.refusal = '';
       host.sentPassword = g.password ?? '', host.sentPlain = cfg.plainPc;
       host.beatMs = Math.min(60, Math.max(5, r.json.heartbeatSeconds | 0 || 30)) * 1000;
+      keepCode(g, host.code, host.token);
       log(`online: the game is open as ${host.code}`);
       beatLater();
       sendListing();
@@ -154,7 +171,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   // ---- Open games ----
   async function sendListing() {
     const n = ++listing.n, sess = host.session;          // the newest ask wins
-    if (!listing.nick) {
+    if (!listing.on) {
       const was = listing.state;
       listing.state = 'off', listing.error = '';
       if (was !== 'off' && was !== 'waiting' && host.state === STATE.OPEN && host.code) await call('DELETE', `/v1/games/${host.code}/listing`, { token: host.token });
@@ -163,7 +180,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     if (host.state !== STATE.OPEN || !host.code || host.closed) { listing.state = 'waiting', listing.error = ''; return; }
     if (!host.listPass) { listing.state = 'refused', listing.error = 'no_list_pass'; return; }
     listing.state = 'sending';
-    const r = await call('POST', `/v1/games/${host.code}/listing`, { token: host.token, body: { nick: listing.nick, listPass: host.listPass } });
+    const r = await call('POST', `/v1/games/${host.code}/listing`, { token: host.token, body: { ...(listing.nick ? { nick: listing.nick } : {}), max: listing.max, listPass: host.listPass } });
     if (n !== listing.n || stale(sess)) return;
     if (r.result === LH.OK) listing.state = 'on', listing.error = '';
     else listing.state = 'refused', listing.error = r.code || 'unavailable';
@@ -369,7 +386,7 @@ export function createOnline({ base = '', hostPass = async () => null, version =
   const joins = new Map();
   let nextJoin = 1;
   const joinCode = { unknown_game: RJ.GONE, version_mismatch: RJ.VERSION, wrong_password: RJ.PASSWORD,
-    too_many_attempts: RJ.ATTEMPTS, name_not_allowed: RJ.NAME, bad_request: RJ.NAME, plain_not_allowed: RJ.GONE };
+    too_many_attempts: RJ.ATTEMPTS, name_not_allowed: RJ.NAME, bad_request: RJ.NAME, plain_not_allowed: RJ.GONE, game_full: RJ.FULL };
   async function join(j) {
     const r = await call('POST', `/v1/games/${j.code}/join`, { body: { version: j.version, name: j.name, password: j.password || undefined } });
     if (j.cancelled) return;
@@ -443,8 +460,21 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       relayDown: !relay.stopped && !relay.open && relay.fails >= 3 }),
     hostAway: () => [...links.values()].some((l) => l.kind === 'join' && !l.ended && l.hostAway),
     // Open games: list the hosted game with this nickname, or null to unlist it; what came of it; the finder's list.
-    setListing(nick) { listing.nick = nick ? String(nick).trim() || null : null; sendListing(); },
-    listingInfo: () => ({ nick: listing.nick, state: listing.state, error: listing.error }),
+    // Open games: the host's tick (on), nickname and limit; what came of it; the finder's list.
+    setListing({ on, nick, max } = {}) {
+      if (nick !== undefined) listing.nick = String(nick ?? '').trim();
+      if (Number.isInteger(max) && max >= 2 && max <= 16) listing.max = max;
+      if (on !== undefined) listing.choice = Boolean(on), listing.on = Boolean(on);
+      sendListing();
+    },
+    // byDefault: no tick this hosted game yet; reserved: the career has other human managers (their places are kept).
+    // Before a game is hosted (none yet, or the last one closed): the next game's, the host's choice or else listed.
+    listingInfo() {
+      const idle = host.state === STATE.NONE || host.state === STATE.CLOSED || host.closed;
+      const on = idle ? listing.choice ?? true : listing.on;
+      return { on, nick: listing.nick, max: listing.max, state: idle ? (on ? 'waiting' : 'off') : listing.state, error: idle ? '' : listing.error,
+        byDefault: listing.choice === null, reserved: !idle && (host.game?.humanClubs?.length ?? 0) > 1 };
+    },
     openGames,
 
     // ---- the engine (Module.cmOnline) ----
@@ -459,8 +489,16 @@ export function createOnline({ base = '', hostPass = async () => null, version =
     lobbyHost(json) {
       let g;
       try { g = JSON.parse(json); } catch { return; }
-      if (host.closed || host.state === STATE.CLOSED || !host.session) newSession();      // a new hosted game
+      const fresh = host.closed || host.state === STATE.CLOSED || !host.session;
+      if (fresh) newSession();      // a new hosted game
       host.game = g;
+      if (fresh) {
+        const kept = storedCodes()[careerKey(g)];
+        if (kept && CODE_RE.test(kept.code) && typeof kept.token === 'string') host.code = kept.code, host.token = kept.token;
+        try { listing.on = listing.choice ?? Boolean(cfg.listDefault(g)); } catch { listing.on = false; }
+        listing.n++;
+        listing.state = listing.on ? 'waiting' : 'off', listing.error = '';
+      }
       const again = host.state === STATE.FULL_TODAY || host.state === STATE.UNAVAILABLE
         || (host.state === STATE.REFUSED && PASS_REFUSALS.has(host.refusal));     // the pass is asked again now and then
       if (host.state === STATE.NONE || (again && now() >= host.retryAt)) register();
@@ -484,7 +522,8 @@ export function createOnline({ base = '', hostPass = async () => null, version =
       if (host.state === STATE.OPEN && host.code) call('DELETE', `/v1/games/${host.code}`, { token: host.token });
       host.state = host.state === STATE.NONE ? STATE.NONE : STATE.CLOSED;
       host.code = host.token = '';
-      if (listing.nick) listing.state = 'waiting', listing.n++;     // the listing went with the game; the next game is listed
+      listing.choice = null, listing.n++;                         // the listing went with the game; the next decides anew
+      listing.state = listing.on ? 'waiting' : 'off';
     },
     lobbyState: () => ({ state: host.state, code: host.code, token: host.token, refusal: host.refusal }),
     lobbyGameFetch(code) { gameFetch(code, code ? 'game' : 'list'); },

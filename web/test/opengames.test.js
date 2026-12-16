@@ -37,7 +37,7 @@ async function hosted(s, sub = 'g1', o = {}) {
   const host = await open(`${s.base.replace('http', 'ws')}/v1/games/${code}/relay?role=host&token=${hostToken}`, { Origin: SITE });
   assert.equal(host.status, 101);
   const auth = { Authorization: `Bearer ${hostToken}` };
-  return { code, hostToken, auth, host: host.ws, list: (nick = 'Kenny', sub2 = sub) => s.call('POST', `/v1/games/${code}/listing`, { nick, listPass: signListPass(SECRET, sub2, s.now()) }, auth) };
+  return { code, hostToken, auth, host: host.ws, list: (nick = 'Kenny', sub2 = sub, max = 4) => s.call('POST', `/v1/games/${code}/listing`, { nick, max, listPass: signListPass(SECRET, sub2, s.now()) }, auth) };
 }
 const openGames = async (s) => (await s.call('GET', '/v1/open-games', undefined, { Origin: SITE }));
 
@@ -52,8 +52,10 @@ test('a listed game is in Open games with its nickname, clubs, database, date, p
     assert.equal(r.headers.get('access-control-allow-origin'), SITE);
     assert.equal((await a.list()).status, 200);
     r = await openGames(s);
+    // players: the larger of the human clubs' rows in use (16 less the free seats: places a career keeps for its
+    // managers) and the host with the human managers connected; max: the host's limit.
     assert.deepEqual(r.body.games, [{ code: a.code, nick: 'Kenny', clubs: ['Arsenal', 'Leeds'], database: '3.9.68', season: 2001,
-      day: '2001-07-14', freeSeats: 14, plainPc: true, password: false, version: '0.8.1' }]);
+      day: '2001-07-14', players: 2, max: 4, plainPc: true, password: false, version: '0.8.1' }]);
     // The game's own list (the game list's GET /v1/games) stays empty: games are private unless listed here.
     assert.deepEqual((await s.call('GET', '/v1/games')).body.games, []);
   } finally { s.stop(); }
@@ -71,7 +73,8 @@ test('listing: the host token and a list pass of the same account; a nickname, n
     assert.equal((await a.list('kenny@example.com')).body.error, 'name_not_allowed');
     assert.equal((await a.list('f u c k')).body.error, 'name_not_allowed');
     assert.equal((await a.list('x'.repeat(25))).body.error, 'bad_request');
-    assert.equal((await a.list('')).body.error, 'bad_request');
+    assert.equal((await a.list('Kenny', 'g1', 1)).body.error, 'bad_request');
+    assert.equal((await a.list('Kenny', 'g1', 17)).body.error, 'bad_request');
     assert.deepEqual((await openGames(s)).body.games, []);
     assert.equal((await s.call('POST', '/v1/games/ZZZZZZZZ/listing', { nick: 'Kenny' }, a.auth)).body.error, 'unknown_game');
   } finally { s.stop(); }
@@ -93,8 +96,8 @@ test('the listing lives while the heartbeat keeps it, and goes when unlisted, fu
     assert.equal((await openGames(s)).body.games.length, 1, 'the heartbeats come again: shown again');
     await beat({ freeSeats: 0 });
     assert.equal((await openGames(s)).body.games.length, 0, 'full: not shown');
-    await beat({ freeSeats: 3 });
-    assert.equal((await openGames(s)).body.games[0].freeSeats, 3, 'a place free again: shown');
+    await beat({ freeSeats: 13 });
+    assert.equal((await openGames(s)).body.games[0].players, 3, 'places free again: shown');
     assert.deepEqual((await s.call('DELETE', `/v1/games/${a.code}/listing`, undefined, { Authorization: 'Bearer nope' })).body.error, 'not_host');
     assert.equal((await s.call('DELETE', `/v1/games/${a.code}/listing`, undefined, a.auth)).status, 200);
     assert.equal((await openGames(s)).body.games.length, 0, 'unlisted');
@@ -157,4 +160,69 @@ test('/api/online/host-pass gives a list pass: a Club Legend while Open games is
   now = Date.parse('2026-12-30T00:00:01Z');
   r = await ask();
   assert.ok(verifyListPass(SECRET, r.body.listPass, now), 'open: a member who hosts may list');
+});
+
+test('a listing without a nickname shows the clubs only; without a limit, the limit is 2 (one against one)', async () => {
+  const s = await start();
+  try {
+    const a = await hosted(s, 'g1', { humanClubs: ['Arsenal'], freeSeats: 15 });
+    assert.equal((await s.call('POST', `/v1/games/${a.code}/listing`, { listPass: signListPass(SECRET, 'g1', s.now()) }, a.auth)).status, 200);
+    const [g] = (await openGames(s)).body.games;
+    assert.deepEqual([g.nick, g.players, g.max], [null, 1, 2]);
+  } finally { s.stop(); }
+});
+
+test('the limit: a full game leaves the list at once, and the lobby refuses a join past it', async () => {
+  const s = await start();
+  const ws = s.base.replace('http', 'ws');
+  try {
+    const a = await hosted(s, 'g1', { humanClubs: ['Arsenal'], freeSeats: 15 });
+    a.host.send(JSON.stringify({ t: 'resume', got: null }));
+    await s.call('POST', `/v1/games/${a.code}/listing`, { nick: 'Kenny', max: 2, listPass: signListPass(SECRET, 'g1', s.now()) }, a.auth);
+    assert.equal((await openGames(s)).body.games.length, 1);
+    const ticket = async () => (await s.call('POST', `/v1/games/${a.code}/join`, { version: '0.8.1', name: 'Sam' }));
+    const t1 = (await ticket()).body.ticket;
+    const t2 = (await ticket()).body.ticket;                 // two tickets before anyone connects
+    const m = await open(`${ws}/v1/games/${a.code}/relay?role=manager&ticket=${t1}`);
+    assert.equal(m.status, 101);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual((await openGames(s)).body.games, [], 'one friend in a game of 2: full, gone from the list at once');
+    const third = await ticket();
+    assert.deepEqual([third.status, third.body.error], [409, 'game_full']);
+    assert.equal((await open(`${ws}/v1/games/${a.code}/relay?role=manager&ticket=${t2}`)).status, 409, 'a ticket from before: refused at the relay too');
+    assert.deepEqual((await s.call('GET', `/v1/games/${a.code}/relay-state`)).body.seats, 0);
+    m.ws.close();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal((await openGames(s)).body.games.length, 1, 'the friend left: a place again');
+    // Unlisted, the game takes friends by code up to the original's 16 again.
+    await s.call('DELETE', `/v1/games/${a.code}/listing`, undefined, a.auth);
+    assert.equal((await ticket()).status, 200);
+  } finally { s.stop(); }
+});
+
+test('a career that keeps places for its managers: they count against the limit, so it lists as full', async () => {
+  const s = await start();
+  try {
+    const a = await hosted(s, 'g1', { humanClubs: ['Arsenal', 'Leeds', 'Hull'], freeSeats: 13 });
+    await a.list('Kenny', 'g1', 3);
+    assert.deepEqual((await openGames(s)).body.games, []);
+    await a.list('Kenny', 'g1', 4);
+    assert.equal((await openGames(s)).body.games[0].players, 3);
+  } finally { s.stop(); }
+});
+
+test('one code for a career: a new hosting registers with its stored code and token; not while that game is hosted elsewhere', async () => {
+  const s = await start();
+  try {
+    const pass = signPass(SECRET, 'g1', s.now());
+    const first = (await s.call('POST', '/v1/games', game({ hostPass: pass }))).body;
+    const host = await open(`${s.base.replace('http', 'ws')}/v1/games/${first.code}/relay?role=host&token=${first.hostToken}`, { Origin: SITE });
+    // Another hosting of the same code (a new gameId) while the first one's host is connected: refused.
+    const busy = await s.call('POST', '/v1/games', game({ gameId: 'save-0002-new', hostPass: pass, code: first.code, hostToken: first.hostToken }));
+    assert.deepEqual([busy.status, busy.body.error], [409, 'code_in_use']);
+    host.ws.close(1000);                                   // the first hosting ends (a normal close removes the game)
+    await new Promise((r) => setTimeout(r, 30));
+    const again = await s.call('POST', '/v1/games', game({ gameId: 'save-0003-new', hostPass: pass, code: first.code, hostToken: first.hostToken }));
+    assert.deepEqual([again.status, again.body.code], [200, first.code]);
+  } finally { s.stop(); }
 });

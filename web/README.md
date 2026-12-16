@@ -1031,7 +1031,7 @@ once git sees the branch merged into origin/main; then the row names the file on
 | `online-play` | Online, Host and join (the bar's Online button; it was Settings, Online): Host a game (how to start, the invite link and code once the game is open online), with the badge while early; after the early days a member hosts and a free player sees "Hosting is for members · joining is free"; the game's Start Network Game is refused to a player who may not host | CI; by hand | `test/online-check.mjs` ("a Club Legend: Host a game, with the Early access badge", "signed out: the locked line has Sign in", "after the early days, a member hosts, with no badge", "after the early days, a free player joins"); `tests/online/browser_two_pages.mjs`; each outcome of hosting in the tab and a toast: `test/online-check.mjs` ("hosting, the host pass did not come: a toast says it too", "hosting with Online play off: the tab and a toast say where to turn it on", "hosting, the game is open: the toast", "hosting, the relay connection keeps failing: the tab and a toast say friends cannot reach the game", "joining while the host is away: a toast says the host's game is paused, and why on one phone"), `tests/online/browser_restore_host.mjs`; the host's invite card: `test/invitecard-check.mjs` ("Copy link copies the link, and says so", "the bar's Invite opens it again", "Share on a phone: the share sheet gets the title, the text and the link") |
 | `online-plain-pc` | Online, Host and join: "Friends on the PC game may join" (untested with real 3.9.68), the same rules | CI | `test/online-check.mjs` ("a Club Legend: the option for friends on the PC game, marked untested") |
 | `online-phone-host` | Online, Host and join on a phone (iPhone, iPad, Android): Host a game marked Experimental, with the badge while early; a phone without the key sees its locked line in place of Host a game; while it hosts, "Keep this page open; switching apps pauses the game for your friends", and with no screen wake lock "Set Auto-Lock to Never while you host" | CI; by hand | `test/phonehost-check.mjs` ("an iPhone, a Club Legend: Host a game, Experimental, with the badge", "an iPhone below Club Legend: the phone's locked line", "Host a game, marked Experimental", "the screen is kept on (a wake lock), so no Auto-Lock line", "the wake lock is asked for again when the page is back", "play goes on: the friend's click while away reaches the host"; the note and the Auto-Lock line while the phone hosts, and the host away and back of an iPhone and an Android phone) |
-| `online-open-games` | Online, Open games: the games hosts listed (nickname, clubs, database, season and date, free places, whether PC players can join, a password), each a button that joins as a code does, with the badge while early; the locked line (with Sign in when signed out) and no request to the lobby for everyone else; Host and join's "List my game in Open games" (off, with a nickname) | CI | `test/online-check.mjs` ("Open games, a Club Legend: the finder with the Early access badge, and the listed game", "the locked line, no list, no request to the lobby, no List my game", "Open games, signed out: the locked line has Sign in", "Open games, open to everyone: a free player sees the finder, no badge", "Open games: a tap on a game joins it as a code does (?join=<code>)", "Open games, a host: no nickname, not listed (it asks for one); with one, the game is listed with the list pass"); `test/opengames.test.js`, `test/opengamespage.test.js` |
+| `online-open-games` | Online, Open games: the games hosts listed (nickname or clubs, database, season and date, players of the host's limit, whether PC players can join, a password), each a button that joins as a code does, with the badge while early; the locked line (with Sign in when signed out) and no request to the lobby for everyone else; Host and join's "List my game in Open games" (on by default but for a career with other human managers, with its line; the limit; an optional nickname) | CI | `test/online-check.mjs` ("Open games, a Club Legend: the finder with the Early access badge, and the listed game", "the locked line, no list, no request to the lobby, no List my game", "Open games, signed out: the locked line has Sign in", "Open games, open to everyone: a free player sees the finder, no badge", "Open games: a tap on a game joins it as a code does (?join=<code>)", "Open games, a host: listed by default, 2 players, no nickname, and a plain line says so", "Open games, a host: a nickname and a limit of 4 go to the lobby; unticked, the game is unlisted and the line says so", "Open games, a career with other human managers: not listed by default, and the line says why"); `test/opengames.test.js`, `test/opengamespage.test.js` |
 | `year-story` | Help, Your 2026 in CM (20 December to 6 January): the year story, slide by slide, and its card (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the story: every slide in order on an iPhone 13", "the story's last slide: the card with Share…, Facebook, X, WhatsApp and Download") |
 | `year-invite` | Before the game, 20 December to 6 January: the year story's invite, once, for a player with a save; then the pill "▶ Your 2026 in CM" with its ✕, above the start box and in a laptop's bar (everyone's: `everyone: true`) | CI | `test/christmas-check.mjs` ("the invite before the game: on its day, a player with a save", "the pill after the invite, on the start screen, above the start box", "the pill in the bar, in the game") |
 | `preview` | Settings, Account: Open the preview (a Club Legend), the locked line (the others), while a preview runs | CI | `test/early-check.mjs` ("the preview, a Club Legend: Open the preview with its address, the release and the Early access badge", "the preview, a Squad Player: the locked line with Become a Club Legend, no link to the preview") |
@@ -2230,20 +2230,35 @@ them and sends clicks. In the browser the network under it is new:
   button (only where the server names a lobby) opens a panel with two tabs, Open games and Host and join. Host and join
   is what was Settings, Online, as it was; Settings keeps its Online tab, which says Online has its own button and has
   Open Online (to Host and join). What's new's Show me for `online-play` opens Host and join.
-- **Open games** (features.js `online-open-games`, Club Legends first; `onlineui.js`, `online.mjs`): a host ticks "List my
-  game in Open games" on Host and join (off by default, for the visit; a nickname of its own, kept in the browser,
-  never an email: the lobby refuses one with `@` and filters it as names are). The page sends it once the game is open
-  online and again after each register (`online.js` `setListing`, `POST /v1/games/<code>/listing` with the host token
-  and the list pass). The list pass (`onlinepass.mjs`, `l1.…`, its own key) comes with the host pass when the account
-  may list: a Club Legend while Open games is early (or has no day yet), then every host; the lobby lists a game only
-  with a list pass of the game's own account (a page can be skipped, the lobby cannot). Anyone opens Open games
-  (`GET /v1/open-games`, every 20 s while it is in view): the listed games of the page's own version whose host is
-  connected to the relay and that have a place free, newest first, at most 100. A listing shows for `LIST_SECONDS` (70)
-  after the listing or the host's last heartbeat; it goes when the host unticks it (`DELETE …/listing`), the game is
-  full, the game closes or expires, or the host stops hosting. A row joins as a code does (`?join=<code>`, asked first
-  when a game runs). Removing a joined player is the game's own Kick (Bosman Edition Options, Network tab), which
-  Host and join names while a game is online. Listing and unlisting are the lobby's writes (20 a minute from one
-  address).
+- **Open games** (features.js `online-open-games`, Club Legends first; `onlineui.js`, `online.mjs`; the owner, 16
+  December 2026, with a tester's feedback: most want one against one, and a career's places should stay its managers'):
+  - **The host** (Host and join): "List my game in Open games" is on by default, and while the game is online a bold
+    line at the top of its lines says so ("Listed in Open games: anyone can join, up to {max} players …") with the tick
+    beside it. The host's choice lasts until that game closes; the next hosted game decides anew. Not listed by default:
+    a career with other human managers (more than one human club in the lobby entry), whose places stay its managers'
+    (the original takes them back when they rejoin: `setup_assign_restored_network_managers` 0x8387e0 makes a manager
+    with a password computer controlled until its owner returns, 0x83888d..0x8388a5, and a rejoin opens Manager
+    Status, `setup_on_network_player_joined` 0x838a80; from docs/research/2026-10-27-network-code-reading.md, section
+    7); its line says why, and the host may tick it. "Players, you included": 2 (one against one) to 16, 2 by default;
+    the original has no limit of its own but its 16 places (section 1). An optional nickname (kept in the browser,
+    never an email: the lobby refuses one with `@` and filters it as names are); with none, the finder shows the clubs.
+  - **The lobby**: `POST /v1/games/<code>/listing { nick?, max, listPass }` with the host token, `DELETE` to unlist. The
+    list pass (`onlinepass.mjs`, `l1.…`, its own key) comes with the host pass when the account may list: a Club Legend
+    while Open games is early (or has no day yet), then every host; the lobby lists a game only with a list pass of the
+    game's own account. Players: the larger of the host with its human managers connected and the career's human
+    clubs (16 less the free seats). A listed game at its limit leaves the list at once, and the lobby and the relay
+    refuse a friend past it (`game_full`, the game's "game full" box and a toast that the host chose the number);
+    unlisted, a game takes friends by code up to 16 as before. A listing shows for `LIST_SECONDS` (70) after the
+    listing or the host's last heartbeat, while the host is connected to the relay; it goes with the game. Listing
+    and unlisting are the lobby's writes (20 a minute from one address).
+  - **The finder** (`GET /v1/open-games`, every 20 s while in view): the listed games of the page's own version, newest
+    first, at most 100, "1 of 2 players". A row joins as a code does (`?join=<code>`, asked first when a game runs).
+  - **One code for a career** (`online.js`): the code and host token of each game name and database are kept in the
+    browser (`cm0102-online-codes`, at most 20); hosting the same game name again registers with them, so a friend's
+    old link or code works next time. A code another hosting holds now is refused (`code_in_use`) and the game gets
+    a new one, as when the lobby does not know the token.
+  - **Kick**: removing a joined player is the game's own Kick (Bosman Edition Options, Network tab), which Host and join
+    names while a game is online.
 - **Who** (Online, Host and join: `onlineui.js`): joining a friend's game is free for everyone, signed in or not. Hosting is
   features.js `online-play`, Club Legends first, and after its early days for members (Squad Player and higher) for good:
   the tab shows the locked line, then "Hosting is for members · joining is free", and the engine refuses the game's Start

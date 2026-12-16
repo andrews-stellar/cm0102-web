@@ -509,7 +509,7 @@ The Bosman Edition server that keeps the list of open online games. A host tells
 _Avoid_: matchmaker, master server
 
 **Open games**:
-The list on cm0102.app of the online network games whose hosts chose to list them, so that anyone can find one and join it without a code. A host lists its game with a nickname; it is off by default. It is in the Online panel, beside Host and join.
+The list on cm0102.app of the online network games whose hosts chose to list them, so that anyone can find one and join it without a code. A hosted game is listed by default, with the host's limit of players (2 unless the host chooses more) and an optional nickname; a career with other human managers is not, so its places stay theirs. It is in the Online panel, beside Host and join.
 _Avoid_: public games, server browser, lobby (for the list)
 
 **Relay**:

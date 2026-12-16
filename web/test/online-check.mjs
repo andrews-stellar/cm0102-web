@@ -136,12 +136,14 @@ try {
     downTab.tabHref === GH && downInvite.inviteHref === GH, `${downTab.tabHref} ${downInvite.inviteHref}`);
   // The owner's report of 15 December 2026: he hosted, and the page showed no link and no reason. Each outcome of hosting
   // is in the tab and a toast: the host pass that did not come (a deploy), a refusal, Online play off, and the open game.
-  const hosting = async (name, { pass, lobby, offline = false, relay = false, joinAway = false, list = false }) => {
+  const hosting = async (name, { pass, lobby, offline = false, relay = false, joinAway = false, list = false, clubs = ['Arsenal'] }) => {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
     await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ME.legend) }));
     await ctx.route('**/api/online/host-pass', pass);
     await ctx.route('https://online.example.com/**', lobby ?? ((r) => r.abort()));
     const p = await ctx.newPage();
+    const listBodies = [];
+    p.on('request', (q) => { if (q.url().endsWith('/listing')) listBodies.push(`${q.method()} ${q.postData() ?? ''}`); });
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
     await p.goto(site.BASE);
@@ -164,12 +166,12 @@ try {
       });
       await p.waitForTimeout(1500);
     }
-    if (!joinAway) await p.evaluate((off) => {
+    if (!joinAway) await p.evaluate(([off, humanClubs]) => {
       const o = window.Module.cmOnline;
       if (off) o.hostOffline(true);
       else o.lobbyHost(JSON.stringify({ gameId: 'be-x', name: 'Sunday', hostName: 'PC-1', version: 'r', database: '3.9.68', season: 2025,
-        day: '2025-07-21', humanClubs: ['Arsenal'], awayClubs: [], freeSeats: 15, managersOnline: 1, pingMs: 0 }));
-    }, offline);
+        day: '2025-07-21', humanClubs, awayClubs: [], freeSeats: 16 - humanClubs.length, managersOnline: 1, pingMs: 0 }));
+    }, [offline, clubs]);
     await p.waitForTimeout(2500);
     // The engine opens the host's relay connection (relay_web.c); here its address does not answer, as for a host whose
     // browser cannot reach the relay: after three failed tries the tab and a toast say friends cannot reach the game.
@@ -178,17 +180,21 @@ try {
     await p.click('#online-open');
     await p.click('#online-tab-play');
     await p.waitForTimeout(300);
-    let listed = '', listBodies = [];
+    let listed = '';
     if (list) {
-      // Open games: the host ticks "List my game in Open games" with a nickname; the page sends it with the list pass.
-      p.on('request', (q) => { if (q.url().endsWith('/listing')) listBodies.push(q.postData()); });
-      await p.click('#online-list');                    // no nickname yet: not listed, it asks for one
-      const asked = await p.locator('#online-list-state').innerText();
-      listed = `${asked} |`;
-      await p.fill('#online-nick', 'Kenny');
-      await p.click('#online-list');
-      await p.waitForTimeout(1500);
-      listed += ` ${await p.locator('#online-list-state').innerText()}`;
+      // Open games (the owner, 16 December 2026): listed by default, 2 players, no nickname; the line says so. A nickname
+      // and another limit go with the next listing; unticked, it is unlisted.
+      listed = `${await p.locator('#online-list-state').innerText()} | ${await p.locator('#online-list').isChecked()} |`;
+      if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: resolve(SHOTS, `online-hosting-${name}-default.png`) }); }
+      if (list === 'change') {
+        await p.fill('#online-nick', 'Kenny');
+        await p.locator('#online-nick').blur();
+        await p.selectOption('#online-max', '4');
+        await p.waitForTimeout(800);
+        await p.click('#online-list');
+        await p.waitForTimeout(1500);
+        listed += ` ${await p.locator('#online-list-state').innerText()}`;
+      }
     }
     const text = await p.locator('#settings-online-body').innerText();
     if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: resolve(SHOTS, `online-hosting-${name}.png`) }); }
@@ -203,12 +209,18 @@ try {
   check('hosting, signed out on the server: "Sign in to host a game online."', /Sign in to host a game online/.test(out.text) && /Sign in to host/.test(out.toast), `${out.text.slice(0, 120)} / ${out.toast}`);
   const off = await hosting('online-off', { offline: true, pass: json(200, { pass: 'p' }) });
   check('hosting with Online play off: the tab and a toast say where to turn it on', /Online play is off/.test(off.text) && /Bosman Edition Options, Network tab/.test(off.toast), `${off.text.slice(0, 120)} / ${off.toast}`);
-  const listing = await hosting('open-games-listed', { list: true, pass: json(200, { pass: 'p', listPass: 'l', expireSeconds: 3600 }),
-    lobby: json(201, { code: 'K7M2Q9RT', hostToken: 'x'.repeat(43), heartbeatSeconds: 30 }, { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' }) });
-  check('Open games, a host: no nickname, not listed (it asks for one); with one, the game is listed with the list pass',
-    /Type a nickname first/.test(listing.listed) && /listed in Open games/.test(listing.listed)
-    && listing.listBodies.some((b) => /"nick":"Kenny"/.test(b) && /"listPass":"l"/.test(b)), `${listing.listed} / ${listing.listBodies.join(',')}`);
+  const lobbyOk = json(201, { code: 'K7M2Q9RT', hostToken: 'x'.repeat(43), heartbeatSeconds: 30 }, { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' });
+  const listing = await hosting('open-games-listed', { list: 'change', pass: json(200, { pass: 'p', listPass: 'l', expireSeconds: 3600 }), lobby: lobbyOk });
+  check('Open games, a host: listed by default, 2 players, no nickname, and a plain line says so',
+    /^Listed in Open games: anyone can join, up to 2 players/.test(listing.listed) && /\| true \|/.test(listing.listed)
+    && /^POST \{"max":2,"listPass":"l"\}$/.test(listing.listBodies[0] ?? ''), `${listing.listed} / ${listing.listBodies.join(',')}`);
+  check('Open games, a host: a nickname and a limit of 4 go to the lobby; unticked, the game is unlisted and the line says so',
+    listing.listBodies.some((b) => /"nick":"Kenny"/.test(b) && /"max":4/.test(b)) && listing.listBodies.at(-1)?.startsWith('DELETE')
+    && /Not listed: only friends with your link or code can join/.test(listing.listed), `${listing.listed} / ${listing.listBodies.join(',')}`);
   check('Open games, a host: how to remove a player (Kick on the Network tab)', /Network tab, Kick/.test(listing.text));
+  const career = await hosting('open-games-career', { list: true, clubs: ['Arsenal', 'Leeds'], pass: json(200, { pass: 'p', listPass: 'l', expireSeconds: 3600 }), lobby: lobbyOk });
+  check('Open games, a career with other human managers: not listed by default, and the line says why',
+    /keeps places for its human managers/.test(career.listed) && /\| false \|/.test(career.listed) && !career.listBodies.length, `${career.listed} / ${career.listBodies.join(',')}`);
   const open = await hosting('open', { pass: json(200, { pass: 'p', expireSeconds: 3600 }),
     lobby: json(201, { code: 'K7M2Q9RT', hostToken: 'x'.repeat(43), heartbeatSeconds: 30 }, { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' }) });
   check('hosting, the game is open: the link in the tab, and a toast that says where it is', /\?join=K7M2Q9RT/.test(open.text) || /K7M2Q9RT/.test(open.text), open.text.slice(0, 160));
@@ -228,7 +240,7 @@ try {
   // others to play with). The bar's Online button opens the panel; its Open games tab lists the games hosts listed (the
   // lobby's GET /v1/open-games, played here), each a button that joins as a code does. A host lists on Host and join.
   const LISTED = [{ code: 'K7M2Q9RT', nick: 'Kenny', clubs: ['Arsenal', 'Leeds'], database: '3.9.68', season: 2001, day: '2001-08-18',
-    freeSeats: 14, plainPc: true, password: false, version: '' }];
+    players: 1, max: 2, plainPc: true, password: false, version: '' }];
   const lobbyHeaders = { 'x-bosman-api': '1', 'access-control-expose-headers': 'X-Bosman-Api', 'access-control-allow-origin': '*' };
   async function openGames(me, { shotName = null, click = false, viewport = { width: 1200, height: 820 } } = {}) {
     const ctx = await browser.newContext({ viewport, deviceScaleFactor: SHOTS ? 2 : 1 });
@@ -281,8 +293,8 @@ try {
   const gLegend = await openGames(who('legend', EARLY_GAMES, true), { shotName: 'legend' });
   check('Open games, a Club Legend: the finder with the Early access badge, and the listed game', gLegend.rows === 1 && gLegend.badge
     && /Kenny/.test(gLegend.games) && /Arsenal, Leeds/.test(gLegend.games) && /3\.9\.68, season 2001\/02/.test(gLegend.games)
-    && /14 places free/.test(gLegend.games) && /PC players can join/.test(gLegend.games), gLegend.games.slice(0, 240));
-  check('Open games, a Club Legend: Host and join has "List my game in Open games" with its nickname, off', gLegend.listBox && /List my game in Open games/.test(gLegend.play) && /Off until you tick it/.test(gLegend.play));
+    && /1 of 2 players/.test(gLegend.games) && /PC players can join/.test(gLegend.games), gLegend.games.slice(0, 240));
+  check('Open games, a Club Legend: Host and join has "List my game in Open games", on (the next game is listed)', gLegend.listBox && /List my game in Open games/.test(gLegend.play) && /Listed in Open games once your game is online/.test(gLegend.play));
   check('Open games, a Club Legend: Host and join keeps hosting and joining by code', host.test(gLegend.play) && join.test(gLegend.play));
   for (const [name, me] of [['a member while early', who('squad', EARLY_GAMES)], ['signed out while early', { ...ME.out, early: { legend: false, features: EARLY_GAMES, opened: {} } }]]) {
     const r = await openGames(me, { shotName: name.replace(/ /g, '-') });
