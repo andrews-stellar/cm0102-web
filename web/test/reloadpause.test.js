@@ -69,14 +69,45 @@ test('pagehide without the feature, or with no online save yet: the game ends as
   assert.equal(store.m.has(RESUME_STORE), false);
 });
 
-test('C171: storage that throws: no note, no throw', () => {
+test('C171: storage that throws: no note, no throw, and the game ends as a normal leave (no hold)', () => {
   const bad = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); }, removeItem: () => { throw new Error('denied'); } };
   const online = fakeOnline();
   const rp = createReloadPause({ online, allowed: () => true, storage: bad });
   rp.saved(true, { online: 'Sunday (online)', career: 'Sunday' });
-  assert.equal(rp.pageHide(), true);
+  assert.equal(rp.pageHide(), false);
+  assert.deepEqual(online.stops, [{}]);               // stop() with no reload: friends see the host left at once
   assert.equal(rp.pending(), null);
+  const nul = fakeOnline();
+  const rn = createReloadPause({ online: nul, allowed: () => true, storage: null });
+  rn.saved(true, { online: 'Sunday (online)', career: 'Sunday' });
+  assert.equal(rn.pageHide(), false);                 // storage denied: no note can be kept
+  assert.deepEqual(nul.stops, [{}]);
   assert.equal(createReloadPause({ online, allowed: () => { throw new Error('no account'); }, storage: null }).pageHide(), false);
+});
+
+test('a full storage (QuotaExceededError on setItem): the game ends as a normal leave', () => {
+  const full = { getItem: () => null, setItem: () => { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e; }, removeItem: () => {} };
+  const online = fakeOnline();
+  const rp = createReloadPause({ online, allowed: () => true, storage: full });
+  rp.saved(true, { online: 'Sunday (online)', career: 'Sunday' });
+  assert.equal(rp.pageHide(), false);
+  assert.deepEqual(online.stops, [{}]);
+});
+
+test('a write that does not persist (getItem returns something else): the game ends as a normal leave', () => {
+  const m = new Map();
+  const lying = { getItem: () => null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+  const online = fakeOnline();
+  const rp = createReloadPause({ online, allowed: () => true, storage: lying });
+  rp.saved(true, { online: 'Sunday (online)', career: 'Sunday' });
+  assert.equal(rp.pageHide(), false);
+  assert.deepEqual(online.stops, [{}]);
+  const other = { getItem: () => '{"career":"X"}', setItem: () => {}, removeItem: () => {} };   // an older note stays: not ours
+  const o2 = fakeOnline();
+  const r2 = createReloadPause({ online: o2, allowed: () => true, storage: other });
+  r2.saved(true, { online: 'Sunday (online)', career: 'Sunday' });
+  assert.equal(r2.pageHide(), false);
+  assert.deepEqual(o2.stops, [{}]);
 });
 
 test('restoreNetworkGame: the shared entry point asks the engine, and its end comes back once', async () => {

@@ -359,7 +359,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       const hosting = online.hostInfo().state === 2;
       if (!confirmFn(hosting ? t('Open {name}? Your online game ends for your friends, and the game in play closes: what you did since your last save is lost.', { name: g.name })
         : t('Open {name}? The game in play closes: what you did since your last save is lost.', { name: g.name }))) return;
-      try { sessionStorage.setItem(AGAIN_KEY, JSON.stringify({ key: g.key, at: Date.now() })); } catch { againOpen = g.key; drawMine(); return; }
+      // The note must be stored (read back) before the game in play closes: the walk after the restart relies on it.
+      try { const note = JSON.stringify({ key: g.key, at: Date.now() }); sessionStorage.setItem(AGAIN_KEY, note); if (sessionStorage.getItem(AGAIN_KEY) !== note) throw new Error('not stored'); } catch { try { sessionStorage.removeItem(AGAIN_KEY); } catch { /* none */ } againOpen = g.key; drawMine(); return; }
       log(`page: online: host again ${g.name}: the game in play closes first${hosting ? '; the hosted game ends for its friends' : ''}`);
       if (hosting) { reloadPause.clear(); online.stop(); }
       againWalk[g.key] = { text: t('Closing the game in play first…'), steps: false };
