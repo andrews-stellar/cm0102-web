@@ -7,6 +7,6 @@ WORKDIR /app
 ENV PORT=8080 NODE_ENV=production
 EXPOSE 8080
 COPY node_modules/ /app/node_modules/
-COPY package.json online.mjs onlinepass.mjs onlinefilter.mjs levels.mjs early.mjs features.js /app/
+COPY package.json online.mjs onlinepass.mjs onlinefilter.mjs onlinepc.mjs levels.mjs early.mjs features.js /app/
 USER node
 CMD ["node", "online.mjs"]

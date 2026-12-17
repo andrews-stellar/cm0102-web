@@ -16,12 +16,16 @@ on:
       - "web/online.mjs"
       - "web/onlinepass.mjs"
       - "tests/online/link_*.mjs"
+      - "tests/online/fake_game.mjs"
+      - "tests/online/vectors/**"
       - ".github/workflows/link-app.yml"
   pull_request:
     paths:
       - "desktop/**"
       - "web/online.mjs"
       - "tests/online/link_*.mjs"
+      - "tests/online/fake_game.mjs"
+      - "tests/online/vectors/**"
       - ".github/workflows/link-app.yml"
   workflow_dispatch:
     inputs:

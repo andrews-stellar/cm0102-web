@@ -8,9 +8,9 @@ name: Web
 on:
   push:
     branches: [main]
-    paths: ["web/**", "tools/clean_files/manifest.tsv", ".github/workflows/web.yml"]
+    paths: ["web/**", "tools/clean_files/manifest.tsv", "tests/online/pc_e2e.mjs", "tests/online/fake_game.mjs", "tests/online/vectors/**", ".github/workflows/web.yml"]
   pull_request:
-    paths: ["web/**", "tools/clean_files/manifest.tsv", ".github/workflows/web.yml"]
+    paths: ["web/**", "tools/clean_files/manifest.tsv", "tests/online/pc_e2e.mjs", "tests/online/fake_game.mjs", "tests/online/vectors/**", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 permissions:
@@ -38,6 +38,9 @@ jobs:
       - name: Unit tests
         working-directory: web
         run: npm test
+      # Joining from the PC game by address (web/onlinepc.mjs): the relay, a stand-in of Fly's proxy and a fake 3.9.68 game.
+      - name: PC game by address, end to end
+        run: node tests/online/pc_e2e.mjs
 
   # The browser checks, in groups that each take about as long as the longest one (page-check). Each group sets itself up
   # (npm ci, Playwright's Chromium) and runs its checks one after another, all of them even after one fails, and fails

@@ -491,6 +491,48 @@ A later deploy: `node web/deploy/online/stage.mjs && (cd web/deploy/online/stage
 WebSocket with another page's `Origin` is refused; the PC game sends no `Origin` and is let in. Cost: about $2.19 a
 month for the machine, and $0.02 a GB of traffic out (about 4.5 MB for each human manager in a game hour). The desktop
 app for friends on the standard PC game (slice 6) uses the same API over the same address: no other port or address.
+Joining from the PC game with no download (below) adds one TCP port on a dedicated IPv4.
+
+### Joining from the PC game by address (features.js `online-pc-address`)
+
+The relay app also takes the standard 3.9.68 game's own TCP connection on port 6667 (`web/onlinepc.mjs`): the friend
+types the app's IPv4 address in Join Network Game. It needs a **dedicated IPv4** (a shared IPv4 carries HTTP only),
+about $2 a month, and a host name with **only an A record** for the friend's invite page to arm the friend's IPv4
+(review C129: a name with an AAAA record would arm an IPv6 address, which the game can never connect from). No UDP
+port and no `fly-global-services`: the game's list question goes only to its own network's broadcast address, so a
+list answer from the internet is never asked for (`web/onlinepc.mjs`, the research it cites). Until `CM_PC_ADDRESS`
+and `CM_PC_ARM_URL` are set, the app opens no port 6667 and `GET /v1/pc` answers 404, so the page shows nothing of it.
+
+The orchestrator, once, in this order (the IPv4 costs money: the owner's yes first):
+
+```bash
+fly ips allocate-v4 -a cm0102-online                 # dedicated IPv4, about $2 a month; answer yes
+fly ips list -a cm0102-online                        # note the v4 address marked dedicated (not "shared"): <IPV4>
+# DNS for cm0102.app: an A record pc.online.cm0102.app -> <IPV4>, and NO AAAA record for that name.
+fly certs add pc.online.cm0102.app -a cm0102-online  # wait until fly certs show says it is issued
+fly secrets set -a cm0102-online CM_PC_ADDRESS=<IPV4> CM_PC_ARM_URL=https://pc.online.cm0102.app
+node web/deploy/online/stage.mjs && (cd web/deploy/online/stage && fly deploy)   # fly.toml's [[services]] on 6667
+```
+
+Then check:
+
+```bash
+curl https://online.cm0102.app/v1/pc                 # {"address":"<IPV4>","arm":"https://pc.online.cm0102.app","armSeconds":120}
+curl -4 https://pc.online.cm0102.app/v1/health       # {"ok":true,"api":1}
+dig +short AAAA pc.online.cm0102.app                 # nothing
+nc -vz <IPV4> 6667                                   # open; the app closes it at once (nothing armed)
+```
+
+`CM_PC_PROXY_PROTO=0` turns the PROXY line off (only for a test without Fly's proxy: on Fly every connection would
+then seem to come from the proxy). `CM_PC_PORT` changes the inside port (default 6667; `fly.toml`'s `internal_port`
+must match). To turn the feature off: `fly secrets unset -a cm0102-online CM_PC_ADDRESS CM_PC_ARM_URL` (the page then
+shows Link only), and `fly ips release <IPV4> -a cm0102-online` to stop paying for the address.
+
+Limits (in memory, nothing logged with an address): arming 10 tries and 5 failures (unknown code, a game that does not
+take PC friends, a wrong password) per address in 10 minutes, one game armed per address at a time, 2 minutes each,
+used by the first connection; connections 3 at once and 10 a minute per address, 300 in all (`fly.toml` concurrency);
+the PROXY line within 5 s; 5 minutes with no byte ends a connection; a packet length outside the original's 1 to
+49,999 ends it.
 
 ## Size of the machine
 

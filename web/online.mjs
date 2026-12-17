@@ -22,8 +22,11 @@
 // - No invite page here: the invite link is on cm0102.app (slice 3).
 // - A friend on the standard PC game joins through our desktop app (spec, slice 6): its join asks for a plain ticket
 //   ("client": "plain"), which only a game whose host allows it (plainPc) gives; the relay marks the channel
-//   {"t":"open","ch":n,"plain":true}, and the host lets it in without its BOSMAN HELLO check. Nothing is paired by
-//   internet address (review C128, C129).
+//   {"t":"open","ch":n,"plain":true}, and the host lets it in without its BOSMAN HELLO check.
+// - Or with no download (features.js online-pc-address; onlinepc.mjs): the game types this app's own IPv4 address in
+//   Join Network Game. Its host turns on pcAddress too. The friend's invite page arms the friend's IPv4 first, once and
+//   for a short while, with the game password checked here as for any join: POST /v1/games/<code>/pc, called on an
+//   address that has only an IPv4 record (review C128, C129). GET /v1/pc gives that address and the arming's.
 // - Host away (spec, hosting from a phone): a host that connects with resume=1 may lose its connection for up to
 //   HOST_AWAY_SECONDS (a phone that switched apps). Its human managers stay connected and get {"t":"away"}; their bytes
 //   are held; the game does not expire. The host comes back with the same token and first sends
@@ -45,6 +48,7 @@ import { createHash, randomBytes, timingSafeEqual, pbkdf2Sync } from 'node:crypt
 import { WebSocketServer } from 'ws';
 import { keyed, verifyPass, verifyListPass } from './onlinepass.mjs';
 import { nameAllowed } from './onlinefilter.mjs';
+import { ARM_SECONDS, createPcBridge, ipv4Of } from './onlinepc.mjs';
 
 export const API = 1;
 export const HEARTBEAT_SECONDS = 30;
@@ -89,6 +93,8 @@ const MESSAGES = {
   unavailable: ['Online games are not available now, try again later', 503], forbidden: ['Not allowed from this site', 403],
   no_list_pass: ['Listing a game in Open games is not open to you yet', 403],
   game_full: ['The game has all the players its host wants', 409], code_in_use: ['This game code is hosted now', 409],
+  pc_ipv6: ['Joining from the PC game needs an IPv4 connection', 409], pc_busy: ['Someone at this internet address is joining from the PC game now, try again in 2 minutes', 409],
+  pc_too_many: ['Too many tries from this internet address, try again in 10 minutes', 429],
 };
 
 // --- Fields (server/src/validate.ts, the same rules) ---
@@ -159,6 +165,7 @@ export function parseRegister(body) {
       pingMs: o.pingMs === undefined ? 0 : int(o, 'pingMs', 0, 9999),
     },
     plainPc: flag(o, 'plainPc') ?? false,
+    pcAddress: flag(o, 'pcAddress') ?? false,
     password: password(o),
     code: opt('code', () => { if (typeof o.code !== 'string' || !CODE_RE.test(o.code)) throw new FieldError('code'); return o.code; }),
     hostToken: opt('hostToken', () => { if (typeof o.hostToken !== 'string' || o.hostToken.length > 128) throw new FieldError('hostToken'); return o.hostToken; }),
@@ -176,7 +183,7 @@ export function parseHeartbeat(body) {
   if (o.pingMs !== undefined) out.pingMs = int(o, 'pingMs', 0, 9999);
   const plainPc = flag(o, 'plainPc');
   const pw = o.password === undefined ? undefined : password(o);
-  return { info: out, password: pw, plainPc, listed: flag(o, 'listed') };
+  return { info: out, password: pw, plainPc, pcAddress: flag(o, 'pcAddress'), listed: flag(o, 'listed') };
 }
 // A listing's nickname (none: the clubs say who): at most 24 characters, filtered as names are, never an email
 // address; its limit of players, host included: 2 to 16, 2 when none.
@@ -225,7 +232,9 @@ const hashPassword = (pw, salt) => pbkdf2Sync(pw, salt, 20000, 32, 'sha256');
 
 // secret: CM_ONLINE_SECRET (the same as the main server's). origins: the pages that may call it (CORS, WebSocket
 // Origin). now(): the clock (tests). trustProxy: read Fly-Client-IP (on Fly; off in tests, which use the socket).
-export function createOnline({ secret, origins = ['https://cm0102.app'], now = () => Date.now(), log = (t) => console.log(t), trustProxy = true } = {}) {
+// pc: joining from the PC game by address (onlinepc.mjs), or null: { address: this app's IPv4 that the game types, arm:
+// the IPv4-only https address of this app for the arming, proxyProto: the TCP port's PROXY line (Fly) }.
+export function createOnline({ secret, origins = ['https://cm0102.app'], now = () => Date.now(), log = (t) => console.log(t), trustProxy = true, pc = null } = {}) {
   if (!secret) throw new Error('online: CM_ONLINE_SECRET is not set');
   const salt = randomBytes(32);                       // for the address hashes; never stored
   const games = new Map();                            // code -> game
@@ -233,10 +242,8 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
   const limits = new Map();                           // address hash -> { since, calls, writes }
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES + 1 });
 
-  const addressKey = (req) => {
-    const a = (trustProxy && req.headers['fly-client-ip']) || req.socket.remoteAddress;
-    return createHash('sha256').update(salt).update(addressPrefix(a)).digest('hex');
-  };
+  const clientAddress = (req) => (trustProxy && req.headers['fly-client-ip']) || req.socket.remoteAddress;
+  const addressKey = (req) => createHash('sha256').update(salt).update(addressPrefix(clientAddress(req))).digest('hex');
   const hostToken = (code) => b64(keyed(secret, 'host', code));
   const isHost = (code, token) => typeof token === 'string' && sameText(token, hostToken(code));
 
@@ -279,7 +286,8 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
   }
 
   // --- Games ---
-  const view = (g) => ({ code: g.code, ...g.info, password: g.password !== null });
+  const pcOffered = (g) => Boolean(bridge && g.plainPc && g.pcAddress);
+  const view = (g) => ({ code: g.code, ...g.info, password: g.password !== null, ...(pcOffered(g) ? { pcAddress: true } : {}) });
   // Open games. Players: the host and the human managers who came from Open games (C169). Friends with the link or
   // code, and the places a career keeps for its managers, are the host's own and do not count.
   const players = (g) => 1 + g.openChans.size;
@@ -339,9 +347,9 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       }
       if (old) {
         if (byGameId.get(old.gameId) === oldCode) byGameId.delete(old.gameId);
-        Object.assign(old, { gameId, info, plainPc: input.plainPc, password: passwordRecord(input.password), lastSeen: now() });
+        Object.assign(old, { gameId, info, plainPc: input.plainPc, pcAddress: input.pcAddress, password: passwordRecord(input.password), lastSeen: now() });
       } else {
-        games.set(oldCode, newGame(oldCode, gameId, account, info, input.password, input.plainPc));
+        games.set(oldCode, newGame(oldCode, gameId, account, info, input.password, input.plainPc, input.pcAddress));
       }
       byGameId.set(gameId, oldCode);
       return [null, 200, oldCode];
@@ -352,12 +360,12 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
     if (games.size >= MAX_OPEN_GAMES) return ['lobby_full'];
     let code;
     do code = randomCode(); while (games.has(code));
-    games.set(code, newGame(code, gameId, account, info, input.password, input.plainPc));
+    games.set(code, newGame(code, gameId, account, info, input.password, input.plainPc, input.pcAddress));
     byGameId.set(gameId, code);
     return [null, 201, code];
   }
-  function newGame(code, gameId, account, info, pw, plainPc = false) {
-    return { code, gameId, account, info, plainPc, password: passwordRecord(pw), lastSeen: now(), host: null, managers: new Map(),
+  function newGame(code, gameId, account, info, pw, plainPc = false, pcAddress = false) {
+    return { code, gameId, account, info, plainPc, pcAddress, password: passwordRecord(pw), lastSeen: now(), host: null, managers: new Map(),
       plain: new Set(), openChans: new Set(), chans: new Map(), resume: false, resumed: true, awayUntil: 0, listing: null,
       usedTickets: new Map(), failed: { since: 0, count: 0 }, failedBy: new Map() };
   }
@@ -376,9 +384,16 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       const ok = input.password !== null && timingSafeEqual(hashPassword(input.password, g.password.salt), g.password.hash);
       if (!ok) { mine.count++; g.failed.count++; return ['wrong_password']; }
     }
-    const exp = now() + TICKET_SECONDS * 1000, nonce = b64(randomBytes(12)), kind = input.plain ? 'p' : input.open ? 'o' : 'm';
-    return [null, `${exp}.${nonce}.${kind}.${b64(keyed(secret, 'ticket', `${g.code}|${exp}|${nonce}|${kind}`))}`];
+    return [null, mint(g, input.plain ? 'p' : input.open ? 'o' : 'm')];
   }
+  function mint(g, kind) {
+    const exp = now() + TICKET_SECONDS * 1000, nonce = b64(randomBytes(12));
+    return `${exp}.${nonce}.${kind}.${b64(keyed(secret, 'ticket', `${g.code}|${exp}|${nonce}|${kind}`))}`;
+  }
+  // The PC game's connection from an armed address (onlinepc.mjs): a plain ticket, made here, as the password was
+  // checked at the arming. Only while the host still takes PC friends by address.
+  const bridge = pc ? createPcBridge({ ticket: (code) => { const g = games.get(code); return g && pcOffered(g) ? mint(g, 'p') : null; },
+    relayUrl: () => `ws://127.0.0.1:${server.address().port}`, now, proxyProto: Boolean(pc.proxyProto), log, ...(pc.limits ?? {}) }) : null;
   function checkTicket(g, ticket) {
     const p = String(ticket ?? '').split('.');
     if (p.length !== 4 || !/^\d{1,16}$/.test(p[0]) || !/^[mpo]$/.test(p[2])) return null;
@@ -403,12 +418,18 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       res.end();
       return;
     }
-    const write = method === 'DELETE' || (method === 'POST' && (parts.length === 2 || parts[3] === 'join' || parts[3] === 'listing'));
+    const write = method === 'DELETE' || (method === 'POST' && (parts.length === 2 || parts[3] === 'join' || parts[3] === 'listing' || parts[3] === 'pc'));
     const addrKey = addressKey(req);
     if (!within(addrKey, write)) { req.resume(); fail(req, res, 'unavailable', {}, { 'Retry-After': '60' }); return; }
     prune();
     if (parts[0] !== 'v1') { req.resume(); fail(req, res, 'not_found'); return; }
     if (parts.length === 2 && parts[1] === 'health') { req.resume(); method === 'GET' ? json(req, res, 200, { ok: true, api: API }) : fail(req, res, 'method_not_allowed'); return; }
+    if (parts.length === 2 && parts[1] === 'pc') {
+      req.resume();
+      if (method !== 'GET') { fail(req, res, 'method_not_allowed'); return; }
+      bridge ? json(req, res, 200, { address: pc.address, arm: pc.arm, armSeconds: ARM_SECONDS }) : fail(req, res, 'not_found');
+      return;
+    }
     if (parts.length === 2 && parts[1] === 'open-games') {
       req.resume();
       if (method !== 'GET') { fail(req, res, 'method_not_allowed'); return; }
@@ -454,6 +475,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       else if (beat.listed === true && g.listing) g.listing.until = now() + LIST_SECONDS * 1000;
       if (beat.password !== undefined) g.password = passwordRecord(beat.password);
       if (beat.plainPc !== null) g.plainPc = beat.plainPc;
+      if (beat.pcAddress !== null) g.pcAddress = beat.pcAddress;
       g.lastSeen = now();
       json(req, res, 200, { ok: true });
       return;
@@ -465,6 +487,25 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       const [error, ticket] = join(g, input, addrKey);
       if (error) { fail(req, res, error, ticket); return; }
       json(req, res, 200, { ticket, expireSeconds: TICKET_SECONDS });
+      return;
+    }
+    // Arms the caller's IPv4 for a connection of the PC game (onlinepc.mjs): the password is checked as for a join (its
+    // limits too), and failures count toward the address's guess limit.
+    if (parts[3] === 'pc') {
+      if (method !== 'POST' || !bridge) { req.resume(); fail(req, res, bridge ? 'method_not_allowed' : 'not_found'); return; }
+      // Only the site's own pages (a browser always names its page): another site cannot arm its visitor's address.
+      if (req.headers.origin && !origins.includes(req.headers.origin)) { req.resume(); fail(req, res, 'forbidden'); return; }
+      const address = ipv4Of(clientAddress(req));
+      if (!address) { req.resume(); fail(req, res, 'pc_ipv6'); return; }
+      if (!bridge.mayArm(address)) { req.resume(); fail(req, res, 'pc_too_many', {}, { 'Retry-After': '600' }); return; }
+      const body = obj(await readBody(req, false) ?? {});
+      const pw = password(body);
+      if (!g || !pcOffered(g)) { bridge.armFailed(address); fail(req, res, g ? 'plain_not_allowed' : 'unknown_game'); return; }
+      if (!g.host || g.awayUntil) { fail(req, res, 'host_not_connected'); return; }
+      const [error, extra] = join(g, { plain: true, version: null, password: pw, open: false }, addrKey);
+      if (error) { if (error === 'wrong_password') bridge.armFailed(address); fail(req, res, error, extra); return; }
+      if (!bridge.arm(address, g.code)) { fail(req, res, 'pc_busy'); return; }
+      json(req, res, 200, { address: pc.address, armSeconds: ARM_SECONDS });
       return;
     }
     if (parts[3] === 'listing') {
@@ -709,7 +750,8 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
   timer.unref();
   return {
     server,
-    close() { clearInterval(timer); for (const g of [...games.values()]) remove(g); wss.close(); server.close(); },
+    pc: bridge,                                        // its server listens on the game's port (main, below)
+    close() { clearInterval(timer); for (const g of [...games.values()]) remove(g); wss.close(); server.close(); bridge?.close(); },
     // Test hooks: no address and no token.
     counts: () => ({ games: games.size, limits: limits.size }),
     dump: () => JSON.stringify([...games.values()].map((g) => ({ ...g, host: !!g.host, managers: [...g.managers.keys()] })), (k, v) => (Buffer.isBuffer(v) ? v.toString('hex') : v instanceof Map ? [...v.keys()] : v)),
@@ -723,7 +765,15 @@ function safeClose(ws, code, reason) {
 // Started as the Fly app (web/deploy/online/): node online.mjs
 if (import.meta.url === `file://${process.argv[1]}`) {
   const origins = (process.env.CM_ONLINE_ORIGINS ?? 'https://cm0102.app').split(',').map((s) => s.trim()).filter(Boolean);
-  const online = createOnline({ secret: process.env.CM_ONLINE_SECRET, origins });
+  // Joining from the PC game by address (web/deploy/README.md, "Joining from the PC game by address"): only with the
+  // app's dedicated IPv4 named. CM_PC_ARM_URL: an https address of this app with only an A record.
+  const pcAddress = ipv4Of(process.env.CM_PC_ADDRESS), pcArm = process.env.CM_PC_ARM_URL ?? '';
+  const pc = pcAddress && /^https:\/\/[a-z0-9.-]+$/.test(pcArm) ? { address: pcAddress, arm: pcArm, proxyProto: process.env.CM_PC_PROXY_PROTO !== '0' } : null;
+  const online = createOnline({ secret: process.env.CM_ONLINE_SECRET, origins, pc });
   const port = Number(process.env.PORT ?? 8080);
   online.server.listen(port, '0.0.0.0', () => console.log(`online play: lobby and relay on port ${port}, for ${origins.join(', ')}`));
+  if (online.pc) {
+    const pcPort = Number(process.env.CM_PC_PORT ?? 6667);
+    online.pc.server.listen(pcPort, '0.0.0.0', () => console.log(`online play: the PC game joins on port ${pcPort}`));
+  }
 }

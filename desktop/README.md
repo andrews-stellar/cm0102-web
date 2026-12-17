@@ -7,6 +7,10 @@ section 9). Windows first; Linux and Mac are slices 7 and 8.
 
 **Not yet tried with a real 3.9.68 game.** The window says so until a real player has played through it.
 
+Where the relay names its PC address, a friend can also join with no download at all (`online-pc-address`,
+`docs/specs/2026-12-17-online-pc-by-address.md`): the relay app does on the server what this app does on the PC. Link
+stays the fallback (a friend whose connection reaches us by IPv6 only, or a host without it).
+
 ## What the friend does
 
 1. Downloads `CM0102.app Link_<version>_x64-setup.exe` from the newest `link-v<version>` release of this repository
@@ -57,7 +61,8 @@ browser host's part (slices 2 and 3), with the host's option "Friends on the PC 
 
 ## Tests
 
-- `cargo test -p link-core` (in `desktop/`): the list packets, the codes, the lobby's answers, and the bridge with a
+- `cargo test -p link-core` (in `desktop/`): the list packets (also against `tests/online/vectors/game-packets.json`, the
+  vectors the server's no-download bridge `web/onlinepc.mjs` reads too, so the two cannot drift apart), the codes, the lobby's answers, and the bridge with a
   WebSocket server and an in-memory game connection (bytes both ways, the five sends of one packet in one frame, away
   and back, the host leaving, the game leaving, the ticket used only while fresh, a connection from another computer
   dropped).

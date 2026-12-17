@@ -64,6 +64,55 @@ mod tests {
         assert_eq!(&a[69..69 + 18], b"Atl\xe9tico M\xfcnchen ?");
     }
 
+    /// The packets the server bridge's tests use too (tests/online/vectors/game-packets.json, web/test/onlinepc.test.js),
+    /// so Link and the bridge read the game alike.
+    #[test]
+    fn shared_vectors() {
+        let v: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/online/vectors/game-packets.json"
+        ))
+        .unwrap();
+        let hex = |s: &serde_json::Value| -> Vec<u8> {
+            let s = s.as_str().unwrap();
+            (0..s.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+                .collect()
+        };
+        assert!(is_list_request(&hex(&v["list"]["request"])));
+        for n in v["list"]["not_requests"].as_array().unwrap() {
+            assert!(!is_list_request(&hex(n)));
+        }
+        for a in v["list"]["answers"].as_array().unwrap() {
+            let want = hex(&a["packet"]);
+            assert_eq!(
+                list_answer(a["host"].as_str().unwrap(), a["game"].as_str().unwrap()).to_vec(),
+                want
+            );
+        }
+        // The framing the bridge checks: every packet the game sends is a 4-byte little-endian length of 1 to 49,999,
+        // then the body (Network::send_packet 0x77ac30). Link passes the stream as it is; its batches never split a
+        // vector's packet in a way the relay would change (bytes in = bytes out).
+        for f in v["framing"].as_array().unwrap() {
+            if f["error"].as_bool() == Some(true) {
+                continue;
+            }
+            let stream: Vec<u8> = f["chunks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(&hex)
+                .collect();
+            let packets: Vec<u8> = f["packets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(&hex)
+                .collect();
+            assert!(stream.starts_with(&packets), "{}", f["name"]);
+        }
+    }
+
     #[test]
     fn request() {
         assert!(is_list_request(b"CM3 LIST SERVER REQ\0"));

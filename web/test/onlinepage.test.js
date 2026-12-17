@@ -532,3 +532,30 @@ test('the version a page sends: the version of online play, else the site\'s rel
   assert.equal(onlineVersion({}), '');
   assert.equal(onlineVersion(null), '');
 });
+
+test('joining from the PC game by address: the host\'s flag reaches the relay; the friend\'s page arms, then drops its invite', async () => {
+  const relay = createRelay({ secret: SECRET, origins: [], trustProxy: false, log: () => {}, pc: { address: '203.0.113.7', arm: 'https://pc.example' } });
+  await new Promise((r) => relay.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${relay.server.address().port}`;
+  const h = createOnline({ base, version: 'r100', hostPass: async () => signPass(SECRET, 'g1') });
+  const j = createOnline({ base, version: 'r100' });
+  try {
+    h.configure({ enabled: true, plainPc: true, pcAddress: true });
+    j.configure({ enabled: true });
+    h.lobbyHost(game());
+    await until(() => h.lobbyState().state === STATE.OPEN);
+    const { code, token } = h.lobbyState();
+    h.relayHost(code, token);
+    const info = await j.pcInfo();
+    assert.deepEqual([info.address, info.arm], ['203.0.113.7', 'https://pc.example']);
+    assert.equal((await j.pcGame(code)).pcAddress, true);
+    await new Promise((r) => setTimeout(r, 100));          // the host's relay connection
+    const armed = await j.armPc({ ...info, arm: base }, code, '');
+    assert.deepEqual([armed.ok, armed.address], [true, '203.0.113.7']);
+    assert.deepEqual(await j.armPc({ ...info, arm: base }, 'ZZZZZZZZ', ''), { ok: false, error: 'unknown_game' });
+    assert.deepEqual(await j.armPc({ ...info, arm: 'http://127.0.0.1:1' }, code, ''), { ok: false, error: 'network' });
+    j.invite(code);
+    j.dropInvite();
+    assert.equal(j.takeLink(), '', 'the page does not join as a browser manager too');
+  } finally { h.stop(); j.stop(); relay.close(); }
+});

@@ -60,7 +60,7 @@ const VERSION_LINE = "The host and you run different versions of the site's game
 export function createOnline({ base = '', site = globalThis.location?.origin ?? '', hostPass = async () => null, version = '', fetch = globalThis.fetch?.bind(globalThis),
   WebSocket = globalThis.WebSocket, now = () => Date.now(), setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
   log = () => {}, testMs = TEST_MS, wakePongMs = WAKE_PONG_MS, storage = browserStorage(), listDefault = () => false } = {}) {
-  const cfg = { enabled: false, base, version, invite: '', plainPc: false, pendingLink: '', host: () => true, onHostRefused: () => {}, onJoinRefused: () => {},
+  const cfg = { enabled: false, base, version, invite: '', plainPc: false, pcAddress: false, pendingLink: '', host: () => true, onHostRefused: () => {}, onJoinRefused: () => {},
     onSaved: () => {}, onOnlineSaved: () => {}, listDefault, testLine: (ms) => `Lobby reachable (${ms} ms)`,
     versionLine: () => VERSION_LINE };
   let saveAsk = false, onlineSaveAsk = false, rejoin = null, hostOff = false, test = { state: NT.NONE, ms: 0 }, testTry = 0;
@@ -85,7 +85,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
   // Each hosted game is a session (the owner's finding, review C146): every reply of the lobby is checked against the
   // session that asked. A reply for a session that closed, or that a next game took the place of, changes nothing, and
   // an entry that such a reply made is deleted, so it neither stays in the lobby nor gives its code to the next game.
-  const host = { state: STATE.NONE, code: '', token: '', refusal: '', game: null, sentPassword: null, sentPlain: null,
+  const host = { state: STATE.NONE, code: '', token: '', refusal: '', game: null, sentPassword: null, sentPlain: null, sentPc: null,
     busy: false, retryAt: 0, beatMs: 30000, timer: null, closed: false, session: 0, listPass: null };
   // Open games (features.js online-open-games). on: this hosted game is listed; at each new hosted game it is the
   // host's choice (choice, from the tick; it lasts until that game closes) or else cfg.listDefault(game) (the owner, 16
@@ -160,7 +160,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
   function newSession() {
     clearTimeout(host.timer);
     Object.assign(host, { session: ++sessions, state: STATE.NONE, code: '', token: '', refusal: '', busy: false, retryAt: 0,
-      closed: false, sentPassword: null, sentPlain: null, timer: null });
+      closed: false, sentPassword: null, sentPlain: null, sentPc: null, timer: null });
   }
   function stateFields(g) {
     return { season: g.season, day: g.day, humanClubs: g.humanClubs, awayClubs: g.awayClubs ?? [], freeSeats: g.freeSeats,
@@ -187,11 +187,11 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       return;
     }
     const g = host.game;
-    const body = { ...g, hostPass: pass, plainPc: cfg.plainPc, ...(host.code ? { code: host.code, hostToken: host.token } : {}) };
+    const body = { ...g, hostPass: pass, plainPc: cfg.plainPc, pcAddress: cfg.pcAddress, ...(host.code ? { code: host.code, hostToken: host.token } : {}) };
     let r = await call('POST', '/v1/games', { body });
     if (!stale(sess) && r.result === LH.API_ERROR && (r.code === 'not_host' || r.code === 'code_in_use') && host.code) {   // a new code
       host.code = host.token = '';
-      r = await call('POST', '/v1/games', { body: { ...g, hostPass: pass, plainPc: cfg.plainPc } });
+      r = await call('POST', '/v1/games', { body: { ...g, hostPass: pass, plainPc: cfg.plainPc, pcAddress: cfg.pcAddress } });
     }
     if (stale(sess)) {                                 // its game closed meanwhile: the entry it made goes
       if (r.result === LH.OK && r.json?.code && r.json?.hostToken) call('DELETE', `/v1/games/${r.json.code}`, { token: r.json.hostToken });
@@ -200,7 +200,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     host.busy = false;
     if (r.result === LH.OK && r.json?.code && r.json?.hostToken) {
       host.code = r.json.code, host.token = r.json.hostToken, host.state = STATE.OPEN, host.refusal = '';
-      host.sentPassword = g.password ?? '', host.sentPlain = cfg.plainPc;
+      host.sentPassword = g.password ?? '', host.sentPlain = cfg.plainPc, host.sentPc = cfg.pcAddress;
       host.beatMs = Math.min(60, Math.max(5, r.json.heartbeatSeconds | 0 || 30)) * 1000;
       keepCode(g, host.code, host.token);
       log(`online: the game is open as ${host.code}`);
@@ -222,6 +222,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     const g = host.game, body = stateFields(g);
     if ((g.password ?? '') !== host.sentPassword) body.password = g.password ?? '';
     if (cfg.plainPc !== host.sentPlain) body.plainPc = cfg.plainPc;
+    if (cfg.pcAddress !== host.sentPc) body.pcAddress = cfg.pcAddress;
     // Open games: listed: true keeps the listing alive; false lets it go (online.mjs), so the moment the host unticks,
     // no heartbeat keeps the game listed even when the DELETE failed (the owner's report of 16 December 2026).
     const wasOn = listing.on;
@@ -232,6 +233,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       touchCode(g);
       if ('password' in body) host.sentPassword = body.password;
       if ('plainPc' in body) host.sentPlain = body.plainPc;
+      if ('pcAddress' in body) host.sentPc = body.pcAddress;
       if (!wasOn && !listing.on && (listing.state === 'removing' || listing.state === 'stuck')) {   // the lobby let it go
         listing.n++, listing.state = 'off', listing.error = '';
         log('online: Open games: off (the heartbeat)');
@@ -575,6 +577,31 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       if (!CODE_RE.test(c)) return false;
       cfg.invite = c, cfg.pendingLink = `cm0102://join/${c}/`, cfg.inviteOpen = Boolean(open);
       return true;
+    },
+    // The friend's page drops its invite: the friend joins from the PC game instead (onlineui.js), not also here.
+    dropInvite() { cfg.invite = '', cfg.pendingLink = '', cfg.inviteOpen = false; },
+    // Joining from the PC game by address (features.js online-pc-address; onlinepc.mjs). pcInfo: the relay's address
+    // for the game to type, and where the arming goes, or null (not offered by this relay). pcGame: the invited game's
+    // public view ({ pcAddress, password, name }), or null. armPc: arms this computer's IPv4 for the game:
+    // { ok, address, armSeconds } or { ok: false, error } (online.mjs MESSAGES codes; 'network' when there is no answer).
+    async pcInfo() {
+      if (!cfg.base) return null;
+      const r = await call('GET', '/v1/pc');
+      return r.result === LH.OK && r.json?.address && /^https:\/\//.test(r.json.arm ?? '') ? r.json : null;
+    },
+    async pcGame(code) {
+      if (!cfg.base || !CODE_RE.test(String(code))) return null;
+      const r = await call('GET', `/v1/games/${code}`);
+      return r.result === LH.OK ? r.json?.game ?? null : null;
+    },
+    async armPc(info, code, password) {
+      try {
+        const res = await fetch(`${info.arm.replace(/\/+$/, '')}/v1/games/${code}/pc`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(password ? { password } : {}) });
+        const j = await res.json().catch(() => null);
+        if (res.ok && j?.address) return { ok: true, address: j.address, armSeconds: j.armSeconds };
+        return { ok: false, error: j?.error ?? 'network' };
+      } catch { return { ok: false, error: 'network' }; }
     },
     // The hosted game's name and database (reloadpause.js: the name a resume types), or null.
     hostGame: () => (host.game && !host.closed ? { name: String(host.game.name ?? ''), database: String(host.game.database ?? '') } : null),
