@@ -27,7 +27,14 @@ export function createReloadPause({ online, allowed = () => false, storage = bro
   const state = { lastAsk: null, files: null };   // lastAsk: null until the first ask of a hosting
   const hostingOpen = () => online.hostInfo().state === 2 && Boolean(online.hostInfo().code);
   const read = () => { try { return JSON.parse(storage?.getItem(RESUME_STORE) ?? 'null'); } catch { return null; } };
-  const write = (v) => { try { storage?.setItem(RESUME_STORE, JSON.stringify(v)); } catch { /* no storage */ } };
+  // true only when the note is really stored: written, then read back (a full or blocked storage throws, or drops it silently).
+  const write = (v) => {
+    try {
+      const text = JSON.stringify(v);
+      storage?.setItem(RESUME_STORE, text);
+      return storage?.getItem(RESUME_STORE) === text;
+    } catch { return false; }
+  };
   const clear = () => { try { storage?.removeItem(RESUME_STORE); } catch { /* no storage */ } };
   let on = false;
   const isOn = () => { try { return Boolean(allowed()); } catch { return false; } };
@@ -51,9 +58,14 @@ export function createReloadPause({ online, allowed = () => false, storage = bro
   function pageHide() {
     const info = online.hostInfo(), game = online.hostGame?.();
     if (isOn() && info.state === 2 && info.code && state.files?.career && game?.name) {
-      write({ career: state.files.career, game: game.name, database: game.database ?? '', code: info.code, left: now() });
-      online.stop({ reload: true });
-      return true;
+      // The hold only when the next page can offer Resume: else friends would wait RESUME_MS for nothing, so the game ends
+      // as a normal leave (friends see the host left at once).
+      if (write({ career: state.files.career, game: game.name, database: game.database ?? '', code: info.code, left: now() })) {
+        online.stop({ reload: true });
+        return true;
+      }
+      log('page: online: the resume note could not be kept: the game ends as a leave');
+      clear();
     }
     online.stop();
     return false;
