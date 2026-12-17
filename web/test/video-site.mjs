@@ -10,17 +10,19 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createOnline } from '../online.mjs';
-import { signPass } from '../onlinepass.mjs';
+import { signPass, signPcPass } from '../onlinepass.mjs';
 
 const SKIP = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive']);
 
-export async function startSite({ upstream, cacheDir, localJs = () => null, log = () => {} }) {
+// pc: { address, arm } names a PC address for joining from the PC game by address (online-pc-address; the film online-pc-address),
+// and the host pass then carries a PC pass. Left out, nothing of that is on (the other films).
+export async function startSite({ upstream, cacheDir, localJs = () => null, log = () => {}, pc = null }) {
   mkdirSync(cacheDir, { recursive: true });
   const SECRET = 'video-relay-secret';
   const site = http.createServer();
   await new Promise((r) => site.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${site.address().port}`;
-  const relay = createOnline({ secret: SECRET, origins: [base], trustProxy: false, log });
+  const relay = createOnline({ secret: SECRET, origins: [base], trustProxy: false, log, pc: pc ? { ...pc, proxyProto: false } : null });
   await new Promise((r) => relay.server.listen(0, '127.0.0.1', r));
   const relayBase = `http://127.0.0.1:${relay.server.address().port}`;
 
@@ -36,7 +38,7 @@ export async function startSite({ upstream, cacheDir, localJs = () => null, log 
       const url = new URL(req.url, base);
       const role = /(^|;\s*)video-role=host\b/.test(req.headers.cookie ?? '') ? 'host' : 'friend';
       if (url.pathname === '/api/online/host-pass') {
-        return send(res, 200, { 'content-type': 'application/json' }, Buffer.from(JSON.stringify({ pass: signPass(SECRET, 'host'), expireSeconds: 3600 })));
+        return send(res, 200, { 'content-type': 'application/json' }, Buffer.from(JSON.stringify({ pass: signPass(SECRET, 'host'), ...(pc ? { pcPass: signPcPass(SECRET, 'host') } : {}), expireSeconds: 3600 })));
       }
       if (url.pathname === '/api/me') {
         const up = await fetchUp('/api/me'); const me = await up.json();
@@ -81,6 +83,6 @@ export async function startSite({ upstream, cacheDir, localJs = () => null, log 
     // The open game's code in the local lobby ('' while there is none).
     code: () => { try { return JSON.parse(relay.dump())[0]?.code ?? ''; } catch { return ''; } },
     managers: () => { try { return JSON.parse(relay.dump())[0]?.managers?.length ?? 0; } catch { return 0; } },
-    close: async () => { relay.server.close(); site.close(); relay.server.closeAllConnections?.(); site.closeAllConnections?.(); },
+    close: async () => { relay.pc?.close?.(); relay.server.close(); site.close(); relay.server.closeAllConnections?.(); site.closeAllConnections?.(); },
   };
 }

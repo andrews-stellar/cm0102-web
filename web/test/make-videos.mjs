@@ -16,6 +16,9 @@
 //   needs a member's account), so the game code is ours and the game ends with the film. The films of the PC route use
 //   the Link installer's pictures (CM_VIDEO_SHOTS: the artifact `link-installer-shots` of the workflow run, unzipped;
 //   desktop/ci/installer-shots.ps1 makes them) and the window of CM01/02.app Link (desktop/ui) with its commands faked.
+//   online-pc-address alone makes the fourth, not part of `online`: a host in the browser and a friend on the standard PC game
+//   who joins by address, with no download (features.js online-pc-address). It joins two recordings (the host's page, the friend's
+//   page and the game's Network Play screens) into one film, on the same local relay with an example address.
 // CM_VIDEO_SITE: the site to record (default https://cm0102-web.fly.dev; or a local server with the game's files,
 // http://127.0.0.1:8080). Each film starts in a new browser profile, so it downloads the game files once (cut out).
 // The page's scripts (web/*.js) come from this checkout, so a change to the page shows before it is deployed.
@@ -25,6 +28,7 @@
 // Other music on a film already made: node web/test/videos-music.mjs <folder> [editor|app].
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
+import http from 'node:http';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -38,7 +42,7 @@ const OUT = resolve(process.argv[2] ?? '.');
 const BASE = (process.env.CM_VIDEO_SITE || 'https://cm0102-web.fly.dev').replace(/\/+$/, '');
 const SITE = new URL(BASE).host;
 const WHICH = process.argv[3];
-const ONLINE = ['online', 'online-host', 'online-join', 'online-pc'];
+const ONLINE = ['online', 'online-host', 'online-join', 'online-pc', 'online-pc-address'];
 if (!process.env.CM_VIDEO_SAVE && !ONLINE.includes(WHICH)) throw new Error('CM_VIDEO_SAVE: a .sav of the real game (Juventus, 2001/02)');
 const SAVE = process.env.CM_VIDEO_SAVE ? { name: basename(process.env.CM_VIDEO_SAVE), buffer: readFileSync(process.env.CM_VIDEO_SAVE), mimeType: 'application/octet-stream' } : null;
 mkdirSync(OUT, { recursive: true });
@@ -192,19 +196,24 @@ async function recorder(name, { base = BASE, role = null, mirror = false } = {})
     await p.waitForSelector(`#saves-list tr:has-text("${SAVE.name}")`, { timeout: 60000 });
   };
   // queue: the render waits in it (the online films: the host's game stays open while the others are recorded).
-  const finish = async (file, queue = null) => {
+  // The capture at 30 fps without the cut parts, and the steps' times on the cut clock (finish makes the film of them;
+  // the film made of two recordings, online-pc-address, joins them first).
+  const harvest = async () => {
     const video = p.video();
     await ctx.close();
     const webm = await video.path();
-    const capture = join(tmp, `${name}-capture.mp4`), mp4 = join(OUT, file), project = join(OUT, `${name}-project`);
-    // The capture at 30 fps, without the cut parts; the steps' times on the cut clock.
+    const capture = join(tmp, `${name}-capture.mp4`);
     const keep = cuts.length ? `,select='not(${cuts.map((c) => `between(t,${c.start.toFixed(3)},${c.end.toFixed(3)})`).join('+')})',setpts=N/30/TB` : '';
     execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', webm, '-vf', `fps=30${keep}`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '14', '-r', '30', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', capture]);
-    const steps = captions.map((c) => ({ ...c, start: cutTime(cuts, c.start), end: cutTime(cuts, c.end) }));
+    return { capture, steps: captions.map((c) => ({ ...c, start: cutTime(cuts, c.start), end: cutTime(cuts, c.end) })), cuts };
+  };
+  const finish = async (file, queue = null) => {
+    const { capture, steps, cuts: cut } = await harvest();
+    const mp4 = join(OUT, file), project = join(OUT, `${name}-project`);
     rmSync(project, { recursive: true, force: true });
     const music = musicOf(name);
     const seconds = composeVideo({ dir: project, capture, log: { captions: steps }, music });
-    writeFileSync(join(project, 'steps.json'), JSON.stringify({ steps, cuts }, null, 1));
+    writeFileSync(join(project, 'steps.json'), JSON.stringify({ steps, cuts: cut }, null, 1));
     const make = async () => {
       render(project, `${mp4}.part.mp4`);
       renameSync(`${mp4}.part.mp4`, mp4);
@@ -219,7 +228,7 @@ async function recorder(name, { base = BASE, role = null, mirror = false } = {})
     await p.waitForSelector('#go');
     await p.click('#consent-no', { timeout: 8000 }).catch(() => {});
   };
-  return { p, ctx, pause, say, point, click, type, pointGame, clickGame, typeGame, keyGame, settle, offscreen, boot, uploadSave, open, finish };
+  return { p, ctx, pause, say, point, click, type, pointGame, clickGame, typeGame, keyGame, settle, offscreen, boot, uploadSave, open, harvest, finish };
 }
 
 // In a game: Find, Player, the name, the first player found; his Profile, pointed at his Pace.
@@ -585,7 +594,7 @@ async function pcVideo(site, tmpDir, queue, code = site.code()) {
   await v.click('#g-start-net');
   await p.evaluate(() => window.scene('g-net'));
   await v.point('#g-net-btn');
-  await v.say('Then Join Network Game', '', 2400);
+  await v.say('Then Join Network Game', '', 2000);
   await p.evaluate(() => window.scene('g-list'));
   await v.point('#g-list-row');
   await v.say('Pick the game in the list', 'the name your friend gave it', 3000);
@@ -604,6 +613,139 @@ async function pcVideo(site, tmpDir, queue, code = site.code()) {
   await v.say('Have fun!', 'cm0102.app', 3200);
   await v.finish('online-pc.mp4', queue);
 }
+
+// ---- Joining from the PC game by address (features.js online-pc-address) ----
+// The address the film shows: 203.0.113.7 is reserved for examples (RFC 5737), as the films show example codes; the real
+// address is the relay's setting (web/deploy/README.md), and the page shows whatever the relay names. The arming call goes
+// to a host name that is answered in the browser (arm.video.test), and from there to the local relay: the page asks for an
+// https address of the relay, as it does live.
+const PC_EXAMPLE = '203.0.113.7';
+const PC_ARM = 'https://arm.video.test';
+const JOIN_NETWORK = [980, 322];                    // the Network Play screen: Join Network Game (the 4th button, right column)
+
+async function armRoute(ctx, site) {
+  const cors = { 'access-control-allow-origin': site.base, 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET,POST,OPTIONS' };
+  await ctx.route(`${PC_ARM}/**`, async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const r = await new Promise((done, fail) => {
+      const q = http.request(site.relayBase + new URL(req.url()).pathname, { method: req.method(), headers: { 'content-type': 'application/json', origin: site.base } }, (res) => {
+        const chunks = []; res.on('data', (c) => chunks.push(c)); res.on('end', () => done({ status: res.statusCode, body: Buffer.concat(chunks) }));
+      });
+      q.on('error', fail); q.end(req.postData() ?? undefined);
+    });
+    return route.fulfill({ status: r.status, headers: { ...cors, 'content-type': 'application/json' }, body: r.body });
+  });
+}
+
+// The friend's part: his invite card (Join from the PC game, the address), then his CM 01/02 (Network Play, Join Network
+// Game, the address typed). Returns the recording to join to the host's.
+async function pcAddressFriend(site) {
+  const code = site.code();
+  const v = await recorder('online-pc-address-friend', { base: site.base, role: 'friend', mirror: true });
+  const { p } = v;
+  await armRoute(v.ctx, site);
+  await v.offscreen(async () => {
+    await v.open(`${site.base}/?join=${code}`);
+    await p.waitForSelector('#online-invite-pc-go', { timeout: 30000 });
+  });
+  await v.point('#online-invite');
+  await v.say('Your friend opens your invite link', 'on the PC where he plays CM 01/02: in a browser, free', 3600);
+  await v.point('#online-invite-pc-go');
+  await v.say('He presses "Join from the PC game"', 'no download, no account; if the game has a password, he types it first', 3600);
+  await v.click('#online-invite-pc-go');
+  await p.waitForSelector('#online-invite-pc b', { timeout: 15000 });
+  await v.point('#online-invite-pc');
+  await v.say('The page shows the address to type', `${PC_EXAMPLE}: good for 2 minutes (the address here is an example)`, 3800);
+  // Then his own game on the same PC: the page's engine plays the part of CM 01/02 (the Bosman Edition's screens are close to 3.9.68's).
+  await v.offscreen(async () => {
+    await v.open(site.base);
+    await p.click('#go');
+    await v.pause(500);
+  });
+  await startOnline(v);
+  await v.pointGame(NET.networkPlay, [150, 50]);
+  await v.say('Now, in your CM 01/02: click Network Play', 'start it in a window, not full screen. The screens here are the Bosman Edition\'s, close to 3.9.68\'s', 3600);
+  await v.clickGame(NET.networkPlay);
+  await v.pause(1000);
+  await v.pointGame(JOIN_NETWORK, [240, 50]);
+  await v.say('Then Join Network Game', '', 2000);
+  await v.clickGame(JOIN_NETWORK);
+  await v.pause(1000);
+  await v.pointGame([700, 190], [330, 50]);
+  await v.say('Type the address from the page', 'in the box next to Join', 2800);
+  await v.typeGame(PC_EXAMPLE);
+  await v.pause(800);
+  await v.say(`${PC_EXAMPLE}, then Join: he is in`, 'the page said it: within 2 minutes', 3600);
+  await v.say('Have fun!', 'cm0102.app', 3200);
+  return v.harvest();
+}
+
+// The film: the host's part (the tick, the line under it, the link), then the friend's, joined into one capture.
+async function pcAddressVideo(site, queue) {
+  const v = await recorder('online-pc-address', { base: site.base, role: 'host', mirror: true });
+  const { p } = v;
+  await v.open();
+  await v.say('Friends on the PC game join by address', 'no download for them, free: how it works', 3800);
+  // The host's game online, as in the host film (cut out here): Network Play, Start Network Game, a new game.
+  await p.click('#go');
+  await startOnline(v);
+  await v.offscreen(async () => {
+    await v.clickGame(NET.networkPlay);
+    await v.pause(2500);
+    await v.clickGame(NET.startNetwork);
+    await v.pause(5000);
+    await v.typeGame('Sunday');
+    await v.pause(800);
+    await v.clickGame(NET.next);
+    await v.pause(1500);
+    await v.clickGame(NET.next);
+    await v.pause(4000);
+    await v.clickGame(NET.next);
+    for (let i = 0; i < 480 && !(site.code() && await p.isVisible('#online-host-link')); i++) await v.pause(500);
+  });
+  if (!(await p.isVisible('#online-host-link'))) throw new Error('the Online window did not open on the invite');
+  await v.say('You host your game online as usual', 'the Online window shows your invite', 2600);
+  await v.point('#online-plain');
+  await v.say('Step 1: tick "Friends on the PC game may join"', 'it is new, and not yet tried with a real 3.9.68 game', 3400);
+  await v.click('#online-plain');
+  // The window draws the line when it is opened again (the tick alone does not redraw it: reported in the handoff).
+  await v.click('#online-close');
+  await v.point('#online-open');
+  await v.say('Open Online again: a line appears under the tick', 'the address your friend types', 2400);
+  await v.click('#online-open');
+  await p.waitForSelector('#online-pc-line', { timeout: 15000 });
+  await v.point('#online-pc-line');
+  await v.say('That is the address your friend types', `here ${PC_EXAMPLE}, an example; yours shows the real one`, 3800);
+  await v.point('#online-host-copy');
+  await v.say('Step 2: send your friend the invite link', 'Copy link, or Share', 2400);
+  await v.click('#online-host-copy');
+  await v.pause(600);
+  // The relay has the game's PC offer before the friend's page asks.
+  await v.offscreen(async () => {
+    for (let i = 0; i < 60 && !JSON.parse(site.relay.dump())[0]?.pcAddress; i++) await v.pause(500);
+    if (!JSON.parse(site.relay.dump())[0]?.pcAddress) throw new Error('the game does not offer the PC address to the relay');
+  });
+  let friend;
+  await v.offscreen(async () => { friend = await pcAddressFriend(site); });
+  const host = await v.harvest();
+  queue.push(async () => {
+    const dur = (f) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' }));
+    const offset = dur(host.capture);
+    const list = join(tmp, 'pc-address-list.txt'), capture = join(tmp, 'pc-address-capture.mp4');
+    writeFileSync(list, `file '${host.capture}'\nfile '${friend.capture}'\n`);
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', capture]);
+    const steps = [...host.steps, ...friend.steps.map((c) => ({ ...c, start: Math.round((c.start + offset) * 1000) / 1000, end: Math.round((c.end + offset) * 1000) / 1000 }))];
+    const mp4 = join(OUT, 'online-pc-address.mp4'), project = join(OUT, 'online-pc-address-project');
+    rmSync(project, { recursive: true, force: true });
+    const seconds = composeVideo({ dir: project, capture, log: { captions: steps }, music: musicOf('online-pc-address') });
+    writeFileSync(join(project, 'steps.json'), JSON.stringify({ steps }, null, 1));
+    render(project, `${mp4}.part.mp4`);
+    renameSync(`${mp4}.part.mp4`, mp4);
+    console.log(`made ${mp4} (${Math.round(seconds)} s)`);
+  });
+}
+
 
 // The stage of the PC film: pictures and the app's window on a plain desktop; scene(name) shows one.
 function stageHtml(uiUrl) {
@@ -654,12 +796,13 @@ try {
         if (!PAGE_JS.has(path.slice(1))) return null;
         const code = readFileSync(join(WEB, path.slice(1)), 'utf8');
         return Buffer.from(path === '/onlineui.js' ? code.replace('base = () => location.origin', "base = () => 'https://cm0102.app'") : code);
-      }, log: () => {} });
+      }, log: () => {}, pc: which === 'online-pc-address' ? { address: PC_EXAMPLE, arm: PC_ARM } : null });
     const queue = [];
     try {
       // online-pc alone does not play a game (the app's window is faked, the page's card only needs a code): the
       // glossary's example code. `online` plays the one game of the host's film.
-      if (which === 'online-pc') await pcVideo(site, tmp, queue, 'K7M2Q9RT');
+      if (which === 'online-pc-address') await pcAddressVideo(site, queue);
+      else if (which === 'online-pc') await pcVideo(site, tmp, queue, 'K7M2Q9RT');
       else await hostVideo(site, async () => {
         if (which === 'online' || which === 'online-join') await joinVideo(site, queue);
         if (which === 'online' || which === 'online-pc') await pcVideo(site, tmp, queue);
