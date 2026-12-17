@@ -39,7 +39,8 @@ with your link or code can always join, up to 16. Open games is for Club Legends
 **🔒 Passwords and your career**
 Set a game password in the game (Bosman Edition Options, Network tab) and only people who know it get in. The Network tab also
 has the join link and a *Test* button that checks the lobby ("Lobby reachable"). Your career keeps
-its code: host it again and your friends' old link and code still work, so next time you play the same way.
+its code: host it again and your friends' old link and code still work, so next time you play the same way. If you
+switch a previously listed career to private, send your friends the new invite.
 
 **⏸ If the host steps away**
 A reload or a closed tab no longer has to end the game. Club Legends first, until 30 December: the game waits 5 minutes for
@@ -54,7 +55,8 @@ experiment: keep the screen on and the page open.
 **🗂 My games**
 Click *Online*, then *My games*: the games you hosted and the games you joined, in one list. For a game you hosted you see its
 code and link (with *Copy* and *Share*) and *Host again*: for a career that has an online save it is one click, and your
-friends' old link and code still work. For a game you joined you see whether the host is online now, and *Join again*. *Remove*
+friends' old link and code still work (if you switch a previously listed career to private, send your friends the new
+invite). For a game you joined you see whether the host is online now, and *Join again*. *Remove*
 takes a game off the list. Club Legends first, until 30 December.
 
 **🔄 Site updates**
