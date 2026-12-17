@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import WebSocket from 'ws';
 import { createOnline } from '../online.mjs';
-import { signPass } from '../onlinepass.mjs';
+import { signPass, signPcPass, createOnlinePass, verifyPcPass } from '../onlinepass.mjs';
 import { ARM_FAILS_PER_ADDRESS, ARM_SECONDS, ARMS_PER_ADDRESS, CONN_RATE_PER_ADDRESS, CONNS_PER_ADDRESS, FrameReader, MAX_ADDRESSES,
   createPcBridge, ipv4Of, parseProxyV1 } from '../onlinepc.mjs';
 
@@ -87,8 +87,10 @@ async function start(o = {}) {
     return { status: r.status, body: await r.json().catch(() => null) };
   };
   let n = 0;
-  const register = async (g = {}) => (await call('POST', '/v1/games', { gameId: `pc-test-${++n}-0000`, hostPass: signPass(SECRET, `a${n}`), name: 'Sunday League',
-    hostName: 'Matt', version: '0.8.1', database: '3.9.68', season: 2001, day: '2001-07-14', humanClubs: ['Leeds'], freeSeats: 15, managersOnline: 1, ...g })).body;
+  // A host that may offer it (online-pc-address) sends its PC pass with pcAddress (C193); pcPass: null sends none.
+  const register = async (g = {}) => { n++; return (await call('POST', '/v1/games', { gameId: `pc-test-${n}-0000`, hostPass: signPass(SECRET, `a${n}`), name: 'Sunday League',
+    hostName: 'Matt', version: '0.8.1', database: '3.9.68', season: 2001, day: '2001-07-14', humanClubs: ['Leeds'], freeSeats: 15, managersOnline: 1,
+    ...(g.pcAddress && g.pcPass === undefined ? { pcPass: signPcPass(SECRET, `a${n}`) } : {}), ...g })).body; };
   const host = async (code, token) => {
     const ws = new WebSocket(`${base.replace('http', 'ws')}/v1/games/${code}/relay?role=host&token=${token}`);
     const h = { ws, texts: [], bytes: Buffer.alloc(0) };
@@ -254,4 +256,63 @@ test('connection limits: per address at once and a minute, in all, the idle and 
     pc.s.destroy();
     h.ws.terminate();
   } finally { p.stop(); }
+});
+
+test('C193: pcAddress needs the account\'s PC pass, on register and on the heartbeat', async () => {
+  const s = await start();
+  try {
+    const offered = async (code) => (await s.call('GET', `/v1/games/${code}`)).body.game.pcAddress === true;
+    const none = await s.register({ plainPc: true, pcAddress: true, pcPass: null });
+    assert.equal(await offered(none.code), false, 'no pass: not offered');
+    const h = await s.host(none.code, none.hostToken);
+    assert.equal((await s.call('POST', `/v1/games/${none.code}/pc`, {})).body.error, 'plain_not_allowed');
+    const beat = (code, token, body) => s.call('POST', `/v1/games/${code}/heartbeat`, body, { Authorization: `Bearer ${token}` });
+    await beat(none.code, none.hostToken, { pcAddress: true });
+    assert.equal(await offered(none.code), false, 'a heartbeat with no pass');
+    await beat(none.code, none.hostToken, { pcAddress: true, pcPass: signPcPass(SECRET, 'another account') });
+    assert.equal(await offered(none.code), false, 'another account\'s pass');
+    await beat(none.code, none.hostToken, { pcAddress: true, pcPass: signPass(SECRET, 'a1') });
+    assert.equal(await offered(none.code), false, 'a host pass is not a PC pass');
+    await beat(none.code, none.hostToken, { pcAddress: true, pcPass: signPcPass(SECRET, 'a1') });
+    assert.equal(await offered(none.code), true, 'its own PC pass');
+    await beat(none.code, none.hostToken, { pcAddress: false });
+    assert.equal(await offered(none.code), false, 'off needs no pass');
+    const forged = await s.register({ plainPc: true, pcAddress: true, pcPass: 'c1.xxxxxxxxxxxxxxxxxxxxxx.9999999999999.' + 'x'.repeat(43) });
+    assert.equal(await offered(forged.code), false, 'a forged pass');
+    h.ws.terminate();
+  } finally { s.stop(); }
+});
+
+test('C193: the site gives the PC pass to a Club Legend while early, then to every host', async () => {
+  let day = '2999-01-01';
+  const levels = { g1: 'legend', g2: 'squad' };
+  const mod = createOnlinePass({ secret: SECRET, userOf: (req) => req.user, levelOf: async (u) => levels[u.sub],
+    early: { dates: async () => ({ 'online-play': '2000-01-01', 'online-pc-address': day }) } });
+  const ask = async (sub) => {
+    const res = { writeHead(st) { this.status = st; }, end(b) { this.body = JSON.parse(b); } };
+    await mod.handle({ method: 'POST', resume() {}, user: { sub } }, res, new URL('http://x/api/online/host-pass'));
+    return res.body;
+  };
+  assert.ok(verifyPcPass(SECRET, (await ask('g1')).pcPass), 'a Club Legend while early');
+  assert.equal((await ask('g2')).pcPass, undefined, 'a member while early: none');
+  day = '2000-01-02';
+  assert.ok(verifyPcPass(SECRET, (await ask('g2')).pcPass), 'open: every host');
+});
+
+test('C192: connections with no arming leave no record, so they cannot crowd out an arming', async () => {
+  const b = createPcBridge({ ticket: () => null, relayUrl: () => '', proxyProto: true });
+  await new Promise((r) => b.server.listen(0, '127.0.0.1', r));
+  try {
+    const port = b.server.address().port;
+    const conns = [];
+    for (let i = 0; i < 300; i++) {
+      conns.push(new Promise((resolve) => {
+        const c = net.connect(port, '127.0.0.1', () => c.write(`PROXY TCP4 10.0.${i >> 8}.${i & 255} 203.0.113.7 5000 6667\r\n`));
+        c.on('close', resolve); c.on('error', () => {});
+      }));
+    }
+    await Promise.all(conns);
+    assert.equal(b.counts().addresses, 0, 'no record for an address with no arming');
+    assert.equal(b.mayArm('203.0.113.9'), true);
+  } finally { b.close(); }
 });
