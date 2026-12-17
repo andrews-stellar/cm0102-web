@@ -35,7 +35,8 @@ export const FEATURE_NAMES = Object.fromEntries(FEATURES.map(([key, name]) => [k
 // The id of a button -> its feature's key.
 export const FEATURE_OF_ID = Object.fromEntries(FEATURES.flatMap(([key, , ids]) => ids.map((id) => [id, key])));
 
-// The steps of the funnel, in order: each person's furthest one is kept (stats.mjs, step).
+// The steps of the funnel, in order: each person keeps the steps reached as bits, 1 << the step's place (stats.mjs,
+// steps; member is the plan's, worked out by insights.mjs).
 export const STEPS = ['visit', 'game', 'saved', 'signedin', 'member'];
 export const STEP_NAMES = { visit: 'First visit', game: 'Started or loaded a game', saved: 'Has a saved game', signedin: 'Signed in', member: 'Became a member' };
 
@@ -55,11 +56,16 @@ export function sourceOf(referrer = '', search = '', ownHost = '') {
 }
 
 // A source as the server keeps it: { ref, utm }, each only when it is a plain name; {} for none (a direct visit).
+// A ref is a public site's name: never an IP address, a name with no dot (localhost, an intranet's) or a home network's
+// (.local, .lan, .internal, .localhost). A utm_source is kept only as it came, when it is a plain name: one with an @, a
+// + or a space (an email, a phone number) goes whole, never squeezed into one (review C188).
+const PRIVATE_HOST = /\.(local|lan|internal|localhost|home|intranet)$/;
 export function cleanSource(src) {
   const out = {};
   const ref = String(src?.ref ?? '').toLowerCase().replace(/^www\./, '');
-  if (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(ref) && ref.length <= 100) out.ref = ref;
-  const utm = String(src?.utm ?? '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40);
-  if (utm) out.utm = utm;
+  if (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(ref) && ref.length <= 100
+    && !/^[\d.]+$/.test(ref) && !PRIVATE_HOST.test(ref)) out.ref = ref;
+  const utm = String(src?.utm ?? '').toLowerCase();
+  if (/^[a-z0-9._-]{1,40}$/.test(utm)) out.utm = utm;
   return out;
 }

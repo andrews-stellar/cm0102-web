@@ -470,18 +470,18 @@ FEATURES, by the button's id: Online, Invite, Link download, Saved games, Squad 
 Your year in CM and others; a new window gets its line there), `game: true` once a game was in play (`_rt_web_in_game`),
 and the source of the visit read at the page's start (`sourceOf`: the referrer's host name only, without `www.`, and
 `utm_source`; nothing when the referrer is this site). The server takes only known feature keys (at most 50 opens a
-beat each) and cleans the source again (`cleanSource`: a plain host name or nothing). A person's record gains `src` (the
+beat each) and cleans the source again (`cleanSource`: a public host name with a dot, never an IP address, `localhost` or a `.local`/`.lan`/`.internal` name; a `utm_source` only when it is plain `[a-z0-9._-]`, else dropped whole: review C188). A person's record gains `src` (the
 first visit's, set only when the record is made), `dev` (`deviceOf`: phone, tablet or desktop, the system and the
-browser's name), `step` (the furthest of visit, game, saved, signed in; member is the plan's, added by the admin route),
+browser's name), `steps` (the steps reached as bits: visit 1, game 2, saved 4, signed in 8; member is the plan's, added by `insights()`),
 `act` (the day numbers it came back on in the 28 days after its first visit) and `feat` (the last day number of each
 feature it used); a day gains `uses` (opens per feature). A record from before has no `src` and no `act`: it is left out
-of the sources and the cohorts, and its step is worked out from what it holds. `mergeStats` adds the `uses` of both
-machines, takes the higher `step` and the later day of each feature, joins the `act`s and keeps the source of the
+of the sources and the cohorts, and its steps are worked out from what it holds. `mergeStats` adds the `uses` of both
+machines, joins the `steps` (OR) and the later day of each feature, joins the `act`s and keeps the source of the
 earlier first visit; pruning after 400 days removes them with the person and the day. The admin route works out the
 tab (`insights()`: an account counts with the browsers that signed in to it; accounts with no play record are left out)
 for 7, 30 and 90 days, and sends the people without `act` and `feat`. The tab has one panel a question: features (players
-and opens), the funnel of the people first seen in the period (each step with the share that stopped before it), weekly
-cohorts of the last 12 weeks (the share back on day 1 and in weeks 1 to 4, a cell only once the window has passed for
+and opens), the funnel of the people first seen in the period (each step counts those who reached it and every step before it; each with the share that stopped before it), weekly
+cohorts of the last 12 weeks (only people whose earliest record kept the days back; the share back on day 1 and in weeks 1 to 4, a cell only once the window has passed for
 someone), sources (sites and utm_source of the people first seen in the period) and devices (of the people seen in it).
 It is part of the server's admin page, so no early access (`features.js`): the collection runs for every player who
 allowed the statistics, Club Legend or not. Tests: `test/insights.test.js`, `test/statsuse.test.js`.

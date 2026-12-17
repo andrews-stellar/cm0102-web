@@ -669,7 +669,7 @@ function renderInsights() {
   const funnelHtml = start ? `<div class="hbars funnel">${funnelRows.join('')}</div><p class="means">Of <b>${plural(start, 'new player', 'new players')}</b> first seen in ${period},
     ${pct(F[1].people / start)} started or loaded a game and ${pct(F[4].people / start)} became members.${worst && worst.lost ? ` The biggest drop is between
     <b>${esc(worst.from.toLowerCase())}</b> and <b>${esc(worst.to.toLowerCase())}</b>: ${pct(worst.share)} stop there.` : ''}
-    Each bar counts the players who got at least that far.</p>` : none(`No new players in ${period}.`);
+    Each bar counts the players who reached that step and every step before it.</p>` : none(`No new players in ${period}.`);
   // Retention.
   const W = ins.windows, rows = ins.cohorts.filter((c) => c.people).reverse();
   const cell = (c, w) => (c[w.key] === null ? '<td class="none" title="Not yet: this week has not passed for these players">·</td>'

@@ -18,8 +18,10 @@ const TOP = 8;                                     // rows of a list; the rest a
 const dayNo = (t) => Math.floor(t / DAY);
 const dayKey = (dn) => new Date(dn * DAY).toISOString().slice(0, 10);
 
-// The step of a record from before the step was kept: from what it holds.
-const stepOf = (p) => (p.step !== undefined ? p.step : p.kind === 'account' ? 3 : (p.saves?.n ?? 0) > 0 ? 2 : (p.seconds ?? 0) > 0 ? 1 : 0);
+// The steps a record reached, as bits (1 << the step's place in STEPS); for a record from before they were kept, from
+// what it holds.
+const stepsOf = (p) => (p.steps !== undefined ? p.steps
+  : 1 | ((p.seconds ?? 0) > 0 ? 2 : 0) | ((p.saves?.n ?? 0) > 0 ? 4 : 0) | (p.kind === 'account' ? 8 : 0));
 
 // The people: each account with its browsers, each browser that has none. Accounts the admin route lists with no play
 // record (noStats) are not counted.
@@ -31,13 +33,15 @@ function persons(people) {
     if (p.account || p.noStats) continue;
     const all = [p, ...(byAccount.get(p.id) ?? [])];
     const earliest = all.reduce((a, b) => ((b.first ?? Infinity) < (a.first ?? Infinity) ? b : a));
-    const tracked = all.filter((r) => r.act);
+    // The days back count only when the earliest record kept them: a newer record's are from its own first visit, and
+    // the person's cohort is the earliest's (review C190).
+    const tracked = earliest.act ? all.filter((r) => r.act) : [];
     const feat = {};
     for (const r of all) for (const [k, d] of Object.entries(r.feat ?? {})) feat[k] = Math.max(feat[k] ?? 0, d);
-    let step = Math.max(...all.map(stepOf));
-    if (MEMBER.has(p.plan?.level)) step = 4;
+    let steps = all.reduce((a, r) => a | stepsOf(r), 0);
+    if (MEMBER.has(p.plan?.level)) steps |= 16;
     out.push({
-      first: earliest.first, last: Math.max(...all.map((r) => r.last ?? 0)), step, feat, dev: p.dev ?? null,
+      first: earliest.first, last: Math.max(...all.map((r) => r.last ?? 0)), steps, feat, dev: p.dev ?? null,
       // the source of the first visit: unknown (undefined) for a record from before sources were kept
       src: earliest.src,
       act: tracked.length ? [...new Set(tracked.flatMap((r) => r.act))] : null,
@@ -74,9 +78,9 @@ export function insights({ people = [], days = [], now = Date.now() } = {}) {
     const features = Object.keys(FEATURE_NAMES).filter((k) => users[k] || opens[k])
       .map((key) => ({ key, name: FEATURE_NAMES[key], people: users[key] ?? 0, opens: opens[key] ?? 0 }))
       .sort((a, b) => b.people - a.people || b.opens - a.opens);
-    // The funnel: the people first seen in the period, at each step or past it.
+    // The funnel: the people first seen in the period who reached each step and every step before it (review C189).
     const fresh = all.filter((p) => p.first >= fromT);
-    const funnel = STEPS.map((step, i) => ({ step, name: STEP_NAMES[step], people: fresh.filter((p) => p.step >= i).length }));
+    const funnel = STEPS.map((step, i) => ({ step, name: STEP_NAMES[step], people: fresh.filter((p) => (p.steps & ((2 << i) - 1)) === (2 << i) - 1).length }));
     // Sources: the people first seen in the period by the site before and utm_source; those from before sources
     // were kept are only counted.
     const known = fresh.filter((p) => p.src);

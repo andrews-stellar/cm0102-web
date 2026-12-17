@@ -69,10 +69,10 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const PERSON_COUNTS = ['seconds', 'sessions', 'days', 'reports'];
 const dayNo = (t) => Math.floor(t / 86400000);
 
-// The fields of the insights (insights.mjs) in a merge of two records of one person: the furthest step, the days back
+// The fields of the insights (insights.mjs) in a merge of two records of one person: the steps reached (both's), the days back
 // (both machines'), the last day of each feature (the later), the source of the earlier first visit.
 function mergeInsight(p, m, t) {
-  if (m.step !== undefined || t.step !== undefined) p.step = Math.max(m.step ?? 0, t.step ?? 0);
+  if (m.steps !== undefined || t.steps !== undefined) p.steps = (m.steps ?? 0) | (t.steps ?? 0);
   if (m.act || t.act) {
     const first = dayNo(p.first);
     p.act = [...new Set([...(t.act ?? []), ...(m.act ?? [])])].filter((d) => d > first && d - first <= BACK_DAYS).sort((a, b) => a - b);
@@ -255,19 +255,20 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
     let p = data.people[id];
     if (!p) {
       // saves, older and sets come with the first beat that reports the folder (the admin page reads them as 0 till then)
-      // src: where the first visit came from; step: the furthest step of the funnel; act: the days back (insights.mjs)
-      p = data.people[id] = { id, first: t, last: t, seconds: 0, sessions: 0, days: 0, lastDay: null, reports: 0, src: cleanSource(fields.src), step: 0, act: [] };
+      // src: where the first visit came from; steps: the steps of the funnel reached, as bits; act: the days back (insights.mjs)
+      p = data.people[id] = { id, first: t, last: t, seconds: 0, sessions: 0, days: 0, lastDay: null, reports: 0, src: cleanSource(fields.src), steps: 1, act: [] };
       dayOf(day(t)).new++;
     }
     delete fields.src;
     Object.assign(p, fields);
     return p;
   }
-  // What a beat says for the insights (insights.mjs): the device, the furthest step, a day back, the features used.
+  // What a beat says for the insights (insights.mjs): the device, the steps reached, a day back, the features used.
   function insight(p, body, user, ua, t) {
     if (ua) p.dev = deviceOf(ua);
-    const step = user ? 3 : (p.saves?.n ?? 0) > 0 ? 2 : body.game === true ? 1 : 0;
-    if (p.step !== undefined || p.act) p.step = Math.max(p.step ?? 0, step);   // a record from before: the admin page works it out
+    // visit 1, game 2, saved 4, signed in 8 (usage.js STEPS); a record from before has none: insights.mjs works them out
+    const steps = 1 | (body.game === true ? 2 : 0) | ((p.saves?.n ?? 0) > 0 ? 4 : 0) | (user ? 8 : 0);
+    if (p.steps !== undefined) p.steps |= steps;
     const dn = dayNo(t), first = dayNo(p.first);
     if (p.act && dn > first && dn - first <= BACK_DAYS && !p.act.includes(dn)) p.act.push(dn);
     const uses = body.uses && typeof body.uses === 'object' ? body.uses : {};
