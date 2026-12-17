@@ -164,3 +164,16 @@ test('the IndexNow key is served as text/plain with the key as its body; the scr
   assert.deepEqual(b, { host: 'cm0102.app', key: KEY, keyLocation: `https://cm0102.app/${KEY}.txt`,
     urlList: ['', '/pricing', '/privacy', '/terms', '/refunds', '/draw-rules'].map((p) => `https://cm0102.app${p || '/'}`) });
 });
+
+test('every sitemap URL has a valid <lastmod> (YYYY-MM-DD) that is not in the future', () => {
+  const xml = readFileSync(new URL('../sitemap.xml', import.meta.url), 'utf8');
+  const urls = [...xml.matchAll(/<url>(.*?)<\/url>/g)].map((m) => m[1]);
+  assert.equal(urls.length, 6);
+  const today = new Date().toISOString().slice(0, 10);
+  for (const u of urls) {
+    const d = u.match(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/)?.[1];
+    assert.ok(d, `lastmod in ${u}`);
+    assert.equal(new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10), d, `${d} is a real date`);
+    assert.ok(d <= today, `${d} is in the future`);
+  }
+});
