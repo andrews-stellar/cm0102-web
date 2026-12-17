@@ -163,3 +163,21 @@ test('C184: the admin page words the join as a crash near that time, not as what
   assert.ok(!html.includes('Chrome said:'), 'not "Chrome said:"');
   assert.match(html, /A Chrome crash on the same browser near that time: /);
 });
+
+// Review C182 (second round): one address sending its 10 a minute for hours takes at most 30 crashes a day, so it can
+// neither use up the day's 3,000 nor push the others' crashes out of the list of 1,000.
+test('C182: one address over several hours: at most 30 crashes a day; the others\' stay', async () => {
+  const t = { now: Date.parse('2026-12-17T08:00:00Z') };
+  const s = createStats({ now: () => t.now });
+  await s.crash([chromeCrash({ age: 0, user_agent: WINDOWS })], null, 'someone-else');
+  for (let m = 0; m < 6 * 60; m++) {
+    await s.crash(Array.from({ length: 10 }, () => chromeCrash({ age: 0 })), null, 'busy');
+    t.now += 60e3;
+  }
+  assert.equal(s.data.crashes.filter((c) => c.browser === 'Chrome 143 · Android').length, 30, 'the busy address: 30 for the day');
+  assert.ok(s.data.crashes.some((c) => c.browser === 'Chrome 143 · Windows'), 'the other address\'s crash is still listed');
+  assert.deepEqual(await s.crash([chromeCrash({ age: 0 })], null, 'a-third'), { taken: 1 }, 'others still send');
+  t.now = Date.parse('2026-12-18T00:01:00Z');
+  assert.deepEqual(await s.crash([chromeCrash({ age: 0 })], null, 'busy'), { taken: 1 }, 'the next day: the busy address again');
+  assert.ok(!JSON.stringify(s.data).includes('busy'), 'the address is not kept');
+});
