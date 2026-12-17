@@ -89,7 +89,24 @@ host away) apply unchanged.
 
 ## Needs the owner
 
-- The C128 residue above (a stranger behind the friend's own IPv4, within the friend's 2 minutes).
-- The brief's flow (type the address, see the games, pick one, give the code in the game) is not possible in the
-  original's screens; the friend arms on the invite page first. Fine as built, or not at all?
-- The dedicated IPv4 (about $2 a month) on `cm0102-online`.
+- **The flow: approved by the owner, 17 December 2026** (relayed by the orchestrator, after the owner checked it with
+  the player who asked for it). The friend arms on the invite page on the PC, then types the address. The brief's
+  pick-a-game-in-the-list flow is not possible with the original's screens.
+- **The C128 residue** (a stranger behind the friend's own IPv4 who types the address within the friend's 2 minutes
+  takes the place; the host can Kick): accepted on 17 December 2026. The orchestrator judged it acceptable because the
+  host can Kick, told the owner so, and the owner did not object. That is not an explicit yes from the owner, and the
+  orchestrator will correct this line if he says otherwise.
+- The dedicated IPv4 (about $2 a month) on `cm0102-online`: the owner's yes is needed before the orchestrator
+  allocates it.
+
+## How-to screenshots
+
+`docs/screens/2026-12-17-pc-address/`, made by `web/test/pcaddress-shots.mjs` at deviceScaleFactor 2, with the
+stand-in site and lobby, made-up names and the documentation address 203.0.113.7:
+1. `1-host-online-window-pc-line.png`: the host's Online window, Host and join, with the PC line.
+2. `2-friend-invite-card-join-from-pc-game.png`: the friend's invite card, Join from the PC game.
+3. `3-friend-game-password.png`: the game password step.
+4. `4-friend-address-to-type.png`: the address to type.
+
+There is no shot of the game's own Join Network Game screen. The stand-in engine has no game screens, and this
+container has no game files or engine build.
