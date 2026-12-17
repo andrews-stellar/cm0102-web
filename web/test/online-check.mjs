@@ -524,7 +524,7 @@ try {
     await p.click('#online-tab-mine');
     await p.waitForTimeout(300);
     const row = (i) => p.locator('#mine-hosted .mine-game').nth(i).evaluate((e) => e.textContent.replace(/\s+/g, ' '));
-    const reopen = async () => { if (!(await p.locator('#online[open]').count())) { await p.click('#online-open'); await p.click('#online-tab-mine'); await p.waitForTimeout(300); } };
+    const reopen = async () => { if (!(await p.locator('#online[open]').count())) await p.click('#online-open'); await p.click('#online-tab-mine'); await p.waitForTimeout(300); };
     const walks = () => p.evaluate(() => JSON.stringify(window.__walks));
     await p.click('#mine-again-1');
     await p.waitForTimeout(300);
@@ -548,6 +548,41 @@ try {
     await p.waitForTimeout(2500);
     inGame.after = await walks();
     if (SHOTS) { await reopen(); await p.screenshot({ path: resolve(SHOTS, 'online-host-again-walk.png') }); }
+    // C181: the page after Restart Game holds a Host again note and a Resume note (an older page's): the walk goes, and
+    // no Resume box offers the other game at the same time.
+    await p.evaluate(() => {
+      document.getElementById('online').close();
+      Object.assign(window, { __walks: [], __walkAnswer: -1, __inGame: false });
+      localStorage.setItem('cm0102-online-resume', JSON.stringify({ career: 'Sunday 01', game: 'Sunday League', database: '3.9.68', code: 'H4ST8RZQ', left: Date.now() }));
+      sessionStorage.setItem('cm0102-host-again', JSON.stringify({ key: 'Cup Nights|3.9.68', at: Date.now() }));
+    });
+    await p.waitForTimeout(1500);
+    const both = { resume: await p.locator('#online-resume[open]').count(), walks: await walks() };
+    await p.evaluate(() => { document.getElementById('online-resume')?.close?.(); localStorage.removeItem('cm0102-online-resume'); window.__walks = []; });
+    check('C181: after the restart, the Host again walk goes and no Resume box offers another game at once', both.resume === 0 && both.walks === '[["Cup 02","Cup Nights"]]', JSON.stringify(both));
+    // C181: this tab hosts another career online (A, with an online save) and Host again opens Cup Nights: the confirm
+    // says the friends lose A, A ends as a real leave (no reload pause, no Resume note), and no Resume box shows while
+    // the Host again note waits for the restart.
+    await p.evaluate(() => {
+      const o = window.Module.cmOnline, stop = o.stop.bind(o), info = o.hostInfo.bind(o);
+      Object.assign(window, { __hosting: true, __stops: [], __walks: [], __inGame: true });
+      o.hostInfo = () => (window.__hosting ? { ...info(), state: 2, code: 'H4ST8RZQ', session: 99 } : info());
+      o.hostGame = () => (window.__hosting ? { name: 'Sunday League', database: '3.9.68' } : null);
+      o.stop = (a) => { window.__stops.push(a ?? null); window.__hosting = false; return stop(a); };
+      o.onlineSaved(true, { online: 'Sunday 01 (online)', career: 'Sunday 01' });
+    });
+    await p.waitForTimeout(1200);
+    let hostAsked = '';
+    p.once('dialog', (d) => { hostAsked = d.message(); d.accept(); });
+    await reopen();
+    await p.click('#mine-again-1');
+    await p.waitForTimeout(500);
+    await p.evaluate(() => window.dispatchEvent(new Event('pagehide')));        // the reload Restart Game makes
+    const leave = await p.evaluate(() => ({ stops: JSON.stringify(window.__stops), note: localStorage.getItem('cm0102-online-resume') }));
+    await p.evaluate(() => { localStorage.removeItem('cm0102-online-resume'); sessionStorage.removeItem('cm0102-host-again'); window.__inGame = false; });
+    check('C181: Host again while this tab hosts another game: the confirm says the friends lose it', /ends for your friends/.test(hostAsked), hostAsked);
+    check('C181: the hosted game ends as a real leave before the restart (no reload pause, no Resume note)',
+      /^\[null/.test(leave.stops) && !/"reload":true/.test(leave.stops) && leave.note === null, JSON.stringify(leave));
     await p.evaluate(() => { window.__walks = []; });
     await reopen();
     await p.click('#mine-again-0');
