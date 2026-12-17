@@ -111,3 +111,50 @@ test('two machines: the browser reports of both stay', () => {
   const out = mergeStats(empty, { ...empty, crashes: [a] }, { ...empty, crashes: [b] });
   assert.deepEqual(out.crashes.map((c) => c.key), ['2-b', '1-a']);
 });
+
+// Review C182: deprecations and interventions are only counted (by type and id, a day), apart from the crashes; one
+// address has its own small budget (in memory, never stored); a report's age is at most an hour.
+test('C182: routine deprecations neither use up the crashes\' budget nor push crashes out of the list', async () => {
+  const t = { now: Date.parse('2026-12-17T10:00:00Z') };
+  const s = createStats({ now: () => t.now });
+  const dep = { type: 'deprecation', age: 0, url: 'https://cm0102.app/', user_agent: WINDOWS, body: { id: 'Unload' } };
+  for (let i = 0; i < 3000; i++) {
+    if (i % 50 === 0) t.now += 60e3;
+    await s.crash([dep], null, `addr-${i}`);
+  }
+  const r = await s.crash([chromeCrash({ age: 0 })], null, 'addr-x');
+  assert.deepEqual(r, { taken: 1 }, 'a crash after 3,000 deprecations is taken');
+  assert.deepEqual(s.data.crashes.map((c) => c.type), ['crash'], 'the list holds the crashes only');
+  const sum = await s.summary();
+  assert.deepEqual(sum.crashes.find((g) => g.type === 'deprecation'), { type: 'deprecation', reason: 'Unload', n: 3000, last: sum.crashes.find((g) => g.type === 'deprecation').last },
+    'the deprecations are counted by id');
+});
+
+test('C182: one address cannot use up the others\' budget; an age over an hour is not taken', async () => {
+  const t = { now: Date.parse('2026-12-17T10:00:00Z') };
+  const s = createStats({ now: () => t.now });
+  let refused = 0;
+  for (let i = 0; i < 100; i++) if ((await s.crash([chromeCrash({ age: 0 })], null, 'one-sender')).status === 429) refused++;
+  assert.ok(refused >= 90, `one address: most refused (${refused})`);
+  assert.deepEqual(await s.crash([chromeCrash({ age: 0 })], null, 'another'), { taken: 1 }, 'another address still sends');
+  assert.equal((await s.crash([chromeCrash({ age: 3 * 86400e3 })], null, 'third')).status, 400, 'three days old: refused');
+  assert.ok(!JSON.stringify(s.data).includes('one-sender'), 'the address is not kept');
+});
+
+// Review C183: a batch over the minute's budget is taken whole or not at all.
+test('C183: a batch past the limit stores nothing and answers 429, so the browser\'s retry counts once', async () => {
+  const t = { now: Date.parse('2026-12-17T10:00:00Z') };
+  const s = createStats({ now: () => t.now });
+  for (let i = 0; i < 55; i++) await s.crash([chromeCrash({ age: 0 })], null, `a${i}`);
+  const r = await s.crash(Array.from({ length: 10 }, () => chromeCrash({ age: 0 })), null, 'b');
+  assert.equal(r.status, 429);
+  assert.equal(s.data.crashes.length, 55, 'none of the batch stored');
+});
+
+// Review C184: the join is a match in time and browser, not the visit's own report: the admin page words it so.
+test('C184: the admin page words the join as a crash near that time, not as what Chrome said of this visit', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../admin.html', import.meta.url), 'utf8');
+  assert.ok(!html.includes('Chrome said:'), 'not "Chrome said:"');
+  assert.match(html, /A Chrome crash on the same browser near that time: /);
+});
