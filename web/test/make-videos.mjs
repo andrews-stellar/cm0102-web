@@ -709,11 +709,7 @@ async function pcAddressVideo(site, queue) {
   await v.point('#online-plain');
   await v.say('Step 1: tick "Friends on the PC game may join"', 'it is new, and not yet tried with a real 3.9.68 game', 3400);
   await v.click('#online-plain');
-  // The window draws the line when it is opened again (the tick alone does not redraw it: reported in the handoff).
-  await v.click('#online-close');
-  await v.point('#online-open');
-  await v.say('Open Online again: a line appears under the tick', 'the address your friend types', 2400);
-  await v.click('#online-open');
+  // The tick draws the line under it at once (C196).
   await p.waitForSelector('#online-pc-line', { timeout: 15000 });
   await v.point('#online-pc-line');
   await v.say('That is the address your friend types', `here ${PC_EXAMPLE}, an example; yours shows the real one`, 3800);
