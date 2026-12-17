@@ -17,6 +17,7 @@
 import { randomBytes } from 'node:crypto';
 import { validSaveName } from './cloud.mjs';
 import { withoutNames } from './redact.js';
+import { FEATURE_KEYS, cleanSource } from './usage.js';
 
 const KEY = 'stats/stats.json';
 const FLUSH = 120000;
@@ -38,6 +39,8 @@ const SENT_SAVES_A_DAY = 40;        // saves sent a day, on this machine: a boun
 const SENT_BYTES_A_DAY = 4 * 2 ** 30;           // and their packed bytes (4 GB)
 const NOTICE_MS = 90000;            // the notice of a sent report waits this long for its save (notify.mjs)
 const MAX_BEAT_SECONDS = 180;       // a beat counts at most this much play: the page sends one each minute
+const BACK_DAYS = 28;                // the days back after the first visit that a person's record keeps (act: weeks 1 to 4)
+const MAX_USES = 50;                // opens of one feature a beat counts at most
 const ANON = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const NO_BOX = 'No error box: sent from Help';
@@ -64,6 +67,23 @@ const text = (v, max) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').slice(
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const PERSON_COUNTS = ['seconds', 'sessions', 'days', 'reports'];
+const dayNo = (t) => Math.floor(t / 86400000);
+
+// The fields of the insights (insights.mjs) in a merge of two records of one person: the steps reached (both's), the days back
+// (both machines'), the last day of each feature (the later), the source of the earlier first visit.
+function mergeInsight(p, m, t) {
+  if (m.steps !== undefined || t.steps !== undefined) p.steps = (m.steps ?? 0) | (t.steps ?? 0);
+  if (m.act || t.act) {
+    const first = dayNo(p.first);
+    p.act = [...new Set([...(t.act ?? []), ...(m.act ?? [])])].filter((d) => d > first && d - first <= BACK_DAYS).sort((a, b) => a - b);
+  }
+  if (m.feat || t.feat) {
+    p.feat = { ...(t.feat ?? {}) };
+    for (const [k, d] of Object.entries(m.feat ?? {})) p.feat[k] = Math.max(p.feat[k] ?? 0, d);
+  }
+  const src = (m.first ?? Infinity) < (t.first ?? Infinity) ? m.src ?? t.src : t.src ?? m.src;
+  if (src) p.src = src; else delete p.src;
+}
 const DAY_COUNTS = ['seconds', 'sessions', 'new', 'reports', 'allowed', 'declined', 'moved', 'movedSaves'];
 
 // The object as the store holds it now (theirs), with this machine's changes since it last read it (from base to
@@ -86,6 +106,7 @@ export function mergeStats(base, mine, theirs) {
     if (m.devices || t.devices) p.devices = [...new Set([...(t.devices ?? []), ...(m.devices ?? [])])].slice(-20);
     const account = m.account !== b?.account ? m.account : t.account;
     if (account) p.account = account; else delete p.account;
+    mergeInsight(p, m, t);
     out.people[id] = p;
   }
   for (const k of new Set([...Object.keys(mine.days), ...Object.keys(base.days ?? {})])) {
@@ -93,6 +114,13 @@ export function mergeStats(base, mine, theirs) {
     if (!m) { delete out.days[k]; continue; }
     const d = { ...(t ?? {}), active: Math.max(t?.active ?? 0, m.active ?? 0) };
     for (const f of DAY_COUNTS) d[f] = (t?.[f] ?? 0) + (m[f] ?? 0) - (b?.[f] ?? 0);
+    if (m.uses || t?.uses) {                    // the opens of each feature, as the counts: this machine's part added
+      d.uses = {};
+      for (const f of new Set([...Object.keys(t?.uses ?? {}), ...Object.keys(m.uses ?? {})])) {
+        const n = (t?.uses?.[f] ?? 0) + (m.uses?.[f] ?? 0) - (b?.uses?.[f] ?? 0);
+        if (n > 0) d.uses[f] = n;
+      }
+    }
     out.days[k] = d;
   }
   for (const k of notNew) if (out.days[k]?.new > 0) out.days[k].new--;
@@ -135,6 +163,16 @@ export function browserOf(ua = '') {
   const name = m(/Edg\/(\d+)/) ? `Edge ${m(/Edg\/(\d+)/)}` : m(/OPR\/(\d+)/) ? `Opera ${m(/OPR\/(\d+)/)}` : m(/Firefox\/(\d+)/) ? `Firefox ${m(/Firefox\/(\d+)/)}`
     : m(/(?:Chrome|CriOS)\/(\d+)/) ? `Chrome ${m(/(?:Chrome|CriOS)\/(\d+)/)}` : m(/Version\/(\d+)[.\d]* .*Safari/) ? `Safari ${m(/Version\/(\d+)[.\d]* .*Safari/)}` : 'other';
   return `${name} · ${os}`;
+}
+
+// The device of a User-Agent for the insights: its class (phone, tablet or desktop), its system and its browser's name
+// (browserOf's, without the version).
+export function deviceOf(ua = '') {
+  const s = String(ua);
+  const [br, os] = browserOf(s).split(' · ');
+  const cls = os === 'iPad' || (/Android/.test(s) && !/Mobile/.test(s)) || /Tablet/.test(s) ? 'tablet'
+    : os === 'iPhone' || /Mobi|Android/.test(s) ? 'phone' : 'desktop';
+  return { cls, os, br: br.replace(/ \d+$/, '') };
 }
 
 // store: { get(key) -> Buffer|null, put(key, Buffer) } or null (in memory only). now(): the time (tests).
@@ -217,11 +255,31 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
     let p = data.people[id];
     if (!p) {
       // saves, older and sets come with the first beat that reports the folder (the admin page reads them as 0 till then)
-      p = data.people[id] = { id, first: t, last: t, seconds: 0, sessions: 0, days: 0, lastDay: null, reports: 0 };
+      // src: where the first visit came from; steps: the steps of the funnel reached, as bits; act: the days back (insights.mjs)
+      p = data.people[id] = { id, first: t, last: t, seconds: 0, sessions: 0, days: 0, lastDay: null, reports: 0, src: cleanSource(fields.src), steps: 1, act: [] };
       dayOf(day(t)).new++;
     }
+    delete fields.src;
     Object.assign(p, fields);
     return p;
+  }
+  // What a beat says for the insights (insights.mjs): the device, the steps reached, a day back, the features used.
+  function insight(p, body, user, ua, t) {
+    if (ua) p.dev = deviceOf(ua);
+    // visit 1, game 2, saved 4, signed in 8 (usage.js STEPS); a record from before has none: insights.mjs works them out
+    const steps = 1 | (body.game === true ? 2 : 0) | ((p.saves?.n ?? 0) > 0 ? 4 : 0) | (user ? 8 : 0);
+    if (p.steps !== undefined) p.steps |= steps;
+    const dn = dayNo(t), first = dayNo(p.first);
+    if (p.act && dn > first && dn - first <= BACK_DAYS && !p.act.includes(dn)) p.act.push(dn);
+    const uses = body.uses && typeof body.uses === 'object' ? body.uses : {};
+    for (const f of FEATURE_KEYS) {
+      const n = Math.floor(Number(uses[f]));
+      if (!(n > 0)) continue;
+      const d = dayOf(day(t));
+      d.uses ??= {};
+      d.uses[f] = (d.uses[f] ?? 0) + Math.min(n, MAX_USES);
+      (p.feat ??= {})[f] = dn;
+    }
   }
 
   // One heartbeat. user: { sub, email, name } when signed in, else null. Returns null, or why it was not taken.
@@ -233,7 +291,7 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
     const t = now();
     rollDay(t);
     const id = user ? `g:${user.sub}` : `a:${anon}`;
-    const p = person(id, t, user ? { kind: 'account', email: text(user.email, 200), name: text(user.name, 100) } : { kind: 'anon' });
+    const p = person(id, t, { ...(user ? { kind: 'account', email: text(user.email, 200), name: text(user.name, 100) } : { kind: 'anon' }), src: body.src });
     const k = day(t);
     let seconds = Math.floor(Number(body.seconds));
     seconds = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, MAX_BEAT_SECONDS) : 0;
@@ -245,6 +303,7 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
     dayOf(k).seconds += seconds;
     if (body.state) { p.saves = count(body.state.saves); p.older = count(body.state.older); p.sets = count(body.state.sets); }
     if (ua) p.browser = browserOf(ua);
+    insight(p, body, user, ua, t);
     p.engine = text(body.engine, 40);
     p.vault = Boolean(body.vault);
     if (body.lang) p.lang = text(body.lang, 16);         // the browser's language (navigator.language), as it is

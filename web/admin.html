@@ -42,7 +42,7 @@
 
   main { padding: 18px 20px 48px; max-width: 1280px; margin: 0 auto; }
   .view { display: none; }
-  body[data-tab="overview"] #view-overview, body[data-tab="people"] #view-people, body[data-tab="errors"] #view-errors, body[data-tab="library"] #view-library, body[data-tab="backgrounds"] #view-backgrounds, body[data-tab="members"] #view-members, body[data-tab="early"] #view-early, body[data-tab="draw"] #view-draw { display: block; }
+  body[data-tab="overview"] #view-overview, body[data-tab="insights"] #view-insights, body[data-tab="people"] #view-people, body[data-tab="errors"] #view-errors, body[data-tab="library"] #view-library, body[data-tab="backgrounds"] #view-backgrounds, body[data-tab="members"] #view-members, body[data-tab="early"] #view-early, body[data-tab="draw"] #view-draw { display: block; }
   body.gated .view, body.gated nav.tabs { display: none; }
   .msg { padding: 48px 0; text-align: center; color: var(--muted); }
   #oops { display: none; margin-bottom: 14px; padding: 8px 12px; border-radius: 8px; background: var(--warn-dim); color: var(--warn); font-size: 13px; }
@@ -192,6 +192,38 @@
   .bg-pic button { position: absolute; top: 4px; right: 4px; }
   .bg-pic .small { display: block; margin-top: 2px; }
 
+  /* Insights: one question a panel, its chart, a sentence that says what it means. */
+  .ins-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .ins-top .small { flex: 1 1 220px; }
+  .panel h3.q { font-size: 17px; margin: 0 0 4px; font-weight: 600; color: var(--text); }
+  .panel .lede { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  .panel .means { margin: 12px 0 0; font-size: 13px; }
+  .panel .means b { font-weight: 600; }
+  .hbars { display: grid; gap: 6px; }
+  .hrow { display: grid; grid-template-columns: minmax(0, 13em) minmax(0, 1fr) minmax(4.5em, auto); gap: 10px; align-items: center; font-size: 13px; }
+  .hrow .hl { overflow-wrap: anywhere; line-height: 1.25; }
+  .hrow .ht { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .hrow .ht i { display: block; height: 16px; background: var(--bar); border-radius: 0 4px 4px 0; min-width: 2px; flex: none; }
+  .hrow .ht b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hrow .hx { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hbars.funnel .ht i { height: 22px; }
+  .drop { font-size: 12px; color: var(--muted); padding-left: calc(13em + 10px); margin: -1px 0; }
+  .drop.big { color: var(--warn); }
+  .sub-h { font-size: 12px; color: var(--muted); margin: 0 0 8px; font-weight: 500; }
+  .ins-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; }
+  .ins-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ins-grid .hrow { grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr); }
+  .cohort-wrap { overflow-x: auto; }
+  table.cohorts { min-width: 400px; }
+  table.cohorts th, table.cohorts td { text-align: center; padding: 6px 4px; border-top: 0; }
+  table.cohorts th:first-child, table.cohorts td:first-child { text-align: left; white-space: nowrap; padding-right: 10px; }
+  table.cohorts td.n { color: var(--muted); }
+  table.cohorts td.cell { border: 2px solid var(--panel); border-radius: 6px; font-weight: 600; font-size: 13px; }
+  table.cohorts td.none { color: var(--line2); font-weight: 400; }
+  .key { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .key i { display: inline-block; width: 22px; height: 12px; border-radius: 3px; }
+
+  @media (max-width: 860px) { .ins-grid, .ins-grid.two { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 860px) { .charts { grid-template-columns: minmax(0, 1fr); } .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 720px) {
     .bar { padding: 10px 16px 0; } nav.tabs { padding: 4px 8px 0; } main { padding: 14px 16px 40px; }
@@ -225,6 +257,12 @@
     .lib-actions { text-align: left; padding-top: 6px; }
     dialog#report-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; margin: 0; }
   }
+  @media (max-width: 720px) {
+    .hrow, .ins-grid .hrow { grid-template-columns: minmax(0, 7em) minmax(0, 1fr) auto; gap: 8px; }
+    .ins-grid .hrow { grid-template-columns: minmax(0, 7em) minmax(0, 1fr); }
+    .drop { padding-left: calc(7em + 8px); }
+    table.cohorts th, table.cohorts td { padding: 5px 2px; font-size: 12px; }
+  }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -233,6 +271,7 @@
   <div class="bar"><h1>CM 01/02 admin</h1><span id="at"></span><span class="spacer"></span><button id="refresh">Refresh</button></div>
   <nav class="tabs" aria-label="Parts of the admin page">
     <a href="#overview" data-tab="overview">Overview</a>
+    <a href="#insights" data-tab="insights">Insights</a>
     <a href="#people" data-tab="people">People<span class="count" id="n-people"></span></a>
     <a href="#members" data-tab="members">Members<span class="count" id="n-members"></span></a>
     <a href="#errors" data-tab="errors">Error<span class="long"> report</span>s<span class="count" id="n-errors"></span></a>
@@ -247,6 +286,7 @@
   <div id="main"><p class="msg">Loading…</p></div>
 
   <div class="view" id="view-overview"></div>
+  <div class="view" id="view-insights"></div>
 
   <div class="view" id="view-people">
     <div class="panel">
@@ -326,7 +366,7 @@ const DAY_MS = 86400000;
 let data = null, library = null, coffee = null;
 
 // ---- Tabs: the address's #part picks one, so a link or a reload opens the same part. ----
-const TABS = ['overview', 'people', 'members', 'errors', 'library', 'backgrounds', 'early', 'draw'];
+const TABS = ['overview', 'insights', 'people', 'members', 'errors', 'library', 'backgrounds', 'early', 'draw'];
 const tabOf = () => (TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview');
 // A part is drawn only while its tab shows: one whose data changes behind another tab waits, and is drawn when its
 // tab opens (each minute's refresh drew every part, shown or not).
@@ -457,7 +497,7 @@ function renderAll(at = data.at) {
   const week = data.reports.filter(isOpen).filter((r) => Date.parse(r.at) >= Date.now() - 7 * DAY_MS).length;
   $('n-errors').textContent = week || '';
   $('n-errors').className = `count${data.reports.filter(isOpen).some((r) => Date.parse(r.at) >= Date.now() - DAY_MS) ? ' alert' : ''}`;
-  for (const tab of ['overview', 'people', 'errors']) redraw(tab);
+  for (const tab of ['overview', 'insights', 'people', 'errors']) redraw(tab);
   if (coffee) redraw('members');
 }
 
@@ -590,6 +630,83 @@ function renderOverview() {
   });
 }
 DRAW.overview = renderOverview;
+
+// ---- Insights (insights.mjs, worked out by the server): four questions, each a chart and a sentence. ----
+let insRange = 30;
+const pct = (v) => `${Math.round(v * 100)}%`;
+const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
+// A list of horizontal bars: rows [{ name, value, label?, extra?, title? }], the longest bar the largest value.
+// The bar leaves room for its number: the largest is the row less 7em.
+const hrow = (r, max) => `<div class="hrow" title="${esc(r.title ?? `${r.name}: ${r.label ?? num(r.value)}`)}">
+    <span class="hl">${esc(r.name)}</span><span class="ht"><i style="width:calc((100% - 7em) * ${(r.value / Math.max(1, max)).toFixed(4)})"></i><b>${r.label ?? num(r.value)}</b></span>${r.extra !== undefined ? `<span class="hx">${r.extra}</span>` : ''}</div>`;
+const hbars = (rows) => `<div class="hbars">${rows.map((r) => hrow(r, Math.max(...rows.map((x) => x.value)))).join('')}</div>`;
+const none = (text) => `<p class="empty" style="padding:16px 0">${text}</p>`;
+// The shade of a share in the cohort table: one hue, darker (here: brighter) for more.
+const shade = (v) => `background:rgba(60, 207, 127, ${(0.08 + 0.82 * v).toFixed(2)});color:${v > 0.5 ? '#0b0d10' : 'var(--text)'}`;
+
+function renderInsights() {
+  const ins = data.insights;
+  if (!ins) { setHtml($('view-insights'), '<p class="msg">No insights from this server yet.</p>'); return; }
+  const P = ins.periods[insRange], period = `the last ${insRange} days`;
+  // Feature use.
+  const feats = P.features.map((f) => ({ name: f.name, value: f.people, label: plural(f.people, 'player', 'players'), extra: plural(f.opens, 'open', 'opens'),
+    title: `${f.name}: ${plural(f.people, 'player', 'players')} opened it ${plural(f.opens, 'time', 'times')} in ${period}` }));
+  const topF = P.features[0];
+  const featHtml = feats.length ? hbars(feats) + `<p class="means"><b>${esc(topF.name)}</b> was used by the most players (${num(topF.people)}).
+    Each bar is how many players opened that window or feature in ${period}; on the right, how many times it was opened in all.</p>`
+    : none(`No feature was opened in ${period}. The page counts opens from this version on.`);
+  // The funnel.
+  const F = P.funnel, start = F[0].people;
+  let worst = null;
+  const funnelRows = F.map((s, i) => {
+    const row = hrow({ name: s.name, value: s.people, label: num(s.people), extra: start ? pct(s.people / start) : '–',
+      title: `${s.name}: ${plural(s.people, 'player', 'players')}${start ? `, ${pct(s.people / start)} of the new players` : ''}` }, start);
+    if (!i) return row;
+    const before = F[i - 1].people, lost = before - s.people, share = before ? lost / before : 0;
+    if (before && (!worst || share > worst.share)) worst = { share, from: F[i - 1].name, to: s.name, lost };
+    return `<div class="drop" data-drop="${i}">▼ ${before ? `${pct(share)} stopped here (${num(lost)})` : '–'}</div>${row}`;
+  });
+  const funnelHtml = start ? `<div class="hbars funnel">${funnelRows.join('')}</div><p class="means">Of <b>${plural(start, 'new player', 'new players')}</b> first seen in ${period},
+    ${pct(F[1].people / start)} started or loaded a game and ${pct(F[4].people / start)} became members.${worst && worst.lost ? ` The biggest drop is between
+    <b>${esc(worst.from.toLowerCase())}</b> and <b>${esc(worst.to.toLowerCase())}</b>: ${pct(worst.share)} stop there.` : ''}
+    Each bar counts the players who reached that step and every step before it.</p>` : none(`No new players in ${period}.`);
+  // Retention.
+  const W = ins.windows, rows = ins.cohorts.filter((c) => c.people).reverse();
+  const cell = (c, w) => (c[w.key] === null ? '<td class="none" title="Not yet: this week has not passed for these players">·</td>'
+    : `<td class="cell" style="${shade(c[w.key])}" title="${esc(`${pct(c[w.key])} of the ${num(c[`${w.key}n`])} players first seen in the week of ${dayLabel(c.week)} came back in ${w.name.toLowerCase()}`)}">${pct(c[w.key])}</td>`);
+  const due = rows.filter((c) => c.w1 !== null), w1 = due.reduce((a, c) => a + c.w1 * c.w1n, 0), w1n = due.reduce((a, c) => a + c.w1n, 0);
+  const cohortHtml = rows.length ? `<div class="cohort-wrap"><table class="cohorts"><thead><tr><th>Week<span class="long"> of the first visit</span></th><th>New<span class="long"> players</span></th>${W.map((w) => `<th>${w.name}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((c) => `<tr><td>${dayLabel(c.week)}</td><td class="n">${num(c.people)}</td>${W.map((w) => cell(c, w)).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="key">Fewer came back <i style="${shade(0)}"></i><i style="${shade(0.33)}"></i><i style="${shade(0.66)}"></i><i style="${shade(1)}"></i> more came back</div>
+    <p class="means">${w1n ? `On average <b>${pct(w1 / w1n)}</b> of new players came back within a week. ` : ''}Each row is the players whose first visit was in that week;
+    each cell is the share of them who came back on the day after (day 1) or in that week after their first visit. A dot: that time has not come yet.
+    This table always shows the last 12 weeks.</p>` : none('No new players in the last 12 weeks since the page started counting returns.');
+  // Sources and devices.
+  const S = P.sources, D = P.devices;
+  const listOf = (list) => hbars(list.map((r) => ({ name: r.name, value: r.people, label: num(r.people), title: `${r.name}: ${plural(r.people, 'player', 'players')}` })));
+  const srcTotal = S.sites.reduce((a, r) => a + r.people, 0), topSite = S.sites.find((r) => r.name !== 'Direct or unknown');
+  const sourceHtml = srcTotal ? `<div class="ins-grid two"><div><p class="sub-h">The site they came from</p>${listOf(S.sites)}</div>
+    <div><p class="sub-h">Campaign tag (utm_source)</p>${S.utm.length ? listOf(S.utm) : '<p class="small muted" style="margin:0">No link with a campaign tag was used.</p>'}</div></div>
+    <p class="means">${topSite ? `<b>${esc(topSite.name)}</b> sent the most new players (${num(topSite.people)}). ` : ''}New players of ${period} by the site where they clicked the link to the game
+    (its name only); "Direct or unknown" is a typed address, a bookmark, or a site that does not say. A campaign tag is the utm_source of a link you shared.${S.unknown ? ` ${plural(S.unknown, 'player', 'players')} from before sources were counted ${S.unknown === 1 ? 'is' : 'are'} left out.` : ''}</p>`
+    : none(`No new players with a known source in ${period}.`);
+  const devTotal = D.cls.reduce((a, r) => a + r.people, 0), phone = D.cls.find((r) => r.name === 'Phone')?.people ?? 0, tablet = D.cls.find((r) => r.name === 'Tablet')?.people ?? 0;
+  const deviceHtml = devTotal ? `<div class="ins-grid"><div><p class="sub-h">Device</p>${listOf(D.cls)}</div><div><p class="sub-h">System</p>${listOf(D.os)}</div><div><p class="sub-h">Browser</p>${listOf(D.br)}</div></div>
+    <p class="means"><b>${pct((phone + tablet) / devTotal)}</b> of the players of ${period} used a phone or tablet the last time they played. Each player counts once, with the device they used last.</p>`
+    : none(`No players in ${period}.`);
+  const section = (q, lede, body) => `<section class="panel"><h3 class="q">${q}</h3><p class="lede">${lede}</p>${body}</section>`;
+  const drawnNew = setHtml($('view-insights'), `
+    <div class="ins-top"><span class="seg" role="group" aria-label="Period">${[7, 30, 90].map((n) => `<button data-ins="${n}" aria-pressed="${insRange === n}">${n} days</button>`).join('')}</span>
+      <span class="small muted">Only players who allowed statistics are counted. Days run in UTC.</span></div>
+    ${section('Which features do players use?', `Windows and buttons opened in ${period}, most players first.`, featHtml)}
+    ${section('Where do new players drop off?', `How far the players first seen in ${period} got.`, funnelHtml)}
+    ${section('Do players come back?', 'New players by the week of their first visit, and how many came back.', cohortHtml)}
+    ${section('Where do players come from?', `The first visit of the players first seen in ${period}.`, sourceHtml)}
+    ${section('What do players play on?', `The players seen in ${period}.`, deviceHtml)}`);
+  if (!drawnNew) return;
+  $('view-insights').querySelectorAll('[data-ins]').forEach((b) => { b.onclick = () => { insRange = Number(b.dataset.ins); renderInsights(); }; });
+}
+DRAW.insights = renderInsights;
 
 // ---- People ----
 const SORTS = [['last', 'Last seen'], ['first', 'First seen'], ['seconds', 'Played'], ['sessions', 'Visits'], ['days', 'Days played'], ['saves', 'Saves'],

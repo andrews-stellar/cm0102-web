@@ -2814,7 +2814,7 @@ async function start() {
       { key: 'First: {files}. CM_GAME_DIR must hold the clean files (web/README.md, step 3).', vars: { files: info.missing.slice(0, 6).map((m) => m.path).join(', ') } });
     return;
   }
-  stats = startStats({ info, log, isRunning: () => running, state: folderState, inPlay: () => saveInPlay(), signedIn: () => Boolean(account.me?.user),
+  stats = startStats({ info, log, isRunning: () => running, inGame: () => Boolean(window.Module?._rt_web_in_game?.()), state: folderState, inPlay: () => saveInPlay(), signedIn: () => Boolean(account.me?.user),
     names: () => namesIn(window.Module?.FS),
     extra: () => ({ engine: `${info.chosen.suspend ?? 'unknown'} ${info.chosen.version}`, vault: Boolean(vault?.active), cloud: Boolean(account.me?.user?.cloud) }) });
   mountStatsChoice(info);
