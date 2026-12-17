@@ -1743,4 +1743,7 @@ export default {
   "Online play is here! One of you hosts a network game, and friends join free in their browser with the link or the code, no account needed. Open games lists games you can join: Club Legends first, everyone from 30 December. Hosting is for Club Legends first, and for every member from 28 December. See you online! Mike": "Onlinespel är här! En av er värdar ett nätverksspel, och vänner går med gratis i webbläsaren med länken eller koden, utan konto. Öppna spel listar spel du kan gå med i: först Club Legends, alla från 30 december. Att vara värd är först för Club Legends, och för alla medlemmar från 28 december. Vi ses online! Mike",
   "Open Online": "Öppna Online",
   "Sign in with the Google account that shows your membership under Account. Then go to Saved games → ⋯ next to your save → Edit in Squad Hub → Scout.": "Logga in med det Google-konto som visar ditt medlemskap under Konto. Gå sedan till Sparade spel → ⋯ bredvid ditt spel → Redigera i Trupp → Scout.",
+  "You were in a friend's online game ({code}) when the page loaded again.": "Du var i en väns onlinespel ({code}) när sidan laddades om.",
+  "Back to the online game ({code})": "Tillbaka till onlinespelet ({code})",
+  "Not now: my own games": "Inte nu: mina egna spel",
 };

@@ -1743,4 +1743,7 @@ export default {
   "Online play is here! One of you hosts a network game, and friends join free in their browser with the link or the code, no account needed. Open games lists games you can join: Club Legends first, everyone from 30 December. Hosting is for Club Legends first, and for every member from 28 December. See you online! Mike": "O jogo online chegou! Um de vocês hospeda um jogo em rede e os amigos entram de graça no navegador com o link ou o código, sem conta. Partidas abertas lista jogos para você entrar: os Club Legends primeiro, todos a partir de 30 de dezembro. Hospedar é primeiro para os Club Legends, e para todos os membros a partir de 28 de dezembro. Até já, online! Mike",
   "Open Online": "Abrir Online",
   "Sign in with the Google account that shows your membership under Account. Then go to Saved games → ⋯ next to your save → Edit in Squad Hub → Scout.": "Entre com a conta Google que mostra a sua adesão em Conta. Depois vá a Jogos salvos → ⋯ junto ao seu jogo → Editar no Plantel → Olheiro.",
+  "You were in a friend's online game ({code}) when the page loaded again.": "Você estava na partida online de um amigo ({code}) quando a página carregou de novo.",
+  "Back to the online game ({code})": "Voltar à partida online ({code})",
+  "Not now: my own games": "Agora não: minhas próprias partidas",
 };

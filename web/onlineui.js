@@ -88,7 +88,7 @@ export function hostAccess(me, key = KEY, phone = null) {
 // online: online.js's (Module.cmOnline). account: account.js's. base(): the site's address for the invite link.
 // restartTo(url): the page stores the saves, then loads url (loader.js).
 // phone: phonehost.js phoneKind's (null on a PC). wakeLock: navigator.wakeLock (tests give their own).
-export function mountOnlineUi({ online, account, joinCode = '', base = () => location.origin, restartTo = (url) => { location.href = url; },
+export function mountOnlineUi({ online, account, joinCode = '', backTo = null, base = () => location.origin, restartTo = (url) => { location.href = url; },
   isRunning = () => false, confirmFn = (text) => globalThis.confirm(text),
   toast = () => {}, storage = browserStorage(), phone = null, wakeLock = globalThis.navigator?.wakeLock, log = () => {}, onSaved = () => {},
   fetchFn = (...a) => globalThis.fetch(...a), onPageKey = null }) {
@@ -548,6 +548,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   // again: drawn anew (a change of language, the download found): its timer goes on as it was.
   function inviteCard({ again = false } = {}) {
     const card = $('online-invite');
+    if (card && !CODE_RE.test(joinCode) && CODE_RE.test(backTo?.code ?? '')) { backCard(card); return; }
     if (!card || !CODE_RE.test(joinCode)) return;
     card.hidden = false;
     card.innerHTML = `<button type="button" class="x" id="online-invite-close" aria-label="${esc(t('Close'))}">×</button>
@@ -628,6 +629,23 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     tip.hidden = false;
     $('browser-tip-close').onclick = () => { tip.hidden = true; try { storage?.setItem(TIP_STORE, code || '1'); } catch { /* no storage */ } };
     $('browser-tip-copy')?.addEventListener('click', () => copyCode(code, null, $('browser-tip-copy')));
+  }
+
+  // The page loaded again while this tab was in a friend's online game (invitenote.js; the owner, 17 December 2026: "give
+  // ability to select not online"). It does not walk back by itself: the card asks, with no countdown, so a window that
+  // reopens while nobody looks stays on the player's own games. Back joins as the code does (asked first while a game
+  // runs); Not now, or the ×, closes it, and no later load offers it again (the note went as this page started).
+  function backCard(card) {
+    const code = backTo.code;
+    card.hidden = false;
+    card.innerHTML = `<button type="button" class="x" id="online-back-close" aria-label="${esc(t('Close'))}">×</button>
+      <p><b>${esc(t('You were in a friend\'s online game ({code}) when the page loaded again.', { code }))}</b></p>
+      <div class="row"><button type="button" class="primary" id="online-back-go">${esc(t('Back to the online game ({code})', { code }))}</button>
+      <button type="button" id="online-back-not">${esc(t('Not now: my own games'))}</button></div>`;
+    const notNow = () => { card.hidden = true; log(`page: online: not back to ${code}: the player's own games`); };
+    $('online-back-close').onclick = notNow;
+    $('online-back-not').onclick = notNow;
+    $('online-back-go').onclick = () => { log(`page: online: back to ${code}`); joinCodeNow(code, { open: Boolean(backTo.open) }); };
   }
 
   // A friend: the host switched apps (a phone) and comes back. A host's page that reloaded (online-reload-pause): the

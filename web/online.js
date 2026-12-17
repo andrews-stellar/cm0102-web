@@ -297,6 +297,8 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     fetched[slot] = null;
     call('GET', `/v1/games/${c}`).then((r) => {
       if (n === asked[slot]) fetched[slot] = { result: r.result, body: r.result === LH.OK ? r.text : '' };
+      // The invite's game is no longer in the list ("Unable To Join"): the page forgets the way back to it (invitenote.js).
+      if (c === cfg.invite && r.result === LH.API_ERROR && r.code === 'unknown_game') { try { cfg.onInviteGone?.(c); } catch { /* the page's own */ } }
     });
   }
 
@@ -503,7 +505,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     try { ws = new WebSocket(`${wsBase()}/v1/games/${j.code}/relay?role=manager&ticket=${encodeURIComponent(r.json.ticket)}`); }
     catch (e) { log(`online: join ${j.code}: the browser would not open the relay socket (${e?.name ?? 'error'}: ${e?.message ?? ''})`); j.state = RJ.RELAY_DOWN; return; }
     ws.binaryType = 'arraybuffer';
-    const l = newLink({ kind: 'join', ws, open: false, pending: [], pendingBytes: 0, timer: null, lastFrame: 0, hostAway: false });
+    const l = newLink({ kind: 'join', code: j.code, ws, open: false, pending: [], pendingBytes: 0, timer: null, lastFrame: 0, hostAway: false });
     ws.onopen = () => {
       l.open = true;
       log(`online: join ${j.code}: the relay socket is open (${now() - t0} ms)`);
@@ -587,6 +589,11 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     // The host is back from a reload and connected: { code, open } once, for the page to join again; else null.
     takeRejoin() { if (!rejoin?.ready) return null; const r = rejoin; rejoin = null; return { code: r.code, open: r.open }; },
     rejoinWaiting: () => Boolean(rejoin),
+    // The code of the game this page has joined while its relay link is live, else '' (invitenote.js joinWatcher).
+    joinedCode() {
+      for (const l of links.values()) if (l.kind === 'join' && l.open && !l.ended) return l.code;
+      return '';
+    },
     // Open games: list the hosted game with this nickname, or null to unlist it; what came of it; the finder's list.
     // Open games: the host's tick (on), nickname and limit; what came of it; the finder's list.
     setListing({ on, nick, max } = {}) {

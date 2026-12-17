@@ -548,3 +548,30 @@ test('takeLink tells the page when the engine takes the invite, once', () => {
   o.invite('6YGSZ9AB');
   assert.equal(o.takeLink(), 'cm0102://join/6YGSZ9AB/', 'a throwing page does not lose the link');
 });
+
+// The way back after a reload (invitenote.js joinWatcher): the page asks which game this tab is in, live.
+test('joinedCode: the code of the joined game while its link is live; none once it closes', async () => {
+  const s = await setup();
+  try {
+    const { j, code, joinLink } = await hostAndJoiner(s);
+    assert.equal(j.joinedCode(), code);
+    j.linkClose(joinLink);                                // the player left the network game (a save, the menu)
+    assert.equal(j.joinedCode(), '');
+  } finally { s.stop(); }
+});
+
+test('the invited game is no longer in the list: the page is told, once per answer', async () => {
+  const s = await setup();
+  try {
+    const gone = [];
+    const j = s.page({});
+    j.configure({ onInviteGone: (c) => gone.push(c) });
+    j.invite('ZZZZZZZZ');
+    j.lobbyGameFetch('');
+    await until(() => j.lobbyGameTake(true));
+    assert.deepEqual(gone, ['ZZZZZZZZ']);
+    j.lobbyGameFetch('YYYYYYYY');                          // another code than the invite: not the invite's news
+    await until(() => j.lobbyGameTake(false));
+    assert.deepEqual(gone, ['ZZZZZZZZ']);
+  } finally { s.stop(); }
+});
