@@ -39,21 +39,29 @@ function liveNote(storage, now) {
   } catch { return null; }
 }
 
+// The way back to offer after a restart of the page's own (the hop, a new tab: C191), without taking it: { code, open } or null.
+export function wayBack(storage, now = Date.now()) { return liveNote(storage, now); }
+
 // This load's invite: { code, open, back, search, changed }. code: the invite to walk to. back: { code, open } of the
 // game this tab was in when it loaded again, to offer, never to walk to; the note goes with it, so it is offered once.
 // search: the query to show in the address (join and via out); changed: the address had them (the page replaces it).
 export function takeInvite({ search = '', storage, now = Date.now() } = {}) {
   const q = new URLSearchParams(search);
-  if (!q.has('join') && !q.has('via')) {
+  if (!q.has('join') && !q.has('via') && !q.has('back')) {
     const back = liveNote(storage, now);
     if (back) { inviteForget(storage); return { code: '', open: false, back, search, changed: false }; }
     const n = pendingInvite(storage, now);
     if (!n) inviteForget(storage);
     return { code: n?.code ?? '', open: n?.open ?? false, back: null, search, changed: false };
   }
-  const code = String(q.get('join') ?? '').toUpperCase(), open = q.get('via') === 'open';
-  q.delete('join'); q.delete('via');
+  const code = String(q.get('join') ?? '').toUpperCase(), open = q.get('via') === 'open', backCode = String(q.get('back') ?? '').toUpperCase();
+  q.delete('join'); q.delete('via'); q.delete('back');
   const rest = q.toString() ? `?${q}` : '';
+  // ?back=<code>: a restart of the page's own mid-game (withBack): the way back is offered, the tab's note goes.
+  if (!code && backCode) {
+    inviteForget(storage);
+    return { code: '', open: false, back: CODE_RE.test(backCode) ? { code: backCode, open } : null, search: rest, changed: true };
+  }
   if (!CODE_RE.test(code)) return { code: '', open: false, back: null, search: rest, changed: true };
   try { storage?.setItem(INVITE_KEY, JSON.stringify({ code, open, at: now })); } catch { /* this load has it all the same */ }
   return { code, open, back: null, search: rest, changed: true };
@@ -97,6 +105,17 @@ export function withInvite(url, invite) {
     const to = new URL(url);
     to.searchParams.set('join', invite.code);
     if (invite.open) to.searchParams.set('via', 'open');
+    return to.href;
+  } catch { return url; }
+}
+
+// url with the way back in its query (?back=<code>, and via=open): the restarted page offers it, never walks to it.
+export function withBack(url, back) {
+  if (!back?.code) return url;
+  try {
+    const to = new URL(url);
+    to.searchParams.set('back', back.code);
+    if (back.open) to.searchParams.set('via', 'open');
     return to.href;
   } catch { return url; }
 }

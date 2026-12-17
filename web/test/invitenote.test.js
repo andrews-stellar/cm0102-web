@@ -3,7 +3,7 @@
 // storage carries it over a restart before the engine has taken it, and the hop passes it on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { INVITE_KEY, INVITE_MS, LIVE_MS, takeInvite, inviteTaken, inviteForget, joinWatcher, pendingInvite, withInvite } from '../invitenote.js';
+import { INVITE_KEY, INVITE_MS, LIVE_MS, takeInvite, inviteTaken, inviteForget, joinWatcher, pendingInvite, wayBack, withInvite, withBack } from '../invitenote.js';
 
 const store = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
 
@@ -137,4 +137,27 @@ test('a code that is not a game code is not an invite, but leaves the address to
   assert.equal(r.code, '');
   assert.equal(r.search, '');
   assert.equal(s.getItem(INVITE_KEY), null);
+});
+
+// C191: the page's own restarts mid-game (out of memory: Start again through the hop, Open in a new tab) offer the way
+// back too. A same-tab reload has the note; the hop's other site and a noopener tab do not: the address carries it.
+test('the hop and a new tab carry the way back in their address, and the page offers it, once', () => {
+  const s = store();
+  takeInvite({ search: '?join=6YGSZ9AB&via=open', storage: s, now: 1000 });
+  inviteTaken(s, 2000);
+  assert.equal(pendingInvite(s, 3000), null, 'no invite to walk to');
+  const to = new URL(withBack(withInvite('https://other.example/hop?x=1', pendingInvite(s, 3000)), wayBack(s, 3000)));
+  assert.equal(to.searchParams.get('join'), null, 'never a join: the restart must not walk to the game');
+  assert.equal(to.searchParams.get('back'), '6YGSZ9AB');
+  assert.equal(to.searchParams.get('via'), 'open');
+  const fresh = store();                                 // a new tab: none of this tab's storage
+  const r = takeInvite({ search: to.search, storage: fresh, now: 4000 });
+  assert.deepEqual([r.code, r.back, r.search, r.changed], ['', { code: '6YGSZ9AB', open: true }, '?x=1', true]);
+  assert.equal(takeInvite({ search: '?x=1', storage: fresh, now: 5000 }).back, null, 'offered once');
+  // The same tab back from the hop: its old note goes too.
+  assert.deepEqual(takeInvite({ search: to.search, storage: s, now: 4000 }).back, { code: '6YGSZ9AB', open: true });
+  assert.equal(s.getItem(INVITE_KEY), null);
+  assert.equal(wayBack(s, 5000), null);
+  assert.equal(withBack('https://x.example/', null), 'https://x.example/');
+  assert.equal(takeInvite({ search: '?back=nope', storage: store(), now: 1 }).back, null, 'not a code: nothing, but out of the address');
 });

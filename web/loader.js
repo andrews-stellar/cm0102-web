@@ -43,7 +43,7 @@ import { mountAnswers } from './answers.js';
 import { mountReport, watchSaveInPlay } from './report.js';
 import { mountPlay } from './play.js';
 import { reloadForNewer, serverPlay, updateAsk, watchRelease } from './release.js';
-import { inviteForget, inviteTaken, joinWatcher, pendingInvite, takeInvite, withInvite } from './invitenote.js';
+import { inviteForget, inviteTaken, joinWatcher, pendingInvite, takeInvite, wayBack, withBack, withInvite } from './invitenote.js';
 import { watchProgress } from './progress.js';
 import { createTacticSync } from './tacticsync.js';
 import { mountDraw } from './drawui.js';
@@ -535,7 +535,7 @@ function fail(title, detail, { quiet = false } = {}) {
     'fail-newtab': () => {
       if (inApp) return;
       log('page: out of memory: the game opens in a new tab');
-      window.open(hopAddress() ?? withInvite(location.href, pendingInvite(tabStorage)), '_blank', 'noopener');
+      window.open(hopAddress() ?? withBack(withInvite(location.href, pendingInvite(tabStorage)), wayBack(tabStorage)), '_blank', 'noopener');
       stopHere(true);
     },
     // The way on: the page loads again, after the user folder went to the browser's storage.
@@ -1918,7 +1918,8 @@ function hopAddress() {
     for (const [k, v] of new URLSearchParams(location.search)) to.searchParams.set(k, v);
     to.searchParams.set('fresh', '1');
     // An invite the engine has not taken yet goes with it (invitenote.js: no longer in this page's address).
-    return withInvite(to.href, pendingInvite(tabStorage));
+    // Mid-game, the way back to the joined game goes with it, to offer (C191).
+    return withBack(withInvite(to.href, pendingInvite(tabStorage)), wayBack(tabStorage));
   } catch { return null; }
 }
 // The load that came back: its address loses the hop's mark.

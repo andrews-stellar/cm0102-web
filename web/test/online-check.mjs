@@ -176,6 +176,11 @@ try {
     const joined = await card() ? await p.locator('#online-invite').innerText() : '';
     check('Back to the online game: the page loads the invite again (the joining card)', /You are joining a friend's online game \(K7M2Q9RT\)/.test(joined)
       && !/join=/.test(p.url()), `${joined.slice(0, 80)} ${p.url()}`);
+    // C191: the page's own restarts mid-game (the hop, Open in a new tab) carry ?back=<code>: the new page offers the way back.
+    await p.goto(`${site.BASE}/?back=K7M2Q9RT&x=2`);
+    const offered = await card() ? await p.locator('#online-invite').innerText() : '';
+    check('a restart that carries the way back (?back=): the choice, and the address loses it',
+      /Back to the online game \(K7M2Q9RT\)/.test(offered) && !/back=/.test(p.url()) && /x=2/.test(p.url()), `${offered.slice(0, 60)} ${p.url()}`);
     await ctx.close();
   }
   check('a friend\'s invite: the download is the site\'s own /download/link-windows', invited.inviteHref === '/download/link-windows', String(invited.inviteHref));
