@@ -254,8 +254,31 @@ async function drawRoute(req, res, url, { draw, cloud }) {
   json(res, 404, { error: 'not found' });
 }
 
-async function statsRoute(req, res, url, { stats, cloud, admins, adminToken, supportToken = null, library, backgrounds, early, draw, log = (t) => console.log(t) }) {
+// The browser's own reports (Reporting API): Chrome posts a tab's crash report (and its intervention and deprecation
+// reports) to the endpoint the page's Reporting-Endpoints header names, by itself, with no header of the page and
+// whether or not the player allowed the statistics: nothing of the player is kept (stats.mjs crash).
+const MAX_CRASH_BODY = 32 << 10;
+async function crashRoute(req, res, { stats, release }) {
+  if (req.method !== 'POST') { req.resume(); json(res, 405, { error: 'POST only' }); return; }
+  if (String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/reports+json') {
+    req.resume(); json(res, 415, { error: 'application/reports+json only' }); return;
+  }
+  if (Number(req.headers['content-length']) > MAX_CRASH_BODY) { req.resume(); json(res, 413, { error: 'too large' }); return; }
+  const body = await readJson(req, MAX_CRASH_BODY);
+  const { status = 204, error } = await stats.crash(body, release());
+  json(res, error ? status : 204, error ? { error } : null);
+}
+
+// The page's Reporting-Endpoints header: crash reports go to crash-reporting (the draft) or else default (Chrome's
+// docs), the other reports to default. Chrome takes only an absolute https address.
+export function reportingEndpoints(origin) {
+  const at = `${String(origin).replace(/\/+$/, '')}/api/crash`;
+  return `default="${at}", crash-reporting="${at}"`;
+}
+
+async function statsRoute(req, res, url, { stats, cloud, admins, adminToken, supportToken = null, library, backgrounds, early, draw, release = () => null, log = (t) => console.log(t) }) {
   const path = url.pathname;
+  if (path === '/api/crash') { await crashRoute(req, res, { stats, release }); return; }
   const user = await liveUser(cloud, req);
   if (path === '/api/stats/choice') {
     // The player's answer to the question about the statistics, with no id: the count of answers on the admin page.
@@ -640,10 +663,11 @@ export function createApp({ hopUrl = null, yearInvite = true, channel = null, ma
         res.end();
         return;
       }
-      if (stats && (url.pathname === '/api/stats/beat' || url.pathname === '/api/stats/choice' || url.pathname === '/api/stats/moved' || url.pathname === '/api/report'
+      if (stats && (url.pathname === '/api/crash' || url.pathname === '/api/stats/beat' || url.pathname === '/api/stats/choice' || url.pathname === '/api/stats/moved' || url.pathname === '/api/report'
         || url.pathname.startsWith('/api/report/') || (url.pathname.startsWith('/api/admin/') && url.pathname !== '/api/admin/pretend'))) {
         // /api/admin/pretend is the cloud's (cloud.mjs setPretend: an admin's own signed-in session), review C79.
-        statsRoute(req, res, url, { stats, cloud, admins: adminSet, adminToken: token, supportToken: support, library, backgrounds, early, draw, log }).catch((err) => {
+        statsRoute(req, res, url, { stats, cloud, admins: adminSet, adminToken: token, supportToken: support, library, backgrounds, early, draw, log,
+          release: () => { try { return released.release ?? releaseOf(inv); } catch { return null; } } }).catch((err) => {
           if (res.headersSent) { res.destroy(err); return; }
           json(res, err.status ?? 500, { error: err.status ? err.message : 'the server failed' });
         });
@@ -757,6 +781,9 @@ export function createApp({ hopUrl = null, yearInvite = true, channel = null, ma
   function serveFiles(req, res, path, v) {
     try {
       if (PAGES[path] && TEMPLATED.has(PAGES[path])) { sendTemplated(req, res, join(HERE, PAGES[path]), site); return; }
+      // The game's page names where the browser sends its crash reports (stats.mjs crash): this site's own address.
+      const ownHost = /^[\w.-]+(:\d+)?$/.test(String(req.headers.host ?? '')) ? req.headers.host : null;
+      if (path === '/' && stats && (canonical || ownHost)) res.setHeader('Reporting-Endpoints', reportingEndpoints(canonical || `https://${ownHost}`));
       if (PAGES[path]) { sendFile(req, res, join(HERE, PAGES[path]), TYPES[PAGES[path].slice(PAGES[path].lastIndexOf('.'))]); return; }
       if (path === '/version.json') {
         // Every open page asks every 10 minutes and when it comes back into view: the answer is kept 10 s, not worked

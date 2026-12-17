@@ -1,0 +1,113 @@
+// The browser's own reports (stats.mjs crash, server.mjs /api/crash): Chrome's crash report of a tab, with its reason,
+// joined to the sudden-stop report of the same visit for the admin page's Errors tab. Run: cd web && npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createStats, mergeStats } from '../stats.mjs';
+import { createApp } from '../server.mjs';
+
+const A = '11111111-2222-4333-8444-555555555555';
+const ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
+const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+// As Chrome sends it (the Reporting API: application/reports+json, an array; the crash body of the Crash Reporting draft).
+const chromeCrash = (over = {}) => ({ age: 2000, type: 'crash', url: 'https://cm0102.app/?engine=asyncify&fresh=1', user_agent: ANDROID,
+  body: { reason: 'oom', is_top_level: true, visibility_state: 'visible' }, ...over });
+
+async function site(t) {
+  const tmp = mkdtempSync(join(tmpdir(), 'cm0102-crash-test-'));
+  const gameDir = join(tmp, 'game'), buildDir = join(tmp, 'build');
+  mkdirSync(gameDir); mkdirSync(buildDir);
+  writeFileSync(join(gameDir, 'cm0102.exe'), 'MZ');
+  const manifestPath = join(tmp, 'm.tsv');
+  writeFileSync(manifestPath, 'x\t2\tcm0102.exe\n');
+  const stats = createStats({ now: () => t.now });
+  const server = createApp({ gameDir, buildDir, manifestPath, stats, adminToken: 'a-token-of-16-chars-or-more' });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return { stats, base, close: () => { server.close(); rmSync(tmp, { recursive: true, force: true }); } };
+}
+const post = (base, body, type = 'application/reports+json') => fetch(`${base}/api/crash`, { method: 'POST', headers: { 'content-type': type }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+test('the endpoint takes a real-shaped Chrome crash report, keeps only what it may, and refuses junk, other types and big bodies', async () => {
+  const t = { now: Date.parse('2026-12-17T10:00:00Z') };
+  const { stats, base, close } = await site(t);
+  try {
+    const ok = await post(base, [chromeCrash()]);
+    assert.equal(ok.status, 204);
+    const [c] = stats.data.crashes;
+    const { key, release, ...kept } = c;
+    assert.match(key, /^\d+-[0-9a-f]{8}$/);
+    assert.match(release, /^[0-9a-f]{12}$|^[\w.-]+\+[0-9a-f]{10}$/, 'this server\'s release');
+    assert.deepEqual(kept, { at: '2026-12-17T09:59:58.000Z', type: 'crash', reason: 'oom', path: '/', browser: 'Chrome 143 · Android', engine: 'asyncify' },
+      'the type, the reason, the path (no query), browser and system, when, the engine; nothing else');
+    assert.ok(!JSON.stringify(stats.data.crashes).includes('fresh'), 'no query');
+    // The other two types; an intervention keeps its id as the reason.
+    assert.equal((await post(base, [{ type: 'intervention', age: 0, url: 'https://cm0102.app/', user_agent: WINDOWS, body: { id: 'HeavyAdIntervention', message: 'x', sourceFile: 'https://cm0102.app/loader.js' } },
+      { type: 'deprecation', age: 0, url: 'https://cm0102.app/', user_agent: WINDOWS, body: { id: 'Unload' } }])).status, 204);
+    assert.deepEqual(stats.data.crashes.slice(0, 2).map((x) => [x.type, x.reason]), [['deprecation', 'Unload'], ['intervention', 'HeavyAdIntervention']]);
+    assert.ok(!JSON.stringify(stats.data.crashes).includes('loader.js'), 'no message or file of the report');
+    // A crash with an unknown reason: kept, with no reason.
+    await post(base, [chromeCrash({ body: { reason: '<script>' } })]);
+    assert.equal(stats.data.crashes[0].reason, null);
+    const n = stats.data.crashes.length;
+    assert.equal((await post(base, [{ type: 'csp-violation', age: 0, url: 'https://cm0102.app/', user_agent: WINDOWS, body: {} }])).status, 400, 'other types: refused');
+    assert.equal((await post(base, 'not json')).status, 400, 'junk');
+    assert.equal((await post(base, { type: 'crash' })).status, 400, 'not an array');
+    assert.equal((await post(base, [{ type: 'crash', url: 'javascript:x', user_agent: ANDROID }])).status, 400, 'not a page address');
+    assert.equal((await post(base, [chromeCrash()], 'application/json')).status, 415, 'only application/reports+json');
+    assert.equal((await post(base, [chromeCrash({ body: { reason: 'oom', pad: 'x'.repeat(40 << 10) } })])).status, 413, 'a body over 32 KB');
+    assert.equal((await fetch(`${base}/api/crash`)).status, 405);
+    assert.equal(stats.data.crashes.length, n, 'none of those kept');
+    // At most 60 a minute on a machine.
+    let last;
+    for (let i = 0; i < 60; i++) last = await post(base, [chromeCrash()]);
+    assert.equal(last.status, 429);
+    t.now += 60e3;
+    assert.equal((await post(base, [chromeCrash()])).status, 204, 'the next minute: taken again');
+  } finally { close(); }
+});
+
+test('the game\'s page names the endpoint (Reporting-Endpoints), an absolute address of the site', async () => {
+  const t = { now: Date.now() };
+  const { base, close } = await site(t);
+  try {
+    const page = await fetch(`${base}/`);
+    const port = new URL(base).port;
+    assert.equal(page.headers.get('reporting-endpoints'), `default="https://127.0.0.1:${port}/api/crash", crash-reporting="https://127.0.0.1:${port}/api/crash"`);
+    assert.equal((await fetch(`${base}/privacy`)).headers.get('reporting-endpoints'), null, 'only the game\'s page');
+  } finally { close(); }
+});
+
+test('the admin view: a sudden stop says what Chrome said; the counts by reason', async () => {
+  const t = { now: Date.parse('2026-12-17T10:00:00Z') };
+  const { stats, base, close } = await site(t);
+  try {
+    // The visit dies at 10:00 (Chrome's report a few seconds later); the next one comes at 10:03 and reports the stop.
+    await post(base, [chromeCrash({ age: 0 })]);
+    await stats.crash([chromeCrash({ age: 0, user_agent: WINDOWS, body: { reason: 'unresponsive' } })]);
+    t.now += 3 * 60e3;
+    const stop = (log, ua = ANDROID) => fetch(`${base}/api/report`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-cm': '1', 'user-agent': ua },
+      body: JSON.stringify({ anon: A, message: 'sudden stop: the last visit stopped while in the game', where: 'sudden stop', log }) });
+    assert.equal((await stop(['page: the last visit was last alive 3 min ago, 20 min after it began loading; its last log lines:'])).status, 201);
+    // Another stop on an iPhone: no Chrome report fits.
+    await stop(['page: the last visit was last alive 2 min ago, 5 min after it began loading; its last log lines:'], 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1');
+    // A stop on Windows an hour later: Chrome's unresponsive report was long before, no join.
+    t.now += 60 * 60e3;
+    await stop(['page: the last visit was last alive 1 min ago, 5 min after it began loading; its last log lines:'], WINDOWS);
+    const sum = await (await fetch(`${base}/api/admin/stats`, { headers: { authorization: 'Bearer a-token-of-16-chars-or-more' } })).json();
+    const [win, iphone, android] = sum.reports;
+    assert.equal(android.chrome, 'oom', 'the Android stop: Chrome said out of memory');
+    assert.equal(iphone.chrome, undefined, 'no Chrome report for the iPhone');
+    assert.equal(win.chrome, undefined, 'the Windows crash was an hour before that stop');
+    assert.deepEqual(sum.crashes.map((g) => [g.type, g.reason, g.n]).sort(), [['crash', 'oom', 1], ['crash', 'unresponsive', 1]]);
+  } finally { close(); }
+});
+
+test('two machines: the browser reports of both stay', () => {
+  const empty = { people: {}, days: {}, today: { day: '2026-12-17', ids: [] }, reports: [], crashes: [] };
+  const a = { at: '2026-12-17T10:00:00.000Z', type: 'crash', reason: 'oom', key: '1-a' }, b = { at: '2026-12-17T10:01:00.000Z', type: 'crash', reason: null, key: '2-b' };
+  const out = mergeStats(empty, { ...empty, crashes: [a] }, { ...empty, crashes: [b] });
+  assert.deepEqual(out.crashes.map((c) => c.key), ['2-b', '1-a']);
+});
