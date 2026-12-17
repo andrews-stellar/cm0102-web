@@ -211,8 +211,10 @@ function status(text) {
 // The box over the game: html, or html() for one in the page's language, drawn again when the language changes.
 // on: { id: handler } for the box's buttons and links, by their ids, so that they still work when it is drawn again.
 let overlayNow = null, overlayOn = {};
+const aboutText = $('about');   // index.html's About and questions (for search engines), kept under every box
 function drawOverlay(html, kind) {
   $('overlay').innerHTML = html ? `<div class="box ${kind}">${html}</div>` : '';
+  if (aboutText) $('overlay').append(aboutText);
   $('overlay').style.display = html ? '' : 'none';
 }
 function overlay(html, kind = '', on = {}) {
@@ -1100,7 +1102,7 @@ let tourWanted = false;
 function tryTour() {
   if (!tourWanted || whatsNew.open || cards.busy) return;
   tourWanted = false;
-  if (running && !handedOver && !document.querySelector('dialog[open]') && !$('overlay').innerHTML.trim()) tour.maybeStart();
+  if (running && !handedOver && !document.querySelector('dialog[open]') && !$('overlay').querySelector('.box')) tour.maybeStart();
 }
 $('fullscreen').onclick = () => layout.toggleFullscreen();
 // A phone's or tablet's file picker turns the accept list into file types it knows; .sav and .dat are none of them, and

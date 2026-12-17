@@ -3,7 +3,131 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
-<title>CM 01/02 in the Browser</title>
+<title>CM 01/02 – play Championship Manager 01/02 free in your browser</title>
+<meta name="description" content="Play the original Championship Manager 01/02 free in your browser. Nothing to install, online with friends, ten languages, works on phones. A fan project.">
+<link rel="canonical" href="https://cm0102.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CM 01/02 in the Browser">
+<meta property="og:title" content="CM 01/02 – play Championship Manager 01/02 free in your browser">
+<meta property="og:description" content="Play the original Championship Manager 01/02 free in your browser. Nothing to install, online with friends, ten languages, works on phones. A fan project.">
+<meta property="og:url" content="https://cm0102.app/">
+<meta property="og:image" content="https://cm0102.app/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="CM 01/02: play Championship Manager 01/02 free in your browser">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CM 01/02 – play Championship Manager 01/02 free in your browser">
+<meta name="twitter:description" content="Play the original Championship Manager 01/02 free in your browser. Nothing to install, online with friends, ten languages, works on phones. A fan project.">
+<meta name="twitter:image" content="https://cm0102.app/og-image.png">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": [
+    "WebApplication",
+    "VideoGame"
+   ],
+   "@id": "https://cm0102.app/#app",
+   "name": "CM 01/02 in the Browser",
+   "url": "https://cm0102.app/",
+   "description": "Play the original Championship Manager 01/02 free in your browser. Nothing to install, online with friends, ten languages, works on phones. A fan project.",
+   "applicationCategory": "GameApplication",
+   "operatingSystem": "Any (web browser)",
+   "browserRequirements": "Requires a modern web browser",
+   "genre": "Sports management",
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+   },
+   "inLanguage": [
+    "en",
+    "es",
+    "pt",
+    "it",
+    "fr",
+    "de",
+    "nl",
+    "da",
+    "no",
+    "sv"
+   ],
+   "image": "https://cm0102.app/og-image.png",
+   "author": {
+    "@type": "Person",
+    "name": "Mike Penzin"
+   },
+   "publisher": {
+    "@type": "Person",
+    "name": "Mike Penzin"
+   }
+  },
+  {
+   "@type": "FAQPage",
+   "@id": "https://cm0102.app/#faq",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "Is CM 01/02 in the Browser free?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. You can play the whole game free, with no account and no payment. Membership (Cloud Saves and the Scout) is optional."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Do I need to install anything?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No. Open the page and press Start the game. The game files load once, then the game runs in your browser tab, on your device."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Where are my saved games kept?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "In your browser. Saved games lets you download them, and members can also keep them in Cloud Saves to play on another device."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can I play with friends online?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. Host a game and share the link or the code, or join with a link or a code."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Does it work on a phone?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. It has touch controls and works on phones and tablets."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Which languages does it speak?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Ten: English, Spanish, Portuguese, Italian, French, German, Dutch, Danish, Norwegian and Swedish."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Is it official?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No. It is an unofficial fan project that plays the original 01/02 game. It is not affiliated with or endorsed by its makers or publishers."
+     }
+    }
+   ]
+  }
+ ]
+}
+</script>
 <meta name="theme-color" content="#0b0d10">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -170,6 +294,13 @@
   /* The boxes over the game: start, progress, errors. */
   #overlay { position: absolute; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px;
     background: radial-gradient(ellipse at center, rgba(11, 13, 16, .82), rgba(11, 13, 16, .96)); overflow: auto; }
+  /* About and the questions (static text for search engines and AI assistants, below the box of the loader; loader.js drawOverlay keeps it). */
+  #overlay:has(> #about) { grid-template-rows: minmax(max-content, 100%) auto; }
+  #about { max-width: 540px; width: 100%; margin: 28px auto 12px; color: var(--muted); font-size: 13px; line-height: 1.55; user-select: text; -webkit-user-select: text; }
+  #about h1 { font-size: 16px; margin: 0 0 8px; color: var(--text); }
+  #about h2 { font-size: 14px; margin: 18px 0 4px; color: var(--text); }
+  #about h3 { font-size: 13px; margin: 12px 0 2px; color: var(--text); }
+  #about p { margin: 0 0 8px; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-xl); padding: 22px 24px; max-width: 540px; width: 100%;
     min-width: 0; overflow-wrap: anywhere; box-shadow: 0 18px 50px rgba(0, 0, 0, .5); }   /* a narrow phone: a long word of the log wraps */
   .box h1 { font-size: 19px; margin: 0 0 8px; letter-spacing: -.01em; }
@@ -1085,7 +1216,29 @@
         <a href="/privacy" target="_blank" rel="noopener">Privacy</a> <span class="legal-en" data-t>(English)</span></div>
       <p class="small" data-t>You can change it any time in Settings, Options.</p>
     </div>
-    <div id="overlay"></div>
+    <div id="overlay">
+    <section id="about" aria-labelledby="about-title">
+      <h1 id="about-title" data-t>Play Championship Manager 01/02 free in your browser</h1>
+      <p data-t>CM 01/02 in the Browser runs the original Championship Manager 01/02, in its Bosman Edition, in your browser. It is free, and there is nothing to install: open the page and press Start the game.</p>
+      <p data-t>Your saved games stay in this browser, and members can keep them in Cloud Saves. You can play online with friends by link or code. The page speaks ten languages and works on phones.</p>
+      <p data-t>This is an unofficial fan project that plays the original 01/02 game. It is not official, and it is not made or endorsed by the makers or publishers of the game.</p>
+      <h2 data-t>Questions and answers</h2>
+      <h3 data-t>Is CM 01/02 in the Browser free?</h3>
+      <p data-t>Yes. You can play the whole game free, with no account and no payment. Membership (Cloud Saves and the Scout) is optional.</p>
+      <h3 data-t>Do I need to install anything?</h3>
+      <p data-t>No. Open the page and press Start the game. The game files load once, then the game runs in your browser tab, on your device.</p>
+      <h3 data-t>Where are my saved games kept?</h3>
+      <p data-t>In your browser. Saved games lets you download them, and members can also keep them in Cloud Saves to play on another device.</p>
+      <h3 data-t>Can I play with friends online?</h3>
+      <p data-t>Yes. Host a game and share the link or the code, or join with a link or a code.</p>
+      <h3 data-t>Does it work on a phone?</h3>
+      <p data-t>Yes. It has touch controls and works on phones and tablets.</p>
+      <h3 data-t>Which languages does it speak?</h3>
+      <p data-t>Ten: English, Spanish, Portuguese, Italian, French, German, Dutch, Danish, Norwegian and Swedish.</p>
+      <h3 data-t>Is it official?</h3>
+      <p data-t>No. It is an unofficial fan project that plays the original 01/02 game. It is not affiliated with or endorsed by its makers or publishers.</p>
+    </section>
+  </div>
   </div>
   <footer id="made"></footer>
   <input id="kbd" type="text" tabindex="-1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"

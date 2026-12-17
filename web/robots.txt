@@ -1,0 +1,7 @@
+# CM 01/02 in the Browser: everything a visitor sees is open to search engines and AI assistants.
+User-agent: *
+Disallow: /api/
+Disallow: /admin
+Allow: /
+
+Sitemap: https://cm0102.app/sitemap.xml

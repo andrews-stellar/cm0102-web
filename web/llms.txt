@@ -1,0 +1,48 @@
+# CM 01/02 in the Browser
+
+> Play the original Championship Manager 01/02 (the Bosman Edition) free in your web browser. Nothing to install. A fan project, not official.
+
+CM 01/02 in the Browser runs the original Championship Manager 01/02 game, in its Bosman Edition, inside a browser tab at https://cm0102.app/. It is free to play, with no account and no payment. It works on a computer, a tablet and a phone, and the page is in ten languages: English, Spanish, Portuguese, Italian, French, German, Dutch, Danish, Norwegian and Swedish.
+
+## Facts
+
+- Price: free to play. Optional paid Membership (Cloud Saves and the Scout) is described on the pricing page.
+- Install: nothing. The game runs in the browser tab, on your own device.
+- Saved games: kept in your browser, and you can download them. Members can also keep them in Cloud Saves, to play on another device.
+- Online play: play with friends by sharing a link or a code.
+- Languages: English, Spanish, Portuguese, Italian, French, German, Dutch, Danish, Norwegian, Swedish.
+- Phones: works on phones, with touch controls.
+- Not official: an unofficial fan project, not affiliated with or endorsed by Sports Interactive, SEGA, Eidos or Square Enix. Championship Manager is a trademark of Square Enix.
+- Made by: Mike Penzin.
+
+## Pages
+
+- [Play the game](https://cm0102.app/): the game, with a short About and FAQ below the start box
+- [Pricing](https://cm0102.app/pricing): what is free and what Membership costs
+- [Terms](https://cm0102.app/terms): terms of use
+- [Privacy](https://cm0102.app/privacy): what is stored and why
+- [Refunds](https://cm0102.app/refunds): the refund policy
+- [Draw rules](https://cm0102.app/draw-rules): rules of the monthly draw for Club Legend
+
+## FAQ
+
+Q: Is CM 01/02 in the Browser free?
+A: Yes. You can play the whole game free, with no account and no payment. Membership is optional.
+
+Q: Do I need to install anything?
+A: No. Open the page and press Start the game. The game files load once and then run in your browser.
+
+Q: Where are my saved games kept?
+A: In your browser. Saved games lets you download them, and members can also use Cloud Saves to play on another device.
+
+Q: Can I play with friends online?
+A: Yes. Host a game and share the link or the code, or join one with a code.
+
+Q: Does it work on a phone?
+A: Yes. It has touch controls and works on phones and tablets.
+
+Q: Which languages does it speak?
+A: Ten: English, Spanish, Portuguese, Italian, French, German, Dutch, Danish, Norwegian and Swedish.
+
+Q: Is it official?
+A: No. It is an unofficial fan project that plays the original 01/02 game.
