@@ -741,6 +741,36 @@ try {
     check('PC by address, a Club Legend: Link stays beside it', /Download CM01\/02\.app Link for Windows/.test(legendPc.text));
     const legendOff = await pcTab(who('legend', PC_EARLY, true), { plain: false });
     check('PC by address: only while "Friends on the PC game may join" is ticked', !legendOff.line, legendOff.line);
+    // Ticking the box shows the line at once, unticking hides it, with no close and reopen; the nickname and the focus stay.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+      await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(who('legend', PC_EARLY, true)) }));
+      await ctx.route('https://online.example.com/**', lobby([]));
+      await ctx.route('**/download/link-windows', (r) => r.fulfill({ status: 200, contentType: 'application/octet-stream', body: '' }));
+      const p = await ctx.newPage();
+      await p.goto(site.BASE);
+      await p.evaluate(() => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); localStorage.setItem('cm0102-online-plain-pc', '0'); });
+      await p.reload();
+      await p.waitForSelector('#settings-open');
+      await p.waitForTimeout(1000);
+      await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
+      if (!(await p.locator('#online[open]').count())) await p.click('#online-open');
+      await p.click('#online-tab-play');
+      await p.waitForTimeout(300);
+      const lineNow = async () => (await p.locator('#online-pc-line').count()) ? await p.locator('#online-pc-line').innerText() : '';
+      check('PC by address: unticked, no line', !(await lineNow()));
+      await p.fill('#online-nick', 'Sunday FC');
+      await p.check('#online-plain');
+      await p.waitForTimeout(200);
+      check('PC by address: ticking shows the line at once, with no reopen', typed.test(await lineNow()), await lineNow());
+      check('PC by address: ticking keeps the nickname and the focus on the box', await p.inputValue('#online-nick') === 'Sunday FC'
+        && await p.evaluate(() => document.activeElement?.id === 'online-plain'));
+      await p.uncheck('#online-plain');
+      await p.waitForTimeout(200);
+      check('PC by address: unticking hides the line at once', !(await lineNow()), await lineNow());
+      check('PC by address: unticking keeps the nickname', await p.inputValue('#online-nick') === 'Sunday FC');
+      await ctx.close();
+    }
     const squadPc = await pcTab(who('squad', PC_EARLY));
     check('PC by address, a member while early: its locked line, no address', locked.test(squadPc.text) && !/203\.0\.113\.7/.test(squadPc.text), squadPc.text.slice(0, 300));
     const outPc = await pcTab({ auth: true, user: null, offer, early: { legend: false, features: { ...EARLY, ...PC_EARLY }, opened: {} } });
