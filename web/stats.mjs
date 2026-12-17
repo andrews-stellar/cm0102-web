@@ -446,8 +446,11 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
       }
       const engine = u.searchParams.get('engine');
       const at = t - age;
+      // Whether the tab was on screen (the owner, 17 December 2026): visible or hidden only.
+      const visibility = body.visibility_state === 'visible' || body.visibility_state === 'hidden' ? body.visibility_state : null;
       crashes.push({ at: new Date(at).toISOString(), type: 'crash', reason: CRASH_REASONS.includes(body.reason) ? body.reason : null, path: text(u.pathname, 100),
-        browser: browserOf(r.user_agent), ...(release ? { release: text(release, 40) } : {}), ...(engine === 'asyncify' || engine === 'jspi' ? { engine } : {}), ...tagged,
+        browser: browserOf(r.user_agent), ...(release ? { release: text(release, 40) } : {}), ...(engine === 'asyncify' || engine === 'jspi' ? { engine } : {}),
+        ...(visibility ? { visibility } : {}), ...tagged,
         key: `${at}-${randomBytes(4).toString('hex')}` });
     }
     if (!crashes.length && !notes.length) return { error: 'no report of type crash, intervention or deprecation (with an id), of the last hour', status: 400 };
@@ -469,7 +472,7 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
 
   // The crash report of each sudden stop, where one fits: the same browser and system, its time within
   // CRASH_JOIN_BEFORE before to CRASH_JOIN_AFTER after the visit was last alive; the nearest, each crash once.
-  // key -> the crash's reason ('oom', 'unresponsive', or null: Chrome said none).
+  // key -> the crash (its reason: 'oom', 'unresponsive', or null: Chrome said none; its visibility, when told).
   function crashOfStops(reports) {
     const crashes = (data.crashes ?? []).filter((c) => c.type === 'crash').map((c) => ({ ...c, t: Date.parse(c.at) }));
     const used = new Set(), out = new Map();
@@ -480,7 +483,7 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
         if (used.has(c.key) || c.browser !== r.browser || c.t < r.aliveAt - CRASH_JOIN_BEFORE || c.t > r.aliveAt + CRASH_JOIN_AFTER) continue;
         if (!best || Math.abs(c.t - r.aliveAt) < Math.abs(best.t - r.aliveAt)) best = c;
       }
-      if (best) { used.add(best.key); out.set(r.key, best.reason); }
+      if (best) { used.add(best.key); out.set(r.key, best); }
     }
     return out;
   }
@@ -582,7 +585,7 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
     const [st, ans] = await Promise.all([states(), answers()]);
     const chrome = crashOfStops(data.reports ?? []);
     return (data.reports ?? []).map((r) => ({ ...r, state: st[r.key]?.state ?? 'open', ...(ans[r.key] ? { answer: ans[r.key] } : {}),
-      ...(chrome.has(r.key) ? { chrome: chrome.get(r.key) ?? 'none' } : {}) }));
+      ...(chrome.has(r.key) ? { chrome: chrome.get(r.key).reason ?? 'none', ...(chrome.get(r.key).visibility ? { chromeVisibility: chrome.get(r.key).visibility } : {}) } : {}) }));
   }
 
   // The developer's answers to reports (web/README.md, "Answers to reports"): reports/answers.json { id: [{ key, text, at,
