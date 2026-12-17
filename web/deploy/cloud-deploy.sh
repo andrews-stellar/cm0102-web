@@ -193,6 +193,7 @@ PY
   # The main site runs the preview's commit now: its engines, and its page.
   git -C "$repo" push -q origin "$psha:refs/heads/deploy/engine" "$psha:refs/heads/deploy/main"
   echo "== promoted $short to everyone"
+  node "$repo/web/deploy/indexnow.mjs" || true     # tell Bing the pages changed; never fails the deploy
   exit 0
 fi
 
@@ -318,3 +319,4 @@ fi
 # The engines and season tables now live are those of $head (unchanged by it, or built from it with --build-engine).
 git -C "$repo" push -q origin "$head:refs/heads/deploy/engine" "$head:refs/heads/deploy/main"
 echo "== deployed $short"
+node "$repo/web/deploy/indexnow.mjs" || true     # tell Bing the pages changed; never fails the deploy

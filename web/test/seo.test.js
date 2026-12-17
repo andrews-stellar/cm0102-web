@@ -151,3 +151,16 @@ test('what is said about online play follows the gate: anyone joins, hosting is 
   assert.match(llms, /Hosting a game is part of Membership/);
   assert.doesNotMatch(llms, /^- Online play: play with friends by sharing/m);
 });
+
+test('the IndexNow key is served as text/plain with the key as its body; the script builds the body from sitemap.xml', async () => {
+  const { KEY, body } = await import('../deploy/indexnow.mjs');
+  assert.match(KEY, /^[0-9a-f]{32}$/);
+  const r = await fetch(`${base}/${KEY}.txt`);
+  assert.equal(r.status, 200);
+  assert.ok(r.headers.get('content-type').startsWith('text/plain'));
+  assert.equal(await r.text(), KEY);
+  const { readFileSync } = await import('node:fs');
+  const b = body(readFileSync(new URL('../sitemap.xml', import.meta.url), 'utf8'));
+  assert.deepEqual(b, { host: 'cm0102.app', key: KEY, keyLocation: `https://cm0102.app/${KEY}.txt`,
+    urlList: ['', '/pricing', '/privacy', '/terms', '/refunds', '/draw-rules'].map((p) => `https://cm0102.app${p || '/'}`) });
+});

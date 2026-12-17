@@ -591,6 +591,10 @@ names another one (it must be another site for a browser, and reach this server)
 
 The first visit after a quiet time wakes the machine, which takes a few seconds.
 
+## IndexNow
+
+After a live deploy (and after `--promote`), `cloud-deploy.sh` runs `web/deploy/indexnow.mjs`, which POSTs the sitemap's URLs and the site's public key to `https://api.indexnow.org/indexnow`, so Bing and the other IndexNow engines recrawl without waiting. The key is public by design (the engines fetch `https://cm0102.app/<key>.txt`, served from `web/<key>.txt`); nothing about players goes out. A failure only prints a warning. `node web/deploy/indexnow.mjs --dry-run` prints the body and sends nothing. Not run for `--preview`.
+
 ## What a deploy uploads
 
 Only what changed. The Docker image has one layer per part, from what never changes to what changes most: the game
