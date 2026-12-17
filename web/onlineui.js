@@ -17,6 +17,10 @@
 // Game is refused for them too (host/net_web.c), and the page says why.
 // Friends on the PC game (features.js online-plain-pc, the same rules): the host lets friends who play the standard PC
 // game join through CM01/02.app Link. Untested with real 3.9.68 until a real player has played it.
+// With no download (features.js online-pc-address, Club Legends first; onlinepc.mjs): where the relay names its PC
+// address (GET /v1/pc), a host that lets PC friends in offers this too, and its tab says what the friend does: open the
+// link on that PC, click Join from the PC game (the invite card arms the PC's IPv4 address, with the game password),
+// then type the address in Join Network Game. The invite card offers it first, Link after it. Untested with real 3.9.68.
 // Join a friend's game: free for everyone, signed in or not. The page loads again with ?join=<code>, and the game walks
 // its own screens to the game (win/invite.c).
 // On ?join=<code>, a card says how a friend on the standard PC game joins instead (CM01/02.app Link, Windows), with what
@@ -38,6 +42,7 @@ export const MINE_KEY = 'online-my-games';
 const NICK_STORE = 'cm0102-online-nick', MAX_STORE = 'cm0102-online-max';
 export const GAMES_REFRESH_MS = 20000;               // the finder asks the lobby again while it is in view
 export const PLAIN_KEY = 'online-plain-pc';
+export const PC_KEY = 'online-pc-address';
 // The browser tip (features.js browser-tip, everyone from the first day: the owner's call of 16 December 2026): on a phone that is in a browser, not in the installed app.
 const TIP_STORE = 'cm0102-browser-tip';
 // CM01/02.app Link's installer, from the site's own address (linkdownload.mjs, the newest link-v release). The page asks
@@ -115,7 +120,18 @@ export function mountOnlineUi({ online, account, joinCode = '', backTo = null, b
     const card = $('online-invite');
     if (card && !card.hidden) inviteCard({ again: true });
   });
-  const apply = () => online.configure({ plainPc: plainPc && plainAllowed() });
+  // The relay's PC address ({ address, arm }), or null where it names none: then nothing of it shows.
+  let pcInfo = null;
+  const pcState = () => earlyState(me(), PC_KEY);
+  Promise.resolve(online.pcInfo?.()).then((i) => {
+    pcInfo = i ?? null;
+    if (!pcInfo) return;
+    apply();
+    draw();
+    const card = $('online-invite');
+    if (card && !card.hidden) inviteCard({ again: true });
+  }, () => {});
+  const apply = () => online.configure({ plainPc: plainPc && plainAllowed(), pcAddress: Boolean(pcInfo) && plainPc && plainAllowed() && pcState() !== 'locked' });
   // A friend's join that found the host away (the owner's test of 15 December 2026: host and friend on one phone, in
   // two apps: switching apps pauses the host's page). The game's box says it in English; the toast in the player's language.
   online.configure({ onJoinRefused: (state, { open = false } = {}) => { if (state === RJ_FULL && open) toast(t('This game\'s places in Open games are taken: its host chose how many. A friend with the host\'s link can still join.'), { kind: 'bad', ms: 9000 });
@@ -198,12 +214,27 @@ export function mountOnlineUi({ online, account, joinCode = '', backTo = null, b
     const plain = plainAllowed()
       ? `<p class="row"><label class="check"><input type="checkbox" id="online-plain"${plainPc ? ' checked' : ''}> <span>${esc(t('Friends on the PC game may join'))}</span></label>
           ${earlyState(me(), PLAIN_KEY) === 'early' ? badgeHtml() : ''}</p>
-         <p class="small">${esc(t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>
+         <p class="small">${esc(pcInfo && pcState() !== 'locked' && plainPc ? t('For friends who play the standard PC game (3.9.68). Untested with real 3.9.68.')
+           : t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>
+         ${pcHostHtml()}
          ${linkHref ? `<p class="small"><a id="online-link-download" href="${linkHref}"${linkHref === LINK_DOWNLOAD ? ' download' : ' target="_blank" rel="noopener"'}>${esc(t('Download CM01/02.app Link for Windows'))}</a></p>` : ''}`
       : '';
     const phoneIntro = phone ? `<p class="small">${esc(t('Hosting from a phone is an experiment. Your friends play while this page stays open on your phone.'))}</p>` : '';
     return `<h3>${esc(t('Host a game'))}${early}${experimental}</h3>${phoneIntro}${status}
       <p class="small">${esc(t('A game password is set in the game: Bosman Edition Options, Network tab.'))}</p>${info.state === 2 && info.code ? '' : listHtml()}${plain}`;
+  }
+
+  // What a PC friend does with no download (online-pc-address): the address, then the code. Its locked line where it is
+  // not open to this host yet; nothing where the relay names no address.
+  function pcHostHtml() {
+    if (!pcInfo) return '';
+    const st = pcState();
+    if (st === 'locked') return lockedHtml(me()?.early?.features?.[PC_KEY], { signedIn: Boolean(me()?.user), offer: me()?.offer ?? null });
+    if (!plainPc) return '';
+    const code = online.hostInfo().code;
+    return `<p class="small" id="online-pc-line">${esc(code
+      ? t('No download for them: on that PC, they open your link (or type your code {code} in Online, Join a friend\'s game) and click Join from the PC game, then type {address} in Join Network Game.', { code, address: pcInfo.address })
+      : t('No download for them: on that PC, they open your link (or type your code in Online, Join a friend\'s game) and click Join from the PC game, then type {address} in Join Network Game.', { address: pcInfo.address }))}${st === 'early' ? ` ${badgeHtml()}` : ''}</p>`;
   }
 
   // Open games, the host's half (the owner, 16 December 2026): "List my game in Open games", on by default (a career
@@ -546,19 +577,68 @@ export function mountOnlineUi({ online, account, joinCode = '', backTo = null, b
 
   // The invite card of a friend's link: how a friend on the standard PC game joins.
   // again: drawn anew (a change of language, the download found): its timer goes on as it was.
+  // The PC game by address (online-pc-address), first: the invited game's view says whether its host offers it; state:
+  // 'ask' (the button), 'password' (the game has one), 'busy', 'armed' (what to type), with error: why the arming failed.
+  const pcJoin = { game: undefined, state: 'ask', error: '', address: '' };
+  const pcErrorText = (e) => ({
+    wrong_password: t('Wrong password'), too_many_attempts: t('Too many wrong passwords, try again in a minute'),
+    pc_ipv6: t('This connection reaches us by IPv6 only, and the PC game needs IPv4. Use CM01/02.app Link below.'),
+    pc_busy: t('Someone at this internet address is joining from the PC game now. Try again in 2 minutes.'),
+    pc_too_many: t('Too many tries from this internet address. Try again in 10 minutes.'),
+    host_not_connected: t('The host is not connected now. Try again when they are back.'),
+  })[e] ?? (e === 'network' ? t('Online games are not available now, try again later.') : t('This game does not take friends on the PC game now.'));
+  function pcCardHtml() {
+    if (!pcInfo || !pcJoin.game?.pcAddress) return '';
+    if (pcJoin.state === 'armed') {
+      return `<div id="online-invite-pc"><p class="small"><b>${esc(t('Now, within 2 minutes: start CM 01/02 on this PC in a window, click Network Game, then Join Network Game, type {address} and click Join.', { address: pcJoin.address }))}</b></p></div>`;
+    }
+    const pw = pcJoin.game.password && pcJoin.state !== 'ask';
+    return `<div id="online-invite-pc"><p class="small">${esc(t('Playing the standard PC game (3.9.68) on this PC? No download needed:'))}</p>
+      ${pw ? `<p class="row"><input type="password" id="online-invite-pc-password" maxlength="64" autocomplete="off" placeholder="${esc(t('Game password'))}"></p>` : ''}
+      <p class="row"><button type="button" class="primary" id="online-invite-pc-go"${pcJoin.state === 'busy' ? ' disabled' : ''}>${esc(t('Join from the PC game'))}</button></p>
+      ${pcJoin.error ? `<p class="small bad" id="online-invite-pc-error">${esc(pcErrorText(pcJoin.error))}</p>` : ''}</div>`;
+  }
+  async function pcGo() {
+    if (pcJoin.state === 'busy') return;
+    if (pcJoin.game.password && pcJoin.state === 'ask') { pcJoin.state = 'password'; inviteCard({ again: true }); $('online-invite-pc-password')?.focus(); return; }
+    const password = $('online-invite-pc-password')?.value ?? '';
+    pcJoin.state = 'busy', pcJoin.error = '';
+    inviteCard({ again: true });
+    const r = await online.armPc(pcInfo, joinCode, password);
+    if (r.ok) {
+      pcJoin.state = 'armed', pcJoin.address = r.address;
+      online.dropInvite?.();                          // the friend plays on the PC game: this page does not join too
+      log('page: online: armed for the PC game');
+    } else {
+      pcJoin.state = pcJoin.game.password ? 'password' : 'ask', pcJoin.error = r.error;
+    }
+    inviteCard({ again: true });
+  }
+
   function inviteCard({ again = false } = {}) {
     const card = $('online-invite');
     if (card && !CODE_RE.test(joinCode) && CODE_RE.test(backTo?.code ?? '')) { backCard(card); return; }
     if (!card || !CODE_RE.test(joinCode)) return;
+    if (pcInfo && pcJoin.game === undefined) {
+      pcJoin.game = null;
+      Promise.resolve(online.pcGame?.(joinCode)).then((g) => { pcJoin.game = g ?? null; if (g?.pcAddress && !card.hidden) inviteCard({ again: true }); }, () => {});
+    }
+    const pc = pcCardHtml();
     card.hidden = false;
     card.innerHTML = `<button type="button" class="x" id="online-invite-close" aria-label="${esc(t('Close'))}">×</button>
       <p><b>${esc(t('You are joining a friend\'s online game ({code}).', { code: joinCode }))}</b></p>
-      <p class="small">${esc(t('The game goes to it by itself once it has started here.'))}</p>
-      ${linkHref ? `<p class="small">${esc(t('Playing the standard PC game (3.9.68) instead? Get CM01/02.app Link for Windows:'))}
+      ${pcJoin.state === 'armed' ? '' : `<p class="small">${esc(t('The game goes to it by itself once it has started here.'))}</p>`}
+      ${pc}
+      ${linkHref ? `<p class="small">${esc(pc ? t('Or get CM01/02.app Link for Windows:') : t('Playing the standard PC game (3.9.68) instead? Get CM01/02.app Link for Windows:'))}
         <a id="online-invite-download" href="${linkHref}"${linkHref === LINK_DOWNLOAD ? ' download' : ' target="_blank" rel="noopener"'}>${esc(t('Download CM01/02.app Link'))}</a></p>
-      <p class="small">${esc(t('Windows may say "Windows protected your PC": click More info, then Run anyway.'))}</p>
-      <p class="small">${esc(t('Untested with real 3.9.68.'))}</p>` : ''}`;
+      <p class="small">${esc(t('Windows may say "Windows protected your PC": click More info, then Run anyway.'))}</p>` : ''}
+      ${pc || linkHref ? `<p class="small">${esc(t('Untested with real 3.9.68.'))}</p>` : ''}`;
     $('online-invite-close').onclick = () => { card.hidden = true; };
+    $('online-invite-pc-go')?.addEventListener('click', () => { clearTimeout(inviteCard.timer); pcGo(); });
+    $('online-invite-pc-password')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') pcGo(); });
+    // A friend reading it or using it keeps it.
+    card.onpointerenter = () => clearTimeout(inviteCard.timer);
+    card.onfocusin = () => clearTimeout(inviteCard.timer);
     // It sits over the game: it goes by itself after a while (the game goes to the friend's game on its own).
     if (again) return;
     clearTimeout(inviteCard.timer);

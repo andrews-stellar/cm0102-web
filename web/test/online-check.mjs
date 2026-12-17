@@ -3,7 +3,8 @@
 // stays after it (review C131): a Club Legend hosts with the badge; a member, a free player and a signed-out player see
 // the locked line while it is early; after the early days a member hosts with no badge and a free player sees "Hosting
 // is for members · joining is free". Joining is everyone's. A friend's invite (?join=<code>) shows the card with
-// CM01/02.app Link's download and what Windows says. Where the server names no lobby, the tab is not there.
+// CM01/02.app Link's download and what Windows says. Where the server names no lobby, the tab is not there. Joining from
+// the PC game by address (online-pc-address): the host's line in each early-access state, the friend's card.
 // Needs Playwright: NODE_PATH=$(npm root -g) node web/test/online-check.mjs [screenshot folder]
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -692,6 +693,89 @@ try {
   const none = await onlineTab(bare.BASE, ME.legend);
   check('a site with no lobby: no Online button, no card', !none.tab && !none.invite);
   check('no page errors', [legend, squadOpen, freeOpen, invited, none].every((r) => !r.errors.length), [legend, freeOpen, invited].flatMap((r) => r.errors).join('; '));
+
+  // Joining from the PC game by address (features.js online-pc-address, Club Legends first): where the relay names its
+  // PC address (GET /v1/pc), a host who lets PC friends in sees what the friend types (the address, then the code); the
+  // friend's invite card offers Join from the PC game first (the game password, then the address), Link after it.
+  {
+    const PC_EARLY = { 'online-pc-address': LATER };
+    const lobby = (arms) => async (r) => {
+      const u = new URL(r.request().url());
+      const body = (status, b) => r.fulfill({ status, contentType: 'application/json', headers: { 'x-bosman-api': '1', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'X-Bosman-Api' }, body: JSON.stringify(b) });
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Content-Type', 'access-control-allow-methods': 'GET, POST' } });
+      if (u.pathname === '/v1/pc') return body(200, { address: '203.0.113.7', arm: 'https://pc.online.example.com', armSeconds: 120 });
+      if (u.pathname === '/v1/games/K7M2Q9RT') return body(200, { game: { code: 'K7M2Q9RT', name: 'Sunday', password: true, pcAddress: true } });
+      if (u.pathname === '/v1/games/K7M2Q9RT/pc') {
+        const pw = JSON.parse(r.request().postData() || '{}').password;
+        arms.push(pw ?? '');
+        return pw === 'derby' ? body(200, { address: '203.0.113.7', armSeconds: 120 }) : body(403, { error: 'wrong_password', message: 'Wrong password' });
+      }
+      return r.abort();
+    };
+    const pcTab = async (me, { plain = true } = {}) => {
+      const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+      await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(me) }));
+      await ctx.route('https://online.example.com/**', lobby([]));
+      await ctx.route('**/download/link-windows', (r) => r.fulfill({ status: 200, contentType: 'application/octet-stream', body: '' }));
+      const p = await ctx.newPage();
+      await p.goto(site.BASE);
+      await p.evaluate((plainOn) => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31');
+        localStorage.setItem('cm0102-online-plain-pc', plainOn ? '1' : '0'); }, plain);
+      await p.reload();
+      await p.waitForSelector('#settings-open');
+      await p.waitForTimeout(1000);
+      await p.evaluate(() => document.getElementById('whatsnew')?.close?.());
+      if (!(await p.locator('#online[open]').count())) await p.click('#online-open');
+      await p.click('#online-tab-play');
+      await p.waitForTimeout(300);
+      const text = await p.locator('#settings-online-body').innerText();
+      const line = await p.locator('#online-pc-line').count() ? await p.locator('#online-pc-line').innerText() : '';
+      const lineBadge = await p.locator('#online-pc-line .early-badge').count() > 0;
+      if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: resolve(SHOTS, `online-pc-${me.user?.level ?? 'out'}.png`) }); }
+      await ctx.close();
+      return { text, line, lineBadge };
+    };
+    const typed = /type 203\.0\.113\.7 in Join Network Game/;
+    const legendPc = await pcTab(who('legend', PC_EARLY, true));
+    check('PC by address, a Club Legend: what the friend types (the address, the code) with the Early access badge', typed.test(legendPc.line) && legendPc.lineBadge, legendPc.line);
+    check('PC by address, a Club Legend: Link stays beside it', /Download CM01\/02\.app Link for Windows/.test(legendPc.text));
+    const legendOff = await pcTab(who('legend', PC_EARLY, true), { plain: false });
+    check('PC by address: only while "Friends on the PC game may join" is ticked', !legendOff.line, legendOff.line);
+    const squadPc = await pcTab(who('squad', PC_EARLY));
+    check('PC by address, a member while early: its locked line, no address', locked.test(squadPc.text) && !/203\.0\.113\.7/.test(squadPc.text), squadPc.text.slice(0, 300));
+    const outPc = await pcTab({ auth: true, user: null, offer, early: { legend: false, features: { ...EARLY, ...PC_EARLY }, opened: {} } });
+    check('PC by address, signed out: no hosting, no address, Sign in on the locked line', !/203\.0\.113\.7/.test(outPc.text) && /Sign in/.test(outPc.text));
+    const openPc = await pcTab(who('squad', {}));
+    check('PC by address, open: a member sees the line with no badge', typed.test(openPc.line) && !openPc.lineBadge, openPc.line);
+
+    // The friend's card: Join from the PC game first; the password; the address to type.
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+    const arms = [];
+    await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ME.out) }));
+    await ctx.route('https://online.example.com/**', lobby(arms));
+    await ctx.route('https://pc.online.example.com/**', lobby(arms));
+    await ctx.route('**/download/link-windows', (r) => r.fulfill({ status: 200, contentType: 'application/octet-stream', body: '' }));
+    const p = await ctx.newPage();
+    await p.goto(`${site.BASE}/?join=K7M2Q9RT`);
+    await p.evaluate(() => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); });
+    await p.reload();
+    await p.waitForSelector('#online-invite-pc-go', { timeout: 10000 }).catch(() => {});
+    const card = await p.locator('#online-invite').innerText().catch(() => '');
+    check('the friend\'s card: Join from the PC game, before Link', /Join from the PC game/.test(card) && card.indexOf('No download needed') < card.indexOf('CM01/02.app Link for Windows'), card.slice(0, 300));
+    await p.click('#online-invite-pc-go');
+    await p.fill('#online-invite-pc-password', 'wrong');
+    await p.click('#online-invite-pc-go');
+    await p.waitForSelector('#online-invite-pc-error');
+    check('the friend\'s card: a wrong game password says so, nothing armed', /Wrong password/.test(await p.locator('#online-invite-pc-error').innerText()) && arms.join() === 'wrong');
+    await p.fill('#online-invite-pc-password', 'derby');
+    await p.click('#online-invite-pc-go');
+    await p.waitForFunction(() => /203\.0\.113\.7/.test(document.getElementById('online-invite-pc')?.innerText ?? ''), null, { timeout: 5000 }).catch(() => {});
+    const armed = await p.locator('#online-invite-pc').innerText();
+    check('the friend\'s card: armed, it says what to type in the game within 2 minutes', /within 2 minutes/.test(armed) && /type 203\.0\.113\.7 and click Join/.test(armed), armed);
+    check('the friend\'s card: armed, it no longer says this page joins', !/goes to it by itself/.test(await p.locator('#online-invite').innerText()));
+    if (SHOTS) await p.screenshot({ path: resolve(SHOTS, 'online-pc-friend-armed.png') });
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   await site.close();

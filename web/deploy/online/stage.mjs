@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WEB = resolve(HERE, '../..');
 // online.mjs and every file it imports, at any depth (test/online.test.js checks the list).
-export const FILES = ['online.mjs', 'onlinepass.mjs', 'onlinefilter.mjs', 'levels.mjs', 'early.mjs', 'features.js'];
+export const FILES = ['online.mjs', 'onlinepass.mjs', 'onlinefilter.mjs', 'onlinepc.mjs', 'levels.mjs', 'early.mjs', 'features.js'];
 
 export function stageOnline(out = join(HERE, 'stage'), { npm = ['npm'] } = {}) {
   rmSync(out, { recursive: true, force: true });

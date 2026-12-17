@@ -13,23 +13,17 @@
 // Not here: a browser host (slice 2 builds it) and the real 3.9.68 program (desktop/README.md, "Tests").
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
 import dgram from 'node:dgram';
 import net from 'node:net';
 import { createInterface } from 'node:readline';
 import { createOnline } from '../../web/online.mjs';
 import { signPass } from '../../web/onlinepass.mjs';
+import { REQ, game, host as relayHost, sleep, until } from './fake_game.mjs';
 
-const WebSocket = createRequire(new URL('../../web/package.json', import.meta.url))('ws');
 const CLI = process.argv[2];
 if (!CLI) { console.error('usage: node tests/online/link_e2e.mjs <link-cli>'); process.exit(2); }
 
 const SECRET = 'link-e2e-secret-of-some-length';
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(what, f, ms = 8000) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) if (f()) return;
-  throw new Error(`timed out: ${what}`);
-}
 const freePort = (type) => new Promise((resolve) => {
   if (type === 'udp') { const s = dgram.createSocket('udp4'); s.bind(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); return; }
   const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
@@ -52,63 +46,6 @@ async function register(o) {
   return r.body;
 }
 
-// --- The host: the relay's host side (1 channel byte, then the stream), with resume (a phone host) ---
-const pkt = (body) => { const b = Buffer.from(body); const h = Buffer.alloc(4); h.writeUInt32LE(b.length); return Buffer.concat([h, b]); };
-function host(code, token) {
-  const h = { opens: [], closes: [], streams: {}, got: {}, packets: [], texts: [] };
-  h.connect = () => new Promise((resolve) => {
-    h.ws = new WebSocket(`${base.replace('http', 'ws')}/v1/games/${code}/relay?role=host&token=${token}&resume=1`);
-    h.ws.on('open', () => { h.ws.send(JSON.stringify({ t: 'resume', got: h.got })); resolve(); });
-    h.ws.on('message', (d, binary) => {
-      if (!binary) {
-        const m = JSON.parse(d.toString()); h.texts.push(m);
-        if (m.t === 'open') { h.opens.push(m); h.streams[m.ch] = Buffer.alloc(0); h.got[m.ch] = 0; h.send(m.ch, 'SCREEN 1'); }
-        if (m.t === 'close') { h.closes.push(m.ch); delete h.got[m.ch]; }
-        return;
-      }
-      const ch = d[0];
-      h.got[ch] += d.length - 1;
-      let s = Buffer.concat([h.streams[ch], d.subarray(1)]);
-      while (s.length >= 4 && s.length >= 4 + s.readUInt32LE(0)) {
-        const body = s.subarray(4, 4 + s.readUInt32LE(0)).toString();
-        s = s.subarray(4 + body.length);
-        h.packets.push({ ch, body });
-        if (body.startsWith('CLICK')) h.send(ch, `SCREEN after ${body}`);
-      }
-      h.streams[ch] = s;
-    });
-  });
-  h.send = (ch, body) => h.ws.send(Buffer.concat([Buffer.from([ch]), pkt(body)]));
-  return h;
-}
-
-// --- The standard game: its list socket and its TCP connection ---
-const REQ = Buffer.from('CM3 LIST SERVER REQ\0', 'latin1');
-function game(tcpPort) {
-  const g = { packets: [], buf: Buffer.alloc(0), ended: false };
-  g.connect = () => new Promise((resolve, reject) => {
-    g.sock = net.connect(tcpPort, '127.0.0.1', resolve);
-    g.sock.on('error', reject);
-    g.sock.on('data', (d) => {
-      g.buf = Buffer.concat([g.buf, d]);
-      while (g.buf.length >= 4 && g.buf.length >= 4 + g.buf.readUInt32LE(0)) {
-        const n = g.buf.readUInt32LE(0);
-        g.packets.push(g.buf.subarray(4, 4 + n).toString());
-        g.buf = g.buf.subarray(4 + n);
-      }
-    });
-    g.sock.on('end', () => { g.ended = true; });
-    g.sock.on('close', () => { g.ended = true; });
-  });
-  // As send_packet 0x77ac30: four 1-byte sends of the length, then the body.
-  g.send = async (body) => {
-    const p = pkt(body);
-    for (let i = 0; i < 4; i++) { g.sock.write(p.subarray(i, i + 1)); await sleep(1); }
-    g.sock.write(p.subarray(4));
-  };
-  return g;
-}
-
 // --- The app's bridge core ---
 function link(args) {
   const p = spawn(CLI, ['--relay', base, ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -126,7 +63,7 @@ async function step(name, f) {
 }
 
 const g1 = await register({ plainPc: true, password: 'blue moon' });
-const h = host(g1.code, g1.hostToken);
+const h = relayHost(base, g1.code, g1.hostToken);
 await h.connect();
 const [tcpPort, listPort, gameListPort] = [await freePort('tcp'), await freePort('udp'), await freePort('udp')];
 const cli = link(['--code', `cm0102link://join/${g1.code}`, '--password', 'blue moon', '--listen', `127.0.0.1:${tcpPort}`,

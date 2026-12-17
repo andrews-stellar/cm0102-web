@@ -112,5 +112,6 @@ export const FEATURES = [
   { key: 'online-my-games', name: 'Online play: My games',
     title: 'My games', where: 'online-mine',
     line: 'The online games you hosted and joined, to play them again with the same code.' },   // the Online panel, My games: this browser's hosted careers (code, link, Share, Host again) and joined games (Join again, whether the host is online), Remove (onlineui.js drawMine; online.js myGames)
+  { key: 'online-pc-address', name: 'Online play: PC friends join by address, no download' },   // Online, Host and join, under "Friends on the PC game may join": what the PC friend types (the address, the code); the friend's invite card: Join from the PC game, first, Link after it (onlineui.js pcHostHtml, pcCardHtml; onlinepc.mjs; untested with real 3.9.68)
   { key: 'preview', name: 'Preview of the next update', legends: true },   // Settings, Account: Open the preview (preview.js); the preview site itself (preview.mjs)
 ];
