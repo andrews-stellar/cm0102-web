@@ -1361,18 +1361,22 @@ band in six leagues, three seeds each).
     absolute https address: Chrome takes no relative one; crash reports go to `crash-reporting`, else `default`). The
     browser itself posts its reports there (`application/reports+json`, an array; Chromium browsers only, not Safari
     or Chrome on an iPhone, and not guaranteed). `POST /api/crash` (server.mjs `crashRoute`, stats.mjs `crash`): 32 KB
-    at most, 1 to 20 reports, 60 a minute and 3,000 a day a machine (then 429); only the types crash, intervention and
-    deprecation (other types or junk: 400). Kept, in the statistics object (`crashes`, the last 1,000, 90 days): the
-    type, the reason (a crash's `oom` or `unresponsive`, none when Chrome gives none; an intervention's or
-    deprecation's id), the page's path (no query, except `?engine=asyncify|jspi` as `engine`), the browser and system
-    (`browserOf`), when (now − `age`), and this server's release. No IP, account, cookie or the rest of the report
-    (`is_top_level`, `visibility_state`, a message or file): a crash report comes whether or not the player allowed the
-    statistics, so nothing in it can name a player. The join (`crashOfStops`): a sudden-stop report knows when its
-    visit was last alive (its log's "last alive N min ago", kept as `aliveAt`); the crash report of the same browser
-    and system from 90 s before to 5 min after that, the nearest, each crash once, is that visit's. The admin page's
-    Errors tab: under the stop "Chrome said: out of memory" (or "the page was unresponsive", "it crashed, no reason
-    given"), and a panel "Chrome's crash reports" with the counts of the last 30 days by type and reason. Admin only:
-    no player-facing text, no early access.
+    at most, 1 to 20 reports, of the last hour (`age`); only the types crash, intervention and deprecation (other types
+    or junk: 400). A batch is taken whole or refused whole (429), so the browser's retry counts once (review C183).
+    Limits (review C182): 10 reports a minute from one address (kept in memory only, never stored), and 60 crash reports
+    a minute and 3,000 a day a machine. Crash reports are kept in the statistics object (`crashes`, the last 1,000, 90
+    days): the reason (`oom`, `unresponsive`, or none when Chrome gives none), the page's path (no query, except
+    `?engine=asyncify|jspi` as `engine`), the browser and system (`browserOf`), when (now − `age`), and this server's
+    release. A deprecation or an intervention (one for each page load that uses such a feature) is only counted, by its
+    id and day (`browserNotes`, at most 100 ids a day), so they cannot push the crashes out. No IP, account, cookie or
+    the rest of the report (`is_top_level`, `visibility_state`, a message or file): a crash report comes whether or
+    not the player allowed the statistics, so nothing in it can name a player. The join (`crashOfStops`) is a match,
+    not a link: a sudden-stop report knows when its visit was last alive (its log's "last alive N min ago", kept as
+    `aliveAt`), and a crash report of the same browser and system from 90 s before to 5 min after that, the nearest,
+    each crash once, is taken for it; another player's tab on the same browser could match. The admin page's Errors
+    tab words it so (review C184): "A Chrome crash on the same browser near that time: out of memory" (or "the page
+    was unresponsive", "it crashed, no reason given"), and a panel "Chrome's crash reports" counts the last 30 days by
+    type and reason. Admin only: no player-facing text, no early access.
   - A stop in the foreground on an iPhone or iPad whose last memory breadcrumb (`breadcrumb.js`) has the engine's
     memory at its start size or over it (896 MB, `memcheck.js`) adds "page: probably closed by iOS for memory: …" to
     the report (`memoryStopLines`; report 7ksrt3, 8 December 2026). The engine has that memory from its start, so on

@@ -41,7 +41,7 @@ import { s3FromEnv } from './s3.mjs';
 import { moveDates, moveFromEnv, movePhase } from './move.js';
 import { createDraw } from './draw.mjs';
 import { createChristmas } from './christmas.mjs';
-import { createYearLink, yearLinkSecret } from './yearlink.mjs';
+import { addressKey, createYearLink, yearLinkSecret } from './yearlink.mjs';
 import { CHRISTMAS } from './christmas.js';
 import { createMailer } from './mail.mjs';
 import { sealer } from './auth.mjs';
@@ -265,7 +265,7 @@ async function crashRoute(req, res, { stats, release }) {
   }
   if (Number(req.headers['content-length']) > MAX_CRASH_BODY) { req.resume(); json(res, 413, { error: 'too large' }); return; }
   const body = await readJson(req, MAX_CRASH_BODY);
-  const { status = 204, error } = await stats.crash(body, release());
+  const { status = 204, error } = await stats.crash(body, release(), addressKey(req.headers['fly-client-ip'] ?? req.socket?.remoteAddress ?? ''));
   json(res, error ? status : 204, error ? { error } : null);
 }
 

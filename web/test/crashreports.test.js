@@ -46,8 +46,8 @@ test('the endpoint takes a real-shaped Chrome crash report, keeps only what it m
     // The other two types; an intervention keeps its id as the reason.
     assert.equal((await post(base, [{ type: 'intervention', age: 0, url: 'https://cm0102.app/', user_agent: WINDOWS, body: { id: 'HeavyAdIntervention', message: 'x', sourceFile: 'https://cm0102.app/loader.js' } },
       { type: 'deprecation', age: 0, url: 'https://cm0102.app/', user_agent: WINDOWS, body: { id: 'Unload' } }])).status, 204);
-    assert.deepEqual(stats.data.crashes.slice(0, 2).map((x) => [x.type, x.reason]), [['deprecation', 'Unload'], ['intervention', 'HeavyAdIntervention']]);
-    assert.ok(!JSON.stringify(stats.data.crashes).includes('loader.js'), 'no message or file of the report');
+    assert.deepEqual(stats.data.browserNotes['2026-12-17'], { 'intervention\nHeavyAdIntervention': 1, 'deprecation\nUnload': 1 }, 'counted by id (review C182)');
+    assert.ok(!JSON.stringify(stats.data).includes('loader.js'), 'no message or file of the report');
     // A crash with an unknown reason: kept, with no reason.
     await post(base, [chromeCrash({ body: { reason: '<script>' } })]);
     assert.equal(stats.data.crashes[0].reason, null);
@@ -60,9 +60,9 @@ test('the endpoint takes a real-shaped Chrome crash report, keeps only what it m
     assert.equal((await post(base, [chromeCrash({ body: { reason: 'oom', pad: 'x'.repeat(40 << 10) } })])).status, 413, 'a body over 32 KB');
     assert.equal((await fetch(`${base}/api/crash`)).status, 405);
     assert.equal(stats.data.crashes.length, n, 'none of those kept');
-    // At most 60 a minute on a machine.
+    // At most 10 a minute from one address (this test's), then 429.
     let last;
-    for (let i = 0; i < 60; i++) last = await post(base, [chromeCrash()]);
+    for (let i = 0; i < 10; i++) last = await post(base, [chromeCrash()]);
     assert.equal(last.status, 429);
     t.now += 60e3;
     assert.equal((await post(base, [chromeCrash()])).status, 204, 'the next minute: taken again');
@@ -110,6 +110,11 @@ test('two machines: the browser reports of both stay', () => {
   const a = { at: '2026-12-17T10:00:00.000Z', type: 'crash', reason: 'oom', key: '1-a' }, b = { at: '2026-12-17T10:01:00.000Z', type: 'crash', reason: null, key: '2-b' };
   const out = mergeStats(empty, { ...empty, crashes: [a] }, { ...empty, crashes: [b] });
   assert.deepEqual(out.crashes.map((c) => c.key), ['2-b', '1-a']);
+  // The deprecation counts of both machines add up (browserNotes).
+  const k = 'deprecation\nUnload';
+  const base = { ...empty, browserNotes: { '2026-12-17': { [k]: 2 } } };
+  const notes = mergeStats(base, { ...base, browserNotes: { '2026-12-17': { [k]: 5 } } }, { ...empty, browserNotes: { '2026-12-17': { [k]: 4 } } }).browserNotes;
+  assert.equal(notes['2026-12-17'][k], 7, 'theirs 4, plus 3 new here');
 });
 
 // Review C182: deprecations and interventions are only counted (by type and id, a day), apart from the crashes; one

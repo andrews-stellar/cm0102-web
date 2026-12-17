@@ -46,9 +46,12 @@ const NO_BOX = 'No error box: sent from Help';
 // the type, the reason, the page's path, the browser and system (browserOf), when, and this server's release.
 export const CRASH_TYPES = ['crash', 'intervention', 'deprecation'];
 const CRASH_REASONS = ['oom', 'unresponsive'];
-const KEEP_CRASHES = 1000;          // browser reports listed in the object, the newest
-const CRASHES_A_MINUTE = 60;        // taken on this machine, then refused for the rest of the minute
+const KEEP_CRASHES = 1000;          // crash reports listed in the object, the newest (crashes only: review C182)
+const CRASHES_A_MINUTE = 60;        // crash reports taken on this machine, then refused for the rest of the minute
 const CRASHES_A_DAY = 3000;         // and a day
+const NOTE_IDS_A_DAY = 100;         // deprecation and intervention ids counted a day (browserNotes); a new one past it is not
+const REPORTS_AN_ADDRESS = 10;      // reports of any type from one address a minute (in memory only, never stored)
+const MAX_CRASH_AGE = 3600e3;       // a report older than an hour is not taken (Chrome sends within about a minute)
 const CRASH_JOIN_BEFORE = 90e3;     // a crash this long before the stopped visit was last alive (its minutes are rounded)
 const CRASH_JOIN_AFTER = 5 * 60e3;  // or this long after (an unresponsive tab is killed some seconds after it hung)
 const day = (t) => new Date(t).toISOString().slice(0, 10);
@@ -104,6 +107,15 @@ export function mergeStats(base, mine, theirs) {
   const ours = (mine.reports ?? []).map((r) => (stored.has(r.key) && before.get(r.key) === JSON.stringify(r) ? stored.get(r.key) : r));
   out.reports = [...ours, ...(out.reports ?? [])].filter((r) => !seen.has(r.key) && seen.add(r.key))
     .sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, KEEP_REPORTS);
+  // The counts of deprecations and interventions by day: a count adds this machine's part to theirs, as the days do.
+  out.browserNotes ??= {};
+  for (const d of new Set([...Object.keys(mine.browserNotes ?? {}), ...Object.keys(base.browserNotes ?? {})])) {
+    const m = mine.browserNotes?.[d], b = base.browserNotes?.[d] ?? {};
+    if (!m) { delete out.browserNotes[d]; continue; }
+    const o = { ...(out.browserNotes[d] ?? {}) };
+    for (const k of new Set([...Object.keys(m), ...Object.keys(b)])) o[k] = (o[k] ?? 0) + (m[k] ?? 0) - (b[k] ?? 0);
+    out.browserNotes[d] = o;
+  }
   const crashSeen = new Set();
   const crashGone = new Set((base.crashes ?? []).map((c) => c.key).filter((k) => !(mine.crashes ?? []).some((c) => c.key === k)));
   out.crashes = [...(mine.crashes ?? []), ...(out.crashes ?? [])].filter((c) => !crashGone.has(c.key) && !crashSeen.has(c.key) && crashSeen.add(c.key))
@@ -132,10 +144,12 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
   // tag: { channel: 'preview', game } on the Club Legends preview (preview.mjs): each report says so, and the admin
   // page's Errors tab marks it Preview.
   const tagged = tag?.channel ? { channel: tag.channel, ...(tag.game ? { game: tag.game } : {}) } : {};
-  let data = { version: 1, people: {}, days: {}, today: { day: day(now()), ids: [] }, reports: [], crashes: [] };
+  let data = { version: 1, people: {}, days: {}, today: { day: day(now()), ids: [] }, reports: [], crashes: [], browserNotes: {} };
   let dirty = false, timer = null, prunedReports = 0;
   let sentToday = { day: '', reports: 0, saves: 0, bytes: 0 };
-  let crashCount = { minute: 0, n: 0, day: '', dayN: 0 };   // browser reports taken on this machine (crash)
+  let crashCount = { minute: 0, n: 0, day: '', dayN: 0 };   // crash reports taken on this machine (crash)
+  const byAddress = new Map();               // address -> reports this minute (crash); emptied each minute, never stored
+  let addressMinute = 0;
   const today = () => { const d = day(now()); if (sentToday.day !== d) sentToday = { day: d, reports: 0, saves: 0, bytes: 0 }; return sentToday; };
   let base = clone(data);                    // the object as this machine last read or wrote it (mergeStats)
   const todayIds = new Set();
@@ -399,38 +413,53 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
   }
 
   // The browser's reports (POST /api/crash, application/reports+json): an array of { type, age, url, user_agent, body }.
-  // Only crash, intervention and deprecation; of each only its type, its reason (a crash's oom or unresponsive; an
-  // intervention's or deprecation's id), the page's path, the browser and system, when it happened (now - age) and
-  // release (this server's, when the report came; engine: ?engine= of the address, asyncify or jspi). { taken } or
-  // { error, status }.
-  async function crash(list, release = null) {
+  // Only crash, intervention and deprecation. A crash keeps its reason (oom, unresponsive or none), the page's path, the
+  // browser and system, when it happened (now - age) and release (this server's, when the report came; engine:
+  // ?engine= of the address, asyncify or jspi), in the list `crashes`. A deprecation or an intervention is only counted,
+  // by its id and the day (browserNotes): a browser sends one for each page load that uses such a feature, and they
+  // must not push the crashes out (review C182). address: the sender's (yearlink.mjs addressKey), for its own limit in
+  // memory only. A batch is taken whole or not at all, so the browser's retry of a refused one counts once (review
+  // C183). { taken } or { error, status }.
+  async function crash(list, release = null, address = '') {
     await ready;
     if (!Array.isArray(list) || !list.length || list.length > 20) return { error: 'an array of 1 to 20 reports', status: 400 };
     const t = now(), minute = Math.floor(t / 60e3), d = day(t);
     if (crashCount.minute !== minute) crashCount = { ...crashCount, minute, n: 0 };
     if (crashCount.day !== d) crashCount = { ...crashCount, day: d, dayN: 0 };
-    let taken = 0;
+    if (addressMinute !== minute) { byAddress.clear(); addressMinute = minute; }
+    const crashes = [], notes = [];
     for (const r of list) {
       if (!r || typeof r !== 'object' || !CRASH_TYPES.includes(r.type) || typeof r.url !== 'string' || typeof r.user_agent !== 'string') continue;
       let u;
       try { u = new URL(r.url); } catch { continue; }
       if (u.protocol !== 'https:' && u.protocol !== 'http:') continue;
-      if (crashCount.n >= CRASHES_A_MINUTE || crashCount.dayN >= CRASHES_A_DAY) return { error: 'too many reports: try later', status: 429, taken };
-      const age = Math.min(Math.max(Number(r.age) || 0, 0), 7 * 86400e3);
+      const age = Number(r.age ?? 0);
+      if (!Number.isFinite(age) || age < 0 || age > MAX_CRASH_AGE) continue;
       const body = r.body && typeof r.body === 'object' ? r.body : {};
-      const reason = r.type === 'crash' ? (CRASH_REASONS.includes(body.reason) ? body.reason : null)
-        : /^[\w.-]{1,60}$/.test(String(body.id ?? '')) ? String(body.id) : null;
+      if (r.type !== 'crash') {
+        if (/^[\w.-]{1,60}$/.test(String(body.id ?? ''))) notes.push(`${r.type}\n${body.id}`);
+        continue;
+      }
       const engine = u.searchParams.get('engine');
       const at = t - age;
-      data.crashes.unshift({ at: new Date(at).toISOString(), type: r.type, reason, path: text(u.pathname, 100), browser: browserOf(r.user_agent),
-        ...(release ? { release: text(release, 40) } : {}), ...(engine === 'asyncify' || engine === 'jspi' ? { engine } : {}), ...tagged,
+      crashes.push({ at: new Date(at).toISOString(), type: 'crash', reason: CRASH_REASONS.includes(body.reason) ? body.reason : null, path: text(u.pathname, 100),
+        browser: browserOf(r.user_agent), ...(release ? { release: text(release, 40) } : {}), ...(engine === 'asyncify' || engine === 'jspi' ? { engine } : {}), ...tagged,
         key: `${at}-${randomBytes(4).toString('hex')}` });
-      crashCount.n++; crashCount.dayN++; taken++;
     }
-    if (!taken) return { error: 'no report of type crash, intervention or deprecation', status: 400 };
+    if (!crashes.length && !notes.length) return { error: 'no report of type crash, intervention or deprecation (with an id), of the last hour', status: 400 };
+    const fromThere = byAddress.get(address) ?? 0;
+    if (fromThere + crashes.length + notes.length > REPORTS_AN_ADDRESS
+      || crashCount.n + crashes.length > CRASHES_A_MINUTE || crashCount.dayN + crashes.length > CRASHES_A_DAY) {
+      return { error: 'too many reports: try later', status: 429 };
+    }
+    if (byAddress.size < 10000 || byAddress.has(address)) byAddress.set(address, fromThere + crashes.length + notes.length);
+    data.crashes.unshift(...crashes.reverse());
     data.crashes.length = Math.min(data.crashes.length, KEEP_CRASHES);
+    crashCount.n += crashes.length; crashCount.dayN += crashes.length;
+    const today = (data.browserNotes ??= {})[d] ??= {};
+    for (const k of notes) if (k in today || Object.keys(today).length < NOTE_IDS_A_DAY) today[k] = (today[k] ?? 0) + 1;
     dirty = true;
-    return { taken };
+    return { taken: crashes.length + notes.length };
   }
 
   // The crash report of each sudden stop, where one fits: the same browser and system, its time within
@@ -451,15 +480,20 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
     return out;
   }
 
-  // The browser's reports of the last 30 days by type and reason, most first: [{ type, reason, n, last }].
+  // The browser's reports of the last 30 days by type and reason, most first: [{ type, reason, n, last }] (last: a
+  // crash's time; a deprecation's or intervention's day).
   function crashCounts() {
     const since = new Date(now() - 30 * 86400e3).toISOString(), by = new Map();
-    for (const c of data.crashes ?? []) {
-      if (c.at < since) continue;
-      const k = `${c.type}\n${c.reason ?? ''}`;
-      const g = by.get(k) ?? { type: c.type, reason: c.reason ?? null, n: 0, last: c.at };
-      g.n++; if (c.at > g.last) g.last = c.at;
+    const add = (type, reason, n, at) => {
+      const k = `${type}\n${reason ?? ''}`;
+      const g = by.get(k) ?? { type, reason: reason ?? null, n: 0, last: at };
+      g.n += n; if (at > g.last) g.last = at;
       by.set(k, g);
+    };
+    for (const c of data.crashes ?? []) if (c.at >= since) add(c.type, c.reason, 1, c.at);
+    for (const [d, counts] of Object.entries(data.browserNotes ?? {})) {
+      if (d < since.slice(0, 10)) continue;
+      for (const [k, n] of Object.entries(counts)) { const [type, id] = k.split('\n'); add(type, id, n, d); }
     }
     return [...by.values()].sort((a, b) => b.n - a.n || (a.type < b.type ? -1 : 1));
   }
@@ -684,6 +718,7 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
     } catch (e) { log(`stats: old reports not removed: ${e.message}`); }
     data.reports = data.reports.filter((r) => r.at.slice(0, 10) >= oldest);
     data.crashes = (data.crashes ?? []).filter((c) => c.at.slice(0, 10) >= oldest);
+    for (const d of Object.keys(data.browserNotes ?? {})) if (d < oldest) delete data.browserNotes[d];
     // Answers older than the reports go too (changeAnswers keeps the last 90 days).
     const cut = new Date(t - REPORT_DAYS * 86400000).toISOString();
     await changeAnswers((all) => Object.values(all).some((list) => list.some((a) => a.at < cut))).catch((e) => log(`stats: old answers not removed: ${e.message}`));

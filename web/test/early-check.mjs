@@ -488,7 +488,7 @@ try {
     await a.reload();
     await a.waitForSelector('#reports [data-chrome-said]');
     const said = (await a.locator('#reports tr.rep', { hasText: 'crash check' }).locator('[data-chrome-said]').textContent()).trim();
-    check('Errors: the sudden stop says what Chrome said', said === 'Chrome said: out of memory', said);
+    check('Errors: the sudden stop names a Chrome crash near that time (a match, review C184)', said === 'A Chrome crash on the same browser near that time: out of memory', said);
     const counts = (await a.textContent('#crash-counts')).replace(/\s+/g, ' ');
     check('Errors: the counts of Chrome\'s reports by reason', await a.isVisible('#crash-panel') && /Crash, out of memory ×1/.test(counts), counts);
     await shot(a, 'errors-crash');
