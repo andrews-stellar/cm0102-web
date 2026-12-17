@@ -288,6 +288,8 @@ const NO_CARD = { timeout: 300 };
           inPage: await pg.evaluate(() => window.__inPage ?? 0), logNow: await pg.textContent('#log'), focus,
           boxNow: (await pg.textContent('#overlay')).replace(/\s+/g, ' '),
           buttons: await pg.locator('#overlay button').allTextContents() };
+        // C191: a friend in a host's online game (the tab's live join note): the new tab is offered the way back.
+        await pg.evaluate(() => sessionStorage.setItem('cm0102-invite', JSON.stringify({ code: 'K7M2Q9RT', open: false, taken: Date.now() })));
         await pg.click('#fail-newtab');
         await pg.waitForFunction(() => /moved to another tab/.test(document.getElementById('overlay').textContent), null, { timeout: 15000 }).catch(() => {});
         return { ...before, opened: await pg.evaluate(() => window.__opened), href: pg.url(), box: (await pg.textContent('#overlay')).replace(/\s+/g, ' ').trim() };
@@ -318,8 +320,9 @@ const NO_CARD = { timeout: 300 };
         g.after.fit.ok && g.after.fitLong.ok, JSON.stringify([g.after.fit, g.after.fitLong]));
       check('the out-of-memory box: Open in a new tab first, Start again still there',
         g.after.buttons[0] === 'Open in a new tab' && g.after.buttons.includes('Start again'), g.after.buttons.join(' | '));
-      check('Open in a new tab: window.open from the click, this address, a new tab that does not know this one (noopener); this tab hands the game over and says so',
-        g.after.opened.length === 1 && g.after.opened[0][0] === g.after.href && g.after.opened[0][1] === '_blank' && g.after.opened[0][2] === 'noopener'
+      check('Open in a new tab: window.open from the click, this address (with the way back to a joined online game, C191, never a join), a new tab that does not know this one (noopener); this tab hands the game over and says so',
+        g.after.opened.length === 1 && g.after.opened[0][1] === '_blank' && g.after.opened[0][2] === 'noopener'
+        && (() => { const o = new URL(g.after.opened[0][0]); const back = o.searchParams.get('back'); o.searchParams.delete('back'); return o.href === g.after.href && back === 'K7M2Q9RT' && !o.searchParams.has('join'); })()
         && /The game moved to another tab/.test(g.after.box) && /You can close this one\./.test(g.after.box),
         `${JSON.stringify(g.after.opened)} ${g.after.box.slice(0, 120)}`);
       // The engine's memory refused once (a page loaded again before the browser freed the one before): the second try starts the game.

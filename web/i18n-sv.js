@@ -1758,4 +1758,7 @@ export default {
   "Game password": "Spelets lösenord",
   "Join from the PC game": "Var med från PC-spelet",
   "Or get CM01/02.app Link for Windows:": "Eller hämta CM01/02.app Link för Windows:",
+  "You were in a friend's online game ({code}) when the page loaded again.": "Du var i en väns onlinespel ({code}) när sidan laddades om.",
+  "Back to the online game ({code})": "Tillbaka till onlinespelet ({code})",
+  "Not now: my own games": "Inte nu: mina egna spel",
 };

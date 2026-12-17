@@ -123,6 +123,67 @@ try {
     check('a running game: No keeps the page and its game', p.url() === before && await p.evaluate(() => Boolean(window.__fake)));
     await ctx.close();
   }
+  // An invite is used once (invitenote.js; the owner, 17 December 2026: an old ?join= came back on every load of an app
+  // window, "Unable To Join"). The address loses join and via at once; a reload before the engine takes the invite
+  // keeps it (the tab's note); once the engine took it, a reload starts normally.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+    await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ME.freeOpen) }));
+    await ctx.addInitScript(() => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); });
+    const p = await ctx.newPage();
+    const card = async () => { await p.waitForSelector('#settings-open'); await p.waitForTimeout(800); return p.isVisible('#online-invite'); };
+    await p.goto(`${site.BASE}/?x=1&join=K7M2Q9RT&via=open#here`);
+    const first = await card();
+    const u = new URL(p.url());
+    check('an invite link: the card shows', first);
+    check('an invite link: the address loses join and via, keeps the rest and the hash',
+      !u.searchParams.has('join') && !u.searchParams.has('via') && u.searchParams.get('x') === '1' && u.hash === '#here', p.url());
+    await p.reload();
+    check('a reload before the engine took the invite keeps it (the card again)', await card());
+    await p.getByRole('button', { name: 'Got it' }).click({ timeout: 3000 }).catch(() => {});
+    await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+    if (await p.locator('#go').isVisible().catch(() => false)) await p.click('#go');
+    await p.waitForFunction(() => window.__fake && window.Module?.cmOnline, null, { timeout: 30000 });
+    const link = await p.evaluate(() => window.Module.cmOnline.takeLink());
+    check('the engine takes the invite of the note', link === 'cm0102://join/K7M2Q9RT/', link);
+    // The owner's decision (17 December 2026): a reload while that game is live offers the way back, never jumps.
+    const started = async () => {
+      await p.getByRole('button', { name: 'Got it' }).click({ timeout: 3000 }).catch(() => {});
+      await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+      if (await p.locator('#go').isVisible().catch(() => false)) await p.click('#go');
+      await p.waitForFunction(() => window.__fake && window.Module?.cmOnline, null, { timeout: 30000 });
+    };
+    await p.reload();
+    await card();
+    const backText = await p.isVisible('#online-invite') ? await p.locator('#online-invite').innerText() : '';
+    check('a reload during the joined game: the choice, Back to the online game or Not now', /Back to the online game \(K7M2Q9RT\)/.test(backText)
+      && /Not now: my own games/.test(backText) && !/You are joining/.test(backText), backText.slice(0, 160));
+    await started();
+    check('the choice does not walk to the game by itself', await p.evaluate(() => window.Module.cmOnline.takeLink()) === '');
+    await p.click('#online-back-not');
+    check('Not now closes the choice', !(await p.isVisible('#online-invite')));
+    await p.reload();
+    const again = await card();
+    check('after Not now, a reload offers nothing: no card, nothing to take', !again && !/join=/.test(p.url()), p.url());
+    await started();
+    check('after Not now, the engine has no invite', await p.evaluate(() => window.Module.cmOnline.takeLink()) === '');
+    // Back: joins as the code does (asked first while a game runs), and the invite is walked to again.
+    await p.evaluate(() => sessionStorage.setItem('cm0102-invite', JSON.stringify({ code: 'K7M2Q9RT', open: false, taken: Date.now() })));
+    await p.reload();
+    await card();
+    await started();
+    p.once('dialog', (d) => d.accept());
+    await Promise.all([p.waitForNavigation({ timeout: 30000 }).catch(() => {}), p.click('#online-back-go')]);
+    const joined = await card() ? await p.locator('#online-invite').innerText() : '';
+    check('Back to the online game: the page loads the invite again (the joining card)', /You are joining a friend's online game \(K7M2Q9RT\)/.test(joined)
+      && !/join=/.test(p.url()), `${joined.slice(0, 80)} ${p.url()}`);
+    // C191: the page's own restarts mid-game (the hop, Open in a new tab) carry ?back=<code>: the new page offers the way back.
+    await p.goto(`${site.BASE}/?back=K7M2Q9RT&x=2`);
+    const offered = await card() ? await p.locator('#online-invite').innerText() : '';
+    check('a restart that carries the way back (?back=): the choice, and the address loses it',
+      /Back to the online game \(K7M2Q9RT\)/.test(offered) && !/back=/.test(p.url()) && /x=2/.test(p.url()), `${offered.slice(0, 60)} ${p.url()}`);
+    await ctx.close();
+  }
   check('a friend\'s invite: the download is the site\'s own /download/link-windows', invited.inviteHref === '/download/link-windows', String(invited.inviteHref));
   check('Settings, Online: "Download CM01/02.app Link for Windows" next to the PC option, from /download/link-windows',
     legend.tabHref === '/download/link-windows' && /Download CM01\/02\.app Link for Windows/.test(legend.text), String(legend.tabHref));

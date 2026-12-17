@@ -1758,4 +1758,7 @@ export default {
   "Game password": "Wachtwoord van het spel",
   "Join from the PC game": "Meedoen vanuit het pc-spel",
   "Or get CM01/02.app Link for Windows:": "Of haal CM01/02.app Link voor Windows:",
+  "You were in a friend's online game ({code}) when the page loaded again.": "Je zat in het online spel van een vriend ({code}) toen de pagina opnieuw laadde.",
+  "Back to the online game ({code})": "Terug naar het online spel ({code})",
+  "Not now: my own games": "Nu niet: mijn eigen spellen",
 };

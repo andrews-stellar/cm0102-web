@@ -43,6 +43,7 @@ import { mountAnswers } from './answers.js';
 import { mountReport, watchSaveInPlay } from './report.js';
 import { mountPlay } from './play.js';
 import { reloadForNewer, serverPlay, updateAsk, watchRelease } from './release.js';
+import { inviteForget, inviteTaken, joinWatcher, pendingInvite, takeInvite, wayBack, withBack, withInvite } from './invitenote.js';
 import { watchProgress } from './progress.js';
 import { createTacticSync } from './tacticsync.js';
 import { mountDraw } from './drawui.js';
@@ -534,7 +535,7 @@ function fail(title, detail, { quiet = false } = {}) {
     'fail-newtab': () => {
       if (inApp) return;
       log('page: out of memory: the game opens in a new tab');
-      window.open(hopAddress() ?? location.href, '_blank', 'noopener');
+      window.open(hopAddress() ?? withBack(withInvite(location.href, pendingInvite(tabStorage)), wayBack(tabStorage)), '_blank', 'noopener');
       stopHere(true);
     },
     // The way on: the page loads again, after the user folder went to the browser's storage.
@@ -1916,7 +1917,9 @@ function hopAddress() {
     const to = new URL(hopBase);
     for (const [k, v] of new URLSearchParams(location.search)) to.searchParams.set(k, v);
     to.searchParams.set('fresh', '1');
-    return to.href;
+    // An invite the engine has not taken yet goes with it (invitenote.js: no longer in this page's address).
+    // Mid-game, the way back to the joined game goes with it, to offer (C191).
+    return withBack(withInvite(to.href, pendingInvite(tabStorage)), wayBack(tabStorage));
   } catch { return null; }
 }
 // The load that came back: its address loses the hop's mark.
@@ -2758,13 +2761,22 @@ function mountOnline(info) {
   // With online-reload-pause (reloadpause.js, Club Legends first) a reload or a close is a pause: the relay holds the
   // game 5 minutes and the next page offers to resume it.
   addEventListener('pagehide', () => { if (onlineUi?.reloadPause) onlineUi.reloadPause.pageHide(); else online.stop(); });
-  const joinCode = String(new URLSearchParams(location.search).get('join') ?? '').toUpperCase();
   // ?via=open: the invite came from Open games; its join counts against the host's Open games limit (C169).
-  const fromOpen = new URLSearchParams(location.search).get('via') === 'open';
-  if (joinCode && online.invite(joinCode, { open: fromOpen })) log(`page: online: the invite ${joinCode}${fromOpen ? ' (Open games)' : ''}`);
+  // An invite is used once (invitenote.js; the owner, 17 December 2026): the address loses join and via now, and a
+  // restart before the engine takes the invite finds it in the tab's note.
+  // A reload during a live joined game does not walk back to it: the page offers the way back, once (back; onlineui.js).
+  const { code: joinCode, open: fromOpen, back, search: rest, changed } = takeInvite({ search: location.search, storage: tabStorage });
+  if (changed) { try { history.replaceState(history.state, '', `${location.pathname}${rest}${location.hash}`); } catch { /* the address keeps it */ } }
+  online.configure({ onInviteTaken: () => inviteTaken(tabStorage), onInviteGone: () => inviteForget(tabStorage) });
+  if (back) log(`page: online: this tab was in the online game ${back.code}: the way back is offered, not taken`);
+  let pageGone = false;
+  addEventListener('pagehide', () => { pageGone = true; });
+  const watchJoin = joinWatcher({ storage: tabStorage, live: () => online.joinedCode(), leaving: () => pageGone || leaving });
+  setInterval(() => watchJoin(), 1000);
+  if (joinCode && online.invite(joinCode, { open: fromOpen })) log(`page: online: the invite ${joinCode}${fromOpen ? ' (Open games)' : ''}${changed ? '' : ', carried over the restart'}`);
   // A phone hosts only with online-phone-host (phonehost.js, an experiment): the screen kept on, and the game saved when
   // the host leaves the page, then stored at once (a phone stops the page soon after).
-  if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, toast, log, onPageKey, isRunning: () => running,
+  if (info.online) onlineUi = mountOnlineUi({ online, account, joinCode, backTo: back, toast, log, onPageKey, isRunning: () => running,
     phone: phoneKind(navigator.userAgent, navigator.maxTouchPoints ?? 0),
     onSaved: () => { sync(); if (vault?.active) vaultRound({ force: true }); },
     // Join from Settings: the saves go to the browser's storage, then the page loads the invite.

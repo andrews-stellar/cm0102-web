@@ -1758,4 +1758,7 @@ export default {
   "Game password": "Password della partita",
   "Join from the PC game": "Entra dal gioco per PC",
   "Or get CM01/02.app Link for Windows:": "Oppure scarica CM01/02.app Link per Windows:",
+  "You were in a friend's online game ({code}) when the page loaded again.": "Eri nella partita online di un amico ({code}) quando la pagina si è ricaricata.",
+  "Back to the online game ({code})": "Torna alla partita online ({code})",
+  "Not now: my own games": "Non ora: le mie partite",
 };

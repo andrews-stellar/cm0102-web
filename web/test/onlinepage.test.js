@@ -555,8 +555,54 @@ test('joining from the PC game by address: the host\'s flag reaches the relay; t
     assert.deepEqual([armed.ok, armed.address], [true, '203.0.113.7']);
     assert.deepEqual(await j.armPc({ ...info, arm: base }, 'ZZZZZZZZ', ''), { ok: false, error: 'unknown_game' });
     assert.deepEqual(await j.armPc({ ...info, arm: 'http://127.0.0.1:1' }, code, ''), { ok: false, error: 'network' });
+    const gone = [];
+    j.configure({ onInviteGone: (c) => gone.push(c) });
     j.invite(code);
     j.dropInvite();
     assert.equal(j.takeLink(), '', 'the page does not join as a browser manager too');
+    assert.deepEqual(gone, [code], 'its note in the tab goes too (invitenote.js): a reload does not bring it back');
   } finally { h.stop(); j.stop(); relay.close(); }
+});
+
+// An invite is used once (invitenote.js): the engine's take tells the page, which takes its note off; nothing else does.
+test('takeLink tells the page when the engine takes the invite, once', () => {
+  let taken = 0;
+  const o = createOnline({ base: 'https://lobby.example', version: 'v', log: () => {} });
+  o.configure({ enabled: true, onInviteTaken: () => { taken++; } });
+  assert.equal(o.takeLink(), '');
+  assert.equal(taken, 0, 'no invite: nothing taken');
+  assert.ok(o.invite('6YGSZ9AB'));
+  assert.equal(o.takeLink(), 'cm0102://join/6YGSZ9AB/');
+  assert.equal(o.takeLink(), '');
+  assert.equal(taken, 1);
+  o.configure({ onInviteTaken: () => { throw new Error('the page'); } });
+  o.invite('6YGSZ9AB');
+  assert.equal(o.takeLink(), 'cm0102://join/6YGSZ9AB/', 'a throwing page does not lose the link');
+});
+
+// The way back after a reload (invitenote.js joinWatcher): the page asks which game this tab is in, live.
+test('joinedCode: the code of the joined game while its link is live; none once it closes', async () => {
+  const s = await setup();
+  try {
+    const { j, code, joinLink } = await hostAndJoiner(s);
+    assert.equal(j.joinedCode(), code);
+    j.linkClose(joinLink);                                // the player left the network game (a save, the menu)
+    assert.equal(j.joinedCode(), '');
+  } finally { s.stop(); }
+});
+
+test('the invited game is no longer in the list: the page is told, once per answer', async () => {
+  const s = await setup();
+  try {
+    const gone = [];
+    const j = s.page({});
+    j.configure({ onInviteGone: (c) => gone.push(c) });
+    j.invite('ZZZZZZZZ');
+    j.lobbyGameFetch('');
+    await until(() => j.lobbyGameTake(true));
+    assert.deepEqual(gone, ['ZZZZZZZZ']);
+    j.lobbyGameFetch('YYYYYYYY');                          // another code than the invite: not the invite's news
+    await until(() => j.lobbyGameTake(false));
+    assert.deepEqual(gone, ['ZZZZZZZZ']);
+  } finally { s.stop(); }
 });

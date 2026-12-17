@@ -1758,4 +1758,7 @@ export default {
   "Game password": "Spillets passord",
   "Join from the PC game": "Bli med fra PC-spillet",
   "Or get CM01/02.app Link for Windows:": "Eller hent CM01/02.app Link for Windows:",
+  "You were in a friend's online game ({code}) when the page loaded again.": "Du var i en venns nettspill ({code}) da siden ble lastet inn på nytt.",
+  "Back to the online game ({code})": "Tilbake til nettspillet ({code})",
+  "Not now: my own games": "Ikke nå: mine egne spill",
 };
