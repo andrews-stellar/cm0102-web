@@ -76,3 +76,26 @@ test('a note with words of its own for a paying player (news.js notePaying), and
   assert.deepEqual([free.note, paying.note, out.note], [['FREE WEEK'], ['THANK YOU'], ['FREE WEEK']]);
   assert.ok(!NEWS.find((r) => r.id === '2026-12-24').notePaying.includes('Cloud Saves'), 'the paying words say nothing of free Cloud Saves');
 });
+
+test('the online play entry (2026-12-18): a note with a heading and an Open Online button, between Christmas and 7 December', () => {
+  const ids = NEWS.map((r) => r.id);
+  assert.ok(ids.indexOf('2026-12-24') < ids.indexOf('2026-12-18') && ids.indexOf('2026-12-18') < ids.indexOf('2026-12-07'));
+  const r = NEWS.find((x) => x.id === '2026-12-18');
+  assert.equal(r.date, '2026-12-18');
+  assert.equal(r.show, 'online');
+  assert.ok(FEATURES.find((f) => f.where === 'online' && listed(f)), 'the place the button takes the player is a place of the page');
+  assert.match(r.note, /28 December/);
+  assert.match(r.note, /Open games lists games you can join: Club Legends first, everyone from 30 December\./, 'Open games opens to all on 30 December (online-open-games, /api/me 17 December)');
+  assert.match(r.note, /Mike$/);
+  const c = panelContent(null, { news: NEWS.filter((x) => x.id !== '2026-12-24'), features, seen: '2026-12-07', day: '2026-12-19' });
+  assert.deepEqual(c.notes.map((n) => [n.title, n.show]), [['Online play', 'online']]);
+  assert.ok(c.fixed.length >= 9);
+});
+
+test('a player back on 24 December who last saw 7 December: two note sections in release order, each with its own heading and button', () => {
+  const c = panelContent(null, { news: NEWS, features, seen: '2026-12-07', day: '2026-12-24' });
+  assert.deepEqual(c.notes.map((n) => [n.title, n.show]), [['Merry Christmas', 'yearcard'], ['Online play', 'online']]);
+  assert.match(c.notes[0].text, /^Merry Christmas!/);
+  assert.match(c.notes[1].text, /^Online play is here!/);
+  assert.deepEqual(c.note, c.notes.map((n) => n.text), 'the plain list stays');
+});

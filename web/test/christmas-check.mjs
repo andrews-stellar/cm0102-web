@@ -177,7 +177,7 @@ try {
     if (go && await p.locator('#go').isVisible().catch(() => false)) await p.click('#go');
     await p.waitForFunction(() => window.__fake && window.Module?.FS, null, { timeout: 30000 });
   };
-  const seen = { 'cm0102-news-seen': '2026-12-07' };
+  const seen = { 'cm0102-news-seen': '2026-12-18' };
   // 21 December: the snow and the hat on the start screen; the snow stops once the game runs; the card from Help.
   {
     const { ctx, p } = await page(ME(), { clock: '2026-12-21T10:00:00Z', local: seen });
@@ -1044,7 +1044,7 @@ try {
   }
   // A paying player (Membership by payment): the note's thank-you, and Account's line, never the gift's words.
   {
-    const { ctx, p } = await page(ME({ level: 'legend', cloud: true, cloudFrom: 'membership', paying: true, christmas: { until: '2027-01-02T00:00:00Z' }, shown: { tour: true, news: '2026-12-07' } }),
+    const { ctx, p } = await page(ME({ level: 'legend', cloud: true, cloudFrom: 'membership', paying: true, christmas: { until: '2027-01-02T00:00:00Z' }, shown: { tour: true, news: '2026-12-18' } }),
       { clock: '2026-12-24T09:00:00Z', local: seen });
     const opened = await p.waitForFunction(() => document.getElementById('whatsnew')?.open, null, { timeout: 15000 }).then(() => true, () => false);
     const text = opened ? await p.locator('#whatsnew-body').innerText() : '';
@@ -1110,7 +1110,7 @@ try {
   }
   // 23 December: the note is not out yet.
   {
-    const { ctx, p } = await page(ME({ shown: { tour: true, news: '2026-12-07' } }), { clock: '2026-12-23T23:00:00Z', local: seen });
+    const { ctx, p } = await page(ME({ shown: { tour: true, news: '2026-12-18' } }), { clock: '2026-12-23T23:00:00Z', local: seen });
     await p.waitForTimeout(1500);
     check('23 December: no note yet', !(await p.evaluate(() => document.getElementById('whatsnew').open)));
     await ctx.close();

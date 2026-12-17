@@ -60,7 +60,7 @@ const SHARED = new Set(['zip.js', 'savedit.js', 'dataset.js', 'saves.js', 'uploa
 const NOT_PAGE = new Set(['sw.js']);
 // The data files of What's new (whatsnew.js): their texts are the values of these fields, which the page translates
 // with t(); a feature's key and name (the admin page's) are not texts of the page.
-const DATA = { 'features.js': ['title', 'line'], 'news.js': ['game', 'fixed', 'note', 'notePaying'] };
+const DATA = { 'features.js': ['title', 'line'], 'news.js': ['title', 'game', 'fixed', 'note', 'notePaying'] };
 export function dataStrings(js, fields) {
   const out = new Set();
   for (const f of fields) {

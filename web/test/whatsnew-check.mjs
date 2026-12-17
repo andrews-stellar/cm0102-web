@@ -46,8 +46,9 @@ function watcher() {
   }, 40);
 }
 
-async function page(opts, { local = {}, me = null, shown = [] } = {}) {
+async function page(opts, { local = {}, me = null, shown = [], clock = null } = {}) {
   const ctx = await browser.newContext(opts);
+  if (clock) await ctx.addInitScript((t) => { const now = Date.now; const off = t - now(); Date.now = () => now() + off; }, Date.parse(clock));
   await ctx.addInitScript(watcher);
   await ctx.addInitScript((kv) => { for (const [k, v] of Object.entries(kv)) localStorage.setItem(k, v); }, local);
   await ctx.route('**/api/draw', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(DRAW) }));
@@ -112,6 +113,18 @@ try {
     await ctx.close();
   }
 
+  // Back on 24 December, last saw 7 December: each note is its own section, with its own heading and its own button under it.
+  {
+    const { ctx, p } = await page({ viewport: { width: 1280, height: 800 } }, { clock: '2026-12-24T09:00:00Z', local: { 'cm0102-tour-seen': '1', 'cm0102-news-seen': '2026-12-07' } });
+    await p.goto(site.BASE);
+    await p.waitForFunction(() => document.getElementById('whatsnew')?.open, null, { timeout: 30000 });
+    const secs = await p.evaluate(() => [...document.querySelectorAll('.wn-part-note')].map((s) => ({ head: s.querySelector('h3')?.textContent,
+      text: s.querySelector('.wn-box')?.textContent.slice(0, 20), btns: [...s.querySelectorAll('.wn-show')].map((b) => b.dataset.where) })));
+    check('24 December, last saw 7 December: two note sections, each with its own heading and button',
+      secs.length === 2 && secs[0].head === 'Merry Christmas' && secs[0].btns.join() === 'yearcard' && secs[1].head === 'Online play' && secs[1].btns.join() === 'online' && /^Online play is here/.test(secs[1].text), JSON.stringify(secs));
+    await ctx.close();
+  }
+
   // A returning player (the tour seen), a release not seen: the panel first, then the start box, then the cards.
   {
     const { ctx, p } = await page({ viewport: { width: 1280, height: 800 } }, { local: { 'cm0102-tour-seen': '1', 'cm0102-news-seen': '2026-01-01' } });
@@ -122,6 +135,12 @@ try {
     check('returning: the panel shows before the start box and the game', !before.go && !before.game, JSON.stringify({ go: before.go, game: before.game }));
     check('returning: the panel has the game update, its last sentence, and what was fixed',
       /Game update/.test(before.text) && /Off means the original game\./.test(before.text) && /Fixed/.test(before.text) && /4th column/.test(before.text), before.text.slice(0, 200));
+    // The online play note (news.js 2026-12-18): from its day, the note under its own heading and the Open Online button.
+    if (new Date().toISOString().slice(0, 10) >= '2026-12-18') {
+      const on = await p.evaluate(() => ({ head: document.querySelector('.wn-part-note h3')?.textContent, btn: document.querySelector('.wn-part-note .wn-show')?.dataset.where,
+        label: document.querySelector('.wn-part-note .wn-show')?.textContent, fixed: document.querySelectorAll('.wn-fixed li').length }));
+      check('returning: the online play note, its Open Online button, and its fixed lines', on.head === 'Online play' && on.btn === 'online' && on.label === 'Open Online' && on.fixed >= 9, JSON.stringify(on));
+    }
     check('returning: the coming features with their days, and Become a Club Legend', /Coming soon/.test(before.text) && /Become a Club Legend/.test(before.text));
     check('returning: the dot on Help until it is seen', before.dot);
     await shot(p, 'returning-panel-desktop');
