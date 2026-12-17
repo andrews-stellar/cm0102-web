@@ -27,7 +27,7 @@ export const NEWS = [
     id: '2026-12-18',
     date: '2026-12-18',
     title: 'Online play',
-    note: 'Online play is here! One of you hosts a network game, and friends join free in their browser with the link or the code, no account needed. Open games lists games you can join. Hosting is for Club Legends first, and for every member from 28 December. See you online! Mike',
+    note: 'Online play is here! One of you hosts a network game, and friends join free in their browser with the link or the code, no account needed. Open games lists games you can join: Club Legends now, everyone from 30 December. Hosting is for Club Legends first, and for every member from 28 December. See you online! Mike',
     show: 'online',
     fixed: [
       '14 fixes since 7 December. The ones you may have noticed:',

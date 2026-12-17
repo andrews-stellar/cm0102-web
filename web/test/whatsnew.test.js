@@ -85,6 +85,7 @@ test('the online play entry (2026-12-18): a note with a heading and an Open Onli
   assert.equal(r.show, 'online');
   assert.ok(FEATURES.find((f) => f.where === 'online' && listed(f)), 'the place the button takes the player is a place of the page');
   assert.match(r.note, /28 December/);
+  assert.match(r.note, /Open games lists games you can join: Club Legends now, everyone from 30 December\./, 'Open games opens to all on 30 December (online-open-games, /api/me 17 December)');
   assert.match(r.note, /Mike$/);
   const c = panelContent(null, { news: NEWS.filter((x) => x.id !== '2026-12-24'), features, seen: '2026-12-07', day: '2026-12-19' });
   assert.deepEqual(c.notes.map((n) => [n.title, n.show]), [['Online play', 'online']]);
