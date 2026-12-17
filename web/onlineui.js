@@ -345,7 +345,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     } });
     log(`page: online: host again ${g.name} (${g.career}): ${code === -1 ? 'the game restores it' : `refused (${code})`}`);
     // The window closes so the player sees the game's screens go by; the row keeps what happened for the next look.
-    if (code === -1) { said(t('Opening {name}…', { name: g.name })); toast(t('Opening {name}…', { name: g.name })); dialog?.close(); return; }
+    if (code === -1) { reloadPause.clear(); said(t('Opening {name}…', { name: g.name })); toast(t('Opening {name}…', { name: g.name })); dialog?.close(); return; }
     if (code === -2) { delete againWalk[g.key]; againOpen = g.key; drawMine(); return; }        // no walk: the steps
     said(againText(code, g), code !== 3 && code !== 8);
   }
@@ -354,9 +354,14 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     delete againWalk[g.key];
     if (access() !== 'ok' || !canWalk(g)) { againOpen = g.key; drawMine(); return; }
     if (engine()._rt_web_in_game?.()) {
-      if (!confirmFn(t('Open {name}? The game in play closes: what you did since your last save is lost.', { name: g.name }))) return;
+      // C181: a game this tab hosts online ends for its friends: the host is told so, and it ends as a real leave
+      // (no reload pause and no Resume note for it: the host chose another career).
+      const hosting = online.hostInfo().state === 2;
+      if (!confirmFn(hosting ? t('Open {name}? Your online game ends for your friends, and the game in play closes: what you did since your last save is lost.', { name: g.name })
+        : t('Open {name}? The game in play closes: what you did since your last save is lost.', { name: g.name }))) return;
       try { sessionStorage.setItem(AGAIN_KEY, JSON.stringify({ key: g.key, at: Date.now() })); } catch { againOpen = g.key; drawMine(); return; }
-      log(`page: online: host again ${g.name}: the game in play closes first`);
+      log(`page: online: host again ${g.name}: the game in play closes first${hosting ? '; the hosted game ends for its friends' : ''}`);
+      if (hosting) { reloadPause.clear(); online.stop(); }
       againWalk[g.key] = { text: t('Closing the game in play first…'), steps: false };
       againOpen = g.key;
       drawMine();
@@ -365,6 +370,8 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     }
     walkAgain(g);
   }
+  // A Host again waits for the restart (C181: no Resume box for another game meanwhile).
+  const againPending = () => { try { return Boolean(sessionStorage.getItem(AGAIN_KEY)); } catch { return false; } };
   // After Restart Game for a Host again: the walk once the game runs again with no game in play.
   function againAfterRestart() {
     let w = null;
@@ -643,7 +650,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   // has the feature. Resume: the engine restores the career as a network game (win/play.c rt_web_play_network).
   let resumeAsked = false;
   function offerResume() {
-    if (resumeAsked || !isRunning() || access() !== 'ok' || reloadState() === 'locked') return;
+    if (resumeAsked || !isRunning() || access() !== 'ok' || reloadState() === 'locked' || againPending()) return;
     const r = reloadPause.pending();
     const dlg = $('online-resume');
     if (!r || !dlg) return;

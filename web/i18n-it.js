@@ -1729,4 +1729,5 @@ export default {
   "{name} did not open: a game is in play: press Host again to close it first.": "{name} non si è aperta: c'è una partita in corso: premi Crea di nuovo per chiuderla prima.",
   "{name} did not open: neither {online} nor {career} is in your saves.": "{name} non si è aperta: né {online} né {career} sono tra i tuoi salvataggi.",
   "Closing the game in play first…": "Chiudo prima la partita in corso…",
+  "Open {name}? Your online game ends for your friends, and the game in play closes: what you did since your last save is lost.": "Aprire {name}? La tua partita online finisce per i tuoi amici e la partita in corso si chiude: quello che hai fatto dall'ultimo salvataggio va perso.",
 };

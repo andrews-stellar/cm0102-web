@@ -1729,4 +1729,5 @@ export default {
   "{name} did not open: a game is in play: press Host again to close it first.": "{name} ble ikke åpnet: et spill pågår: trykk Lag igjen en gang til for å lukke det først.",
   "{name} did not open: neither {online} nor {career} is in your saves.": "{name} ble ikke åpnet: verken {online} eller {career} er blant de lagrede spillene dine.",
   "Closing the game in play first…": "Lukker først spillet som pågår…",
+  "Open {name}? Your online game ends for your friends, and the game in play closes: what you did since your last save is lost.": "Åpne {name}? Nettspillet ditt slutter for vennene dine, og spillet som pågår, lukkes: det du har gjort siden du sist lagret, går tapt.",
 };

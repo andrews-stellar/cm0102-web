@@ -1729,4 +1729,5 @@ export default {
   "{name} did not open: a game is in play: press Host again to close it first.": "{name} wurde nicht geöffnet: Ein Spiel läuft. Drücke erneut Wieder erstellen, um es zuerst zu schließen.",
   "{name} did not open: neither {online} nor {career} is in your saves.": "{name} wurde nicht geöffnet: Weder {online} noch {career} ist in deinen Spielständen.",
   "Closing the game in play first…": "Das laufende Spiel wird zuerst geschlossen…",
+  "Open {name}? Your online game ends for your friends, and the game in play closes: what you did since your last save is lost.": "{name} öffnen? Dein Online-Spiel endet für deine Freunde, und das laufende Spiel wird geschlossen: Was du seit deinem letzten Speichern getan hast, geht verloren.",
 };

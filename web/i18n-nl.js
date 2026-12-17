@@ -1729,4 +1729,5 @@ export default {
   "{name} did not open: a game is in play: press Host again to close it first.": "{name} is niet geopend: er loopt een spel: druk nog eens op Opnieuw starten om het eerst te sluiten.",
   "{name} did not open: neither {online} nor {career} is in your saves.": "{name} is niet geopend: {online} en {career} staan geen van beide bij je opgeslagen spellen.",
   "Closing the game in play first…": "Eerst wordt het lopende spel gesloten…",
+  "Open {name}? Your online game ends for your friends, and the game in play closes: what you did since your last save is lost.": "{name} openen? Je online spel stopt voor je vrienden en het lopende spel wordt gesloten: wat je sinds je laatste opslag deed, gaat verloren.",
 };
