@@ -1,7 +1,7 @@
 // The site's emails (drawmail.js): what each one says, in English (the tables carry the rest).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { signupMail, welcomeMail, cloudEndMail, winnerMail, reminderMail } from '../drawmail.js';
+import { signupMail, welcomeMail, cloudEndMail, winnerMail, reminderMail, resultsMail } from '../drawmail.js';
 
 const t = (en, v) => en.replace(/\{(\w+)\}/g, (m, k) => (v && k in v ? String(v[k]) : m));
 const tn = (n, f, v = {}) => t(n === 1 ? f.one : f.other, { ...v, n });
@@ -30,6 +30,28 @@ test('the thank-you to a new member: by level; a Supporter is thanked with no pe
   const supporter = welcomeMail(t, { email: 'm@example.com', level: 'supporter', site });
   assert.equal(supporter.subject, 'Thank you for your support');
   assert.doesNotMatch(supporter.html, /What your level gives/);
+});
+
+test('the Scout steps: in the squad and legend welcome and the winner\'s email, not the supporter\'s or the sign-up one', () => {
+  const steps = 'Saved games → ⋯ next to your save → Edit in Squad Hub → Scout.';
+  for (const level of ['squad', 'legend']) {
+    const m = welcomeMail(t, { email: 'm@example.com', level, site, contact });
+    assert.ok(m.text.includes(steps), `${level} text`);
+    assert.ok(m.html.includes(steps), `${level} HTML`);
+  }
+  const win = winnerMail(t, { name: 'A', month: 'November 2026', from: '1 December 2026', until: '31 December 2026', site });
+  assert.ok(win.text.includes(steps) && win.html.includes(steps), 'winner');
+  const sup = welcomeMail(t, { email: 'm@example.com', level: 'supporter', site });
+  assert.ok(!sup.text.includes('Edit in Squad Hub') && !sup.html.includes('Edit in Squad Hub'), 'supporter');
+  const su = signupMail(t, { name: 'A', email: 'a@example.com', site, joinUrl, contact });
+  assert.ok(!su.text.includes('Edit in Squad Hub'), 'sign-up');
+});
+
+test('the Scout steps: the draw news (non-winners, not members) has none; the reminder has them in text and HTML alike', () => {
+  const r = resultsMail(t, { name: 'A', winner: 'B', month: 'November 2026', next: '1 January 2027', email: 'a@example.com', joinUrl, site, stopUrl: 'https://cm0102.app/stop' });
+  assert.ok(!r.text.includes('Edit in Squad Hub') && !r.html.includes('Edit in Squad Hub'), 'results mail');
+  const m = reminderMail(t, { until: '31 December 2026', keepUntil: '14 January 2027', email: 'a@example.com', joinUrl, site });
+  assert.ok(m.text.includes('Edit in Squad Hub') && m.html.includes('Edit in Squad Hub'), 'reminder: both parts');
 });
 
 test('every email: HTML and text, the site\'s name, no placeholder left', () => {
