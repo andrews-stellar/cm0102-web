@@ -45,12 +45,15 @@ export function card({ emblem, title, lead, paras = [], box = null, after = [], 
 }
 
 // What Club Legend gives, each with what it means for the player.
-const perksOf = (t) => [
+// withSteps: the Scout's perk also says where to find it (the welcome and the winner's email; the sign-up one is for
+// players who are not members yet).
+const perksOf = (t, withSteps = false) => [
   { title: t('Early access'), text: t('New seasons, databases and features before everyone else.') },
   { title: t('Cloud Saves'), text: t('Your saved games on every device, backed up after each save.') },
-  { title: t('The full Scout'), text: t('Search every player of your career by attributes, age and potential, with every match shown.') },
+  { title: t('The full Scout'), text: t('Search every player of your career by attributes, age and potential, with every match shown.')
+    + (withSteps ? ` ${t('Sign in with the Google account that shows your membership under Account. Then go to Saved games → ⋯ next to your save → Edit in Squad Hub → Scout.')}` : '') },
 ];
-const perksText = (t) => perksOf(t).map((k) => `- ${k.title}: ${k.text}`).join('\n');
+const perksText = (t, withSteps = false) => perksOf(t, withSteps).map((k) => `- ${k.title}: ${k.text}`).join('\n');
 
 export function winnerMail(t, { name, month, from, until, site }) {
   const title = t('You won a month of Club Legend');
@@ -62,8 +65,8 @@ export function winnerMail(t, { name, month, from, until, site }) {
   const sign = t('The CM 01/02 Web team'), footer = t('You get this email because you joined the monthly draw on {site}.', { site });
   return {
     subject: title,
-    text: [lead, body, `${box.title}: ${box.text}. ${box.sub}`, `${t('What Club Legend gives')}:\n${perksText(t)}`, how, sign].join('\n\n'),
-    html: card({ emblem: '🏆', title, lead, paras: [body], box, perks: perksOf(t), perksTitle: t('What Club Legend gives'),
+    text: [lead, body, `${box.title}: ${box.text}. ${box.sub}`, `${t('What Club Legend gives')}:\n${perksText(t, true)}`, how, sign].join('\n\n'),
+    html: card({ emblem: '🏆', title, lead, paras: [body], box, perks: perksOf(t, true), perksTitle: t('What Club Legend gives'),
       button: { label: t('Open CM 01/02'), href: site }, note: how, sign, footer, preheader: box.text }),
   };
 }
@@ -83,7 +86,7 @@ export function resultsMail(t, { name, winner, month, next, email, joinUrl, site
     subject: title,
     text: [lead, body, `${box.title}: ${box.text} ${box.sub}`, `${t('What Club Legend gives')}:\n${perksText(t)}`, `${cta}\n${joinUrl}`, sign,
       `${footer}\n${stop.label}: ${stopUrl}`].join('\n\n'),
-    html: card({ emblem: '🎉', title, lead, paras: [body], box, perks: perksOf(t), perksTitle: t('What Club Legend gives'), cta,
+    html: card({ emblem: '🎉', title, lead, paras: [body], box, perks: perksOf(t, true), perksTitle: t('What Club Legend gives'), cta,
       button: { label: t('Become a Club Legend'), href: joinUrl }, button2: { label: t('Open CM 01/02'), href: site }, sign, footer, stop, preheader: body }),
   };
 }
@@ -120,7 +123,7 @@ export function reminderMail(t, { until, keepUntil, surely = true, own = null, e
   return {
     subject: title,
     text: [body, `${box.title}: ${box.text} ${box.sub}`, `${t('What Club Legend gives')}:\n${perksText(t)}`, `${keep}\n${joinUrl}`, sign].join('\n\n'),
-    html: card({ emblem: '⏳', title, paras: [body], box, perks: perksOf(t), perksTitle: t('What Club Legend gives'), cta: keep,
+    html: card({ emblem: '⏳', title, paras: [body], box, perks: perksOf(t, true), perksTitle: t('What Club Legend gives'), cta: keep,
       button: { label: t('Become a Club Legend'), href: joinUrl }, sign, footer, preheader: body }),
   };
 }
@@ -169,7 +172,7 @@ export function welcomeMail(t, { email, level, site, contact }) {
     ? t('Your support keeps the site running and growing. The Supporter level adds nothing to the game; Squad Player and Club Legend add Cloud Saves and the full Scout.')
     : t('Your level is on for {email}: it turns on by itself on the account that signs in to the site with this Google email.', { email });
   const other = t('Joined with an email other than your Google account? Reply to this email and we link it.');
-  const perks = level === 'legend' ? perksOf(t) : level === 'squad' ? perksOf(t).slice(1) : [];
+  const perks = level === 'legend' ? perksOf(t, true) : level === 'squad' ? perksOf(t, true).slice(1) : [];
   const ask = contact ? t('Questions or ideas? Just reply to this email, or write to {contact}.', { contact }) : t('Questions or ideas? Just reply to this email.');
   const sign = t('The CM 01/02 Web team'), footer = t('You get this email because you became a member of {site}.', { site });
   return {

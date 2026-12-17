@@ -1742,4 +1742,5 @@ export default {
   "The start box no longer says \"0.0 MB of game files\" when a few small files are missing.": "Startboksen siger ikke længere \"0.0 MB spilfiler\", når nogle få små filer mangler.",
   "Online play is here! One of you hosts a network game, and friends join free in their browser with the link or the code, no account needed. Open games lists games you can join: Club Legends first, everyone from 30 December. Hosting is for Club Legends first, and for every member from 28 December. See you online! Mike": "Onlinespil er her! Én af jer hoster et netværksspil, og venner deltager gratis i browseren med linket eller koden, uden konto. Åbne spil viser spil, du kan deltage i: først Club Legends, alle fra 30. december. Hosting er først for Club Legends, og for alle medlemmer fra 28. december. Vi ses online! Mike",
   "Open Online": "Åbn Online",
+  "Sign in with the Google account that shows your membership under Account. Then go to Saved games → ⋯ next to your save → Edit in Squad Hub → Scout.": "Log ind med den Google-konto, der viser dit medlemskab under Konto. Gå derefter til Gemte spil → ⋯ ved siden af dit spil → Rediger i Trup → Scout.",
 };
