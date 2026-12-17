@@ -86,7 +86,7 @@ export function resultsMail(t, { name, winner, month, next, email, joinUrl, site
     subject: title,
     text: [lead, body, `${box.title}: ${box.text} ${box.sub}`, `${t('What Club Legend gives')}:\n${perksText(t)}`, `${cta}\n${joinUrl}`, sign,
       `${footer}\n${stop.label}: ${stopUrl}`].join('\n\n'),
-    html: card({ emblem: '🎉', title, lead, paras: [body], box, perks: perksOf(t, true), perksTitle: t('What Club Legend gives'), cta,
+    html: card({ emblem: '🎉', title, lead, paras: [body], box, perks: perksOf(t), perksTitle: t('What Club Legend gives'), cta,
       button: { label: t('Become a Club Legend'), href: joinUrl }, button2: { label: t('Open CM 01/02'), href: site }, sign, footer, stop, preheader: body }),
   };
 }
@@ -122,7 +122,7 @@ export function reminderMail(t, { until, keepUntil, surely = true, own = null, e
     : t('To keep it all, become a Club Legend on Buy Me a Coffee with this account\'s email, {email}: your level turns on by itself, and your cloud saves stay.', { email });
   return {
     subject: title,
-    text: [body, `${box.title}: ${box.text} ${box.sub}`, `${t('What Club Legend gives')}:\n${perksText(t)}`, `${keep}\n${joinUrl}`, sign].join('\n\n'),
+    text: [body, `${box.title}: ${box.text} ${box.sub}`, `${t('What Club Legend gives')}:\n${perksText(t, true)}`, `${keep}\n${joinUrl}`, sign].join('\n\n'),
     html: card({ emblem: '⏳', title, paras: [body], box, perks: perksOf(t, true), perksTitle: t('What Club Legend gives'), cta: keep,
       button: { label: t('Become a Club Legend'), href: joinUrl }, sign, footer, preheader: body }),
   };
