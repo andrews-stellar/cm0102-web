@@ -129,3 +129,25 @@ test('the crawler files stay out of the offline shell', async () => {
   const files = await (await fetch(`${base}/files.json`)).json();
   for (const f of ['/robots.txt', '/sitemap.xml', '/llms.txt', '/og-image.png']) assert.equal((files.shell ?? []).includes(f), false, f);
 });
+
+// C194: the start box stays centred on a computer; About is the second row, below the overlay's height (web/test/seo-check.mjs measures it).
+test('the About row never shrinks the first row: the overlay grid is minmax(100%, auto) auto', () => {
+  assert.match(index, /#overlay:has\(> #about\) \{ grid-template-rows: minmax\(100%, auto\) auto; \}/);
+});
+
+// C195: joining is free, hosting is part of Membership (onlinepass.mjs): the FAQ, the JSON-LD, About and llms.txt say so.
+test('what is said about online play follows the gate: anyone joins, hosting is Membership', () => {
+  const g = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(index)[1]);
+  const faq = g['@graph'].find((n) => n['@type'] === 'FAQPage').mainEntity;
+  const online = faq.find((q) => /online/.test(q.name)).acceptedAnswer.text;
+  assert.match(online, /join/i);
+  assert.match(online, /Hosting a game is part of Membership/);
+  assert.doesNotMatch(online, /^Yes\. Host a game/);
+  assert.match(faq.find((q) => /free/.test(q.name)).acceptedAnswer.text, /hosting/i, 'the Membership list names hosting');
+  const about = /<section id="about"[\s\S]*?<\/section>/.exec(index)[0];
+  assert.match(about, /hosting a game is part of Membership/);
+  assert.doesNotMatch(about, /play online with friends/);
+  const llms = read('llms.txt');
+  assert.match(llms, /Hosting a game is part of Membership/);
+  assert.doesNotMatch(llms, /^- Online play: play with friends by sharing/m);
+});

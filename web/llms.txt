@@ -6,10 +6,10 @@ CM 01/02 in the Browser runs the original Championship Manager 01/02 game, in it
 
 ## Facts
 
-- Price: free to play. Optional paid Membership (Cloud Saves and the Scout) is described on the pricing page.
+- Price: free to play. Optional paid Membership (Cloud Saves, the Scout and hosting online games) is described on the pricing page.
 - Install: nothing. The game runs in the browser tab, on your own device.
 - Saved games: kept in your browser, and you can download them. Members can also keep them in Cloud Saves, to play on another device.
-- Online play: play with friends by sharing a link or a code.
+- Online play: anyone can join a friend's game with a link or a code. Hosting a game is part of Membership (Club Legends first).
 - Languages: English, Spanish, Portuguese, Italian, French, German, Dutch, Danish, Norwegian, Swedish.
 - Phones: works on phones, with touch controls.
 - Not official: an unofficial fan project, not affiliated with or endorsed by Sports Interactive, SEGA, Eidos or Square Enix. Championship Manager is a trademark of Square Enix.
@@ -27,7 +27,7 @@ CM 01/02 in the Browser runs the original Championship Manager 01/02 game, in it
 ## FAQ
 
 Q: Is CM 01/02 in the Browser free?
-A: Yes. You can play the whole game free, with no account and no payment. Membership is optional.
+A: Yes. You can play the whole game free, with no account and no payment. Membership (Cloud Saves, the Scout and hosting online games) is optional.
 
 Q: Do I need to install anything?
 A: No. Open the page and press Start the game. The game files load once and then run in your browser.
@@ -36,7 +36,7 @@ Q: Where are my saved games kept?
 A: In your browser. Saved games lets you download them, and members can also use Cloud Saves to play on another device.
 
 Q: Can I play with friends online?
-A: Yes. Host a game and share the link or the code, or join one with a code.
+A: Yes. Anyone can join a game with a link or a code. Hosting a game is part of Membership (Club Legends first).
 
 Q: Does it work on a phone?
 A: Yes. It has touch controls and works on phones and tablets.

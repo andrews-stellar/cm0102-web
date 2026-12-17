@@ -72,7 +72,7 @@
      "name": "Is CM 01/02 in the Browser free?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Yes. You can play the whole game free, with no account and no payment. Membership (Cloud Saves and the Scout) is optional."
+      "text": "Yes. You can play the whole game free, with no account and no payment. Membership (Cloud Saves, the Scout and hosting online games) is optional."
      }
     },
     {
@@ -96,7 +96,7 @@
      "name": "Can I play with friends online?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Yes. Host a game and share the link or the code, or join with a link or a code."
+      "text": "Yes. Anyone can join a game with a link or a code. Hosting a game is part of Membership (Club Legends first)."
      }
     },
     {
@@ -294,8 +294,8 @@
   /* The boxes over the game: start, progress, errors. */
   #overlay { position: absolute; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px;
     background: radial-gradient(ellipse at center, rgba(11, 13, 16, .82), rgba(11, 13, 16, .96)); overflow: auto; }
-  /* About and the questions (static text for search engines and AI assistants, below the box of the loader; loader.js drawOverlay keeps it). */
-  #overlay:has(> #about) { grid-template-rows: minmax(max-content, 100%) auto; }
+  /* About and the questions (static text for search engines and AI assistants: the second row, below the overlay's height, so the box stays centred; loader.js drawOverlay keeps it). */
+  #overlay:has(> #about) { grid-template-rows: minmax(100%, auto) auto; }
   #about { max-width: 540px; width: 100%; margin: 28px auto 12px; color: var(--muted); font-size: 13px; line-height: 1.55; user-select: text; -webkit-user-select: text; }
   #about h1 { font-size: 16px; margin: 0 0 8px; color: var(--text); }
   #about h2 { font-size: 14px; margin: 18px 0 4px; color: var(--text); }
@@ -1220,17 +1220,17 @@
     <section id="about" aria-labelledby="about-title">
       <h1 id="about-title" data-t>Play Championship Manager 01/02 free in your browser</h1>
       <p data-t>CM 01/02 in the Browser runs the original Championship Manager 01/02, in its Bosman Edition, in your browser. It is free, and there is nothing to install: open the page and press Start the game.</p>
-      <p data-t>Your saved games stay in this browser, and members can keep them in Cloud Saves. You can play online with friends by link or code. The page speaks ten languages and works on phones.</p>
+      <p data-t>Your saved games stay in this browser, and members can keep them in Cloud Saves. Anyone can join an online game with a link or a code; hosting a game is part of Membership. The page speaks ten languages and works on phones.</p>
       <p data-t>This is an unofficial fan project that plays the original 01/02 game. It is not official, and it is not made or endorsed by the makers or publishers of the game.</p>
       <h2 data-t>Questions and answers</h2>
       <h3 data-t>Is CM 01/02 in the Browser free?</h3>
-      <p data-t>Yes. You can play the whole game free, with no account and no payment. Membership (Cloud Saves and the Scout) is optional.</p>
+      <p data-t>Yes. You can play the whole game free, with no account and no payment. Membership (Cloud Saves, the Scout and hosting online games) is optional.</p>
       <h3 data-t>Do I need to install anything?</h3>
       <p data-t>No. Open the page and press Start the game. The game files load once, then the game runs in your browser tab, on your device.</p>
       <h3 data-t>Where are my saved games kept?</h3>
       <p data-t>In your browser. Saved games lets you download them, and members can also keep them in Cloud Saves to play on another device.</p>
       <h3 data-t>Can I play with friends online?</h3>
-      <p data-t>Yes. Host a game and share the link or the code, or join with a link or a code.</p>
+      <p data-t>Yes. Anyone can join a game with a link or a code. Hosting a game is part of Membership (Club Legends first).</p>
       <h3 data-t>Does it work on a phone?</h3>
       <p data-t>Yes. It has touch controls and works on phones and tablets.</p>
       <h3 data-t>Which languages does it speak?</h3>
