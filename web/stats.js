@@ -6,6 +6,11 @@
 // cm0102-anon): no name, no email and no IP address go with it; a signed-in account goes as the account. Error reports
 // (a stop of the game) go with the last lines of the engine log, a few per visit.
 //
+// For the admin page's insights (insights.mjs), with the same beats and the same consent, nothing more stored here: how
+// many times this visit opened each feature (a click on its button: usage.js), whether a game was in play, and where
+// the visit came from (the site before as its host name only, and utm_source: usage.js sourceOf). The server keeps the
+// source of a person's first visit only.
+//
 // Consent. With the server's opt-in mode (the default) nothing is sent and no id is stored until the player allows it:
 // the page asks once (needsChoice, the consent card of loader.js), and the answer stays in localStorage cm0102-stats
 // (on or off). No thanks sends only that answer, with no id, so the admin page can tell how many say no. Turning them
@@ -15,6 +20,7 @@
 
 const BEAT = 60000, TICK = 5000, IDLE = 5 * 60000, MAX_REPORTS = 3;
 import { withoutNames } from './redact.js';
+import { FEATURE_OF_ID, sourceOf } from './usage.js';
 
 const ANON_KEY = 'cm0102-anon', CHOICE_KEY = 'cm0102-stats';
 
@@ -27,6 +33,9 @@ const post = (path, body, keepalive = false) => fetch(path, {
   method: 'POST', credentials: 'same-origin', keepalive,
   headers: { 'content-type': 'application/json', 'x-cm': '1' }, body: JSON.stringify(body),
 });
+
+// Where this visit came from: read at the start, before the page changes its address.
+const SOURCE = (() => { try { return sourceOf(document.referrer, location.search, location.host); } catch { return {}; } })();
 
 let visitChoice = null;                              // the answer of this visit, when localStorage keeps none
 let answerChanged = () => {};                        // startStats: drops the play time counted, once they are off
@@ -72,10 +81,10 @@ export function setStatsAllowed(on, { tell = false } = {}) {
 // info: files.json; state(): { saves, older, sets } as { n, bytes }; extra(): { engine, vault, cloud }; isRunning().
 // inPlay(): the path of the save the game has in play (report.js, watchSaveInPlay), or null: its name goes with a report,
 // only when signedIn() (an account: the support route can use it only then, and the privacy page says so; review C40).
-export function startStats({ info, state, extra = () => ({}), isRunning = () => true, inPlay = () => null, signedIn = () => false, names = () => [], log = () => {} }) {
+export function startStats({ info, state, extra = () => ({}), isRunning = () => true, inGame = () => false, inPlay = () => null, signedIn = () => false, names = () => [], log = () => {} }) {
   const mode = info?.stats?.mode ?? null;
   const session = uuid();
-  let played = 0, lastInput = Date.now(), reports = 0;
+  let played = 0, lastInput = Date.now(), reports = 0, game = false, uses = {};
   // The browser's id: made only once the statistics are allowed.
   const anonId = () => {
     let anon = get(ANON_KEY);
@@ -84,23 +93,39 @@ export function startStats({ info, state, extra = () => ({}), isRunning = () => 
   };
   const seen = () => { lastInput = Date.now(); };
   for (const t of ['pointerdown', 'keydown', 'touchstart', 'wheel']) addEventListener(t, seen, { capture: true, passive: true });
+  // A click on a feature's button (or in it): one open of the feature, counted only while the statistics are on.
+  addEventListener('click', (e) => {
+    if (!statsCounted(mode)) return;
+    for (let el = e.target, i = 0; el && i < 6; el = el.parentElement, i++) {
+      const f = FEATURE_OF_ID[el.id];
+      if (f) { uses[f] = (uses[f] ?? 0) + 1; return; }
+    }
+  }, { capture: true, passive: true });
 
   async function beat(keepalive = false) {
     if (!statsCounted(mode)) { played = 0; return; }
-    const seconds = played;
+    const seconds = played, sentUses = uses;
+    uses = {};
     let s = null;
     try { s = state(); } catch { /* the folder is not there yet */ }
     try {
       // The browser's id only with the browser's yes: an account counted on its own answer goes without one.
-      const r = await post('/api/stats/beat', { ...(statsAllowed(mode) ? { anon: anonId() } : {}), session, seconds, state: s, lang: navigator.language, ...extra() }, keepalive);
+      const r = await post('/api/stats/beat', { ...(statsAllowed(mode) ? { anon: anonId() } : {}), session, seconds, state: s, lang: navigator.language, src: SOURCE,
+        ...(game ? { game } : {}), ...(Object.keys(sentUses).length ? { uses: sentUses } : {}), ...extra() }, keepalive);
       if (r.ok) played = Math.max(0, played - seconds);
-    } catch { /* offline: the seconds go with the next one */ }
+      else back(sentUses);
+    } catch { back(sentUses); /* offline: the seconds and the opens go with the next one */ }
+  }
+  function back(sentUses) {
+    if (!statsCounted(mode)) return;
+    for (const [f, n] of Object.entries(sentUses)) uses[f] = (uses[f] ?? 0) + n;
   }
 
   // Play time counts only while the statistics are on; turning them off drops what was counted and not sent yet.
-  answerChanged = () => { if (!statsCounted(mode)) played = 0; };
+  answerChanged = () => { if (!statsCounted(mode)) { played = 0; uses = {}; game = false; } };
   setInterval(() => {
     if (!statsCounted(mode)) { played = 0; return; }
+    try { if (inGame()) game = true; } catch { /* no engine yet */ }
     if (isRunning() && document.visibilityState === 'visible' && Date.now() - lastInput < IDLE) played += TICK / 1000;
   }, TICK);
   setInterval(() => beat(), BEAT);
