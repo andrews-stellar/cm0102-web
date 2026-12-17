@@ -40,8 +40,8 @@ test('the endpoint takes a real-shaped Chrome crash report, keeps only what it m
     const { key, release, ...kept } = c;
     assert.match(key, /^\d+-[0-9a-f]{8}$/);
     assert.match(release, /^[0-9a-f]{12}$|^[\w.-]+\+[0-9a-f]{10}$/, 'this server\'s release');
-    assert.deepEqual(kept, { at: '2026-12-17T09:59:58.000Z', type: 'crash', reason: 'oom', path: '/', browser: 'Chrome 143 · Android', engine: 'asyncify' },
-      'the type, the reason, the path (no query), browser and system, when, the engine; nothing else');
+    assert.deepEqual(kept, { at: '2026-12-17T09:59:58.000Z', type: 'crash', reason: 'oom', path: '/', browser: 'Chrome 143 · Android', engine: 'asyncify', visibility: 'visible' },
+      'the type, the reason, the path (no query), browser and system, when, the engine, whether the tab was on screen; nothing else');
     assert.ok(!JSON.stringify(stats.data.crashes).includes('fresh'), 'no query');
     // The other two types; an intervention keeps its id as the reason.
     assert.equal((await post(base, [{ type: 'intervention', age: 0, url: 'https://cm0102.app/', user_agent: WINDOWS, body: { id: 'HeavyAdIntervention', message: 'x', sourceFile: 'https://cm0102.app/loader.js' } },
@@ -180,4 +180,28 @@ test('C182: one address over several hours: at most 30 crashes a day; the others
   t.now = Date.parse('2026-12-18T00:01:00Z');
   assert.deepEqual(await s.crash([chromeCrash({ age: 0 })], null, 'busy'), { taken: 1 }, 'the next day: the busy address again');
   assert.ok(!JSON.stringify(s.data).includes('busy'), 'the address is not kept');
+});
+
+// The owner, 17 December 2026: keep whether the tab was on screen (the crash body's visibility_state), only
+// 'visible' or 'hidden'; the admin page's line says it.
+test('visibility_state: visible or hidden kept, anything else dropped; the admin line says it', async () => {
+  const t = { now: Date.parse('2026-12-17T10:00:00Z') };
+  const s = createStats({ now: () => t.now });
+  await s.crash([chromeCrash({ age: 0, body: { reason: 'oom', visibility_state: 'hidden' } })], null, 'a');
+  assert.equal(s.data.crashes[0].visibility, 'hidden');
+  await s.crash([chromeCrash({ age: 0, body: { reason: 'oom', visibility_state: 'prerender<b>' } })], null, 'b');
+  assert.ok(!('visibility' in s.data.crashes[0]), 'an unknown value: dropped');
+  await s.crash([chromeCrash({ age: 0, body: { reason: 'oom' } })], null, 'c');
+  assert.ok(!('visibility' in s.data.crashes[0]), 'none: none');
+  // The join carries it to the sudden stop.
+  t.now += 60e3;
+  await s.report({ anon: A, message: 'sudden stop', where: 'sudden stop', log: ['page: the last visit was last alive 1 min ago, 5 min after it began loading; its last log lines:'] }, null, WINDOWS);
+  s.data.crashes.length = 0;
+  await s.crash([chromeCrash({ age: 60e3, user_agent: WINDOWS, body: { reason: 'unresponsive', visibility_state: 'visible' } })], null, 'd');
+  const [stop] = await s.errorsList();
+  assert.deepEqual([stop.chrome, stop.chromeVisibility], ['unresponsive', 'visible']);
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../admin.html', import.meta.url), 'utf8');
+  assert.match(html, /the tab was on screen/);
+  assert.match(html, /the tab was in the background/);
 });
