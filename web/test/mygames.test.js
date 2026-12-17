@@ -45,7 +45,7 @@ test('My games: a hosted career is listed with what the game shows, never its to
     const [row, ...rest] = h.myGames().hosted;
     assert.equal(rest.length, 0);
     assert.deepEqual({ ...row }, { key: 'Sunday League|3.9.68', name: 'Sunday League', database: '3.9.68',
-      clubs: ['Arsenal', 'Spurs'], season: 2001, day: '2001-07-14', at: 5000, code, listed: false, live: true });
+      clubs: ['Arsenal', 'Spurs'], season: 2001, day: '2001-07-14', at: 5000, code, listed: false, career: '', live: true });
     assert.ok(!JSON.stringify(h.myGames()).includes(h.lobbyState().token), 'no host token');
     assert.ok(!storage.m.get('cm0102-online-codes').includes('Matt Smith'), 'the host computer\'s name is not stored');
     h.relayHostStop(true);
@@ -122,4 +122,24 @@ test('My games: storage denied or broken never throws (C171)', () => {
     p.forgetGame('joined', 'ABCDEFGH');
     assert.equal(p.hostAgainCode('x|y', true), 'new');
   }
+});
+
+test('My games, Host again: the career\'s save file name is kept when the online save names it (reloadpause.js), for the walk', async () => {
+  const s = await setup();
+  try {
+    const storage = memoryStorage();
+    const { h } = await host(s, { storage });
+    assert.equal(h.myGames().hosted[0].career, '', 'not known before an online save');
+    h.onlineSaved(false, null);
+    assert.equal(h.myGames().hosted[0].career, '');
+    h.onlineSaved(true, { online: 'Sunday 01 (online)', career: 'Sunday 01' });
+    assert.equal(h.myGames().hosted[0].career, 'Sunday 01');
+    h.relayHostStop(true);
+    h.lobbyClose();
+    await new Promise((r) => setTimeout(r, 100));
+    const again = await host(s, { storage }, { gameId: 'save-web-0003' });
+    assert.equal(again.h.myGames().hosted[0].career, 'Sunday 01', 'a new hosting of the career keeps it');
+    again.h.onlineSaved(true, { career: '../x' });
+    assert.equal(again.h.myGames().hosted[0].career, 'Sunday 01', 'a name with a path is not taken');
+  } finally { s.stop(); }
 });

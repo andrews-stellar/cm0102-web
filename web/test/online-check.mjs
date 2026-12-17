@@ -487,6 +487,89 @@ try {
   check('My games, open to everyone: the rows, no badge', mOpen.hosted === 2 && mOpen.joined === 2 && !mOpen.badge);
   check('My games: no page errors', [mLegend, mOpen].every((r) => !r.errors.length), [mLegend, mOpen].flatMap((r) => r.errors).join('; '));
   if (SHOTS) await myGames(who('legend', EARLY_MINE, true), { shotName: 'mine-phone', viewport: { width: 390, height: 844 }, act: true });
+  // My games, Host again in one click (reloadpause.js restoreNetworkGame, the engine's Restore Network Game walk): with
+  // the career's save file name known (the online save named it), Host again starts the walk; a game in play is closed
+  // first as Play does (asked, Restart Game, then the walk); the walk's refusals and ends in plain words. Without the
+  // file name, or with an engine that has no walk, the guided steps as before. The engine's walk is played here.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+    await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(who('legend', EARLY_MINE, true)) }));
+    await ctx.route('https://online.example.com/**', (r) => r.abort());
+    const p = await ctx.newPage();
+    const errors = [];
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(site.BASE);
+    await p.evaluate(() => {
+      localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31');
+      localStorage.setItem('cm0102-online-codes', JSON.stringify({
+        'Sunday League|3.9.68': { code: 'H4ST8RZQ', token: 't1', listed: false, name: 'Sunday League', database: '3.9.68', clubs: ['Arsenal'], season: 2001, day: '2001-10-20', at: 2 },
+        'Cup Nights|3.9.68': { code: 'C2PN7GHT', token: 't2', listed: false, name: 'Cup Nights', database: '3.9.68', clubs: ['Leeds'], season: 2002, day: '2003-01-04', at: 1, career: 'Cup 02' } }));
+    });
+    await p.reload();
+    await p.getByRole('button', { name: 'Got it' }).click({ timeout: 8000 }).catch(() => {});
+    await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+    if (await p.locator('#go').isVisible().catch(() => false)) await p.click('#go');
+    await p.waitForFunction(() => window.__fake && window.Module, null, { timeout: 30000 });
+    await p.waitForTimeout(800);
+    await p.evaluate(() => {
+      document.getElementById('whatsnew')?.close?.();
+      const M = window.Module, ccall = M.ccall;
+      Object.assign(window, { __walks: [], __walkAnswer: -1, __inGame: false, __restarted: 0 });
+      M._rt_web_play_network = () => 0;
+      M._rt_web_in_game = () => (window.__inGame ? 1 : 0);
+      M.rtRestart = () => { window.__restarted++; };
+      M.ccall = (n, r, t, a) => (n === 'rt_web_play_network' ? (window.__walks.push(a), window.__walkAnswer) : ccall?.(n, r, t, a));
+    });
+    if (!(await p.locator('#online[open]').count())) await p.click('#online-open');
+    await p.click('#online-tab-mine');
+    await p.waitForTimeout(300);
+    const row = (i) => p.locator('#mine-hosted .mine-game').nth(i).evaluate((e) => e.textContent.replace(/\s+/g, ' '));
+    const reopen = async () => { if (!(await p.locator('#online[open]').count())) { await p.click('#online-open'); await p.click('#online-tab-mine'); await p.waitForTimeout(300); } };
+    const walks = () => p.evaluate(() => JSON.stringify(window.__walks));
+    await p.click('#mine-again-1');
+    await p.waitForTimeout(300);
+    const started = { walks: await walks(), row: await row(1), closed: !(await p.locator('#online[open]').count()) };
+    await p.evaluate(() => window.Module.rtResume?.(9));
+    await p.waitForTimeout(300);
+    const noSave = await row(1);
+    await p.evaluate(() => { window.__walkAnswer = 8; });
+    await reopen();
+    await p.click('#mine-again-1');
+    await p.waitForTimeout(300);
+    const busy = await row(1);
+    await p.evaluate(() => { window.__walkAnswer = -1; window.__walks = []; window.__inGame = true; });
+    let asked = '';
+    p.once('dialog', (d) => { asked = d.message(); d.accept(); });
+    await reopen();
+    await p.click('#mine-again-1');
+    await p.waitForTimeout(500);
+    const inGame = { asked, restarted: await p.evaluate(() => window.__restarted), walks: await walks() };
+    await p.evaluate(() => { window.__inGame = false; });
+    await p.waitForTimeout(2500);
+    inGame.after = await walks();
+    if (SHOTS) { await reopen(); await p.screenshot({ path: resolve(SHOTS, 'online-host-again-walk.png') }); }
+    await p.evaluate(() => { window.__walks = []; });
+    await reopen();
+    await p.click('#mine-again-0');
+    await p.waitForTimeout(300);
+    const guided = { row: await row(0), walks: await walks() };
+    await p.evaluate(() => { delete window.Module._rt_web_play_network; window.__walks = []; });
+    await p.click('#mine-again-1');
+    await p.waitForTimeout(300);
+    const noWalk = { row: await row(1), walks: await walks() };
+    await ctx.close();
+    check('Host again, one click: the walk restores the career\'s save as a network game (file name and game name), and the window closes for the game',
+      started.walks === '[["Cup 02","Cup Nights"]]' && /Opening Cup Nights/.test(started.row) && started.closed, `${started.walks} / ${started.closed} / ${started.row}`);
+    check('Host again: C170\'s line about the code stays beside the walk', /link and code stay the same/.test(started.row));
+    check('Host again: the walk finds no save (9): plain words, and the steps to do it by hand',
+      /Cup 02 \(online\)\.sav nor Cup 02\.sav/.test(noSave) && /Restore Network Game, choose Cup Nights/.test(noSave), noSave);
+    check('Host again: another save is opening (8): plain words', /another save is opening/.test(busy), busy);
+    check('Host again with a game in play: asked first, Restart Game, then the walk once the start screen is back (as Play)',
+      /game in play closes/.test(inGame.asked) && inGame.restarted === 1 && inGame.walks === '[]' && inGame.after === '[["Cup 02","Cup Nights"]]', JSON.stringify(inGame));
+    check('Host again with no save file name known: the guided steps, no walk', guided.walks === '[]' && /Restore Network Game, choose Sunday League/.test(guided.row), guided.row);
+    check('Host again on an engine with no walk: the guided steps', noWalk.walks === '[]' && /Restore Network Game, choose Cup Nights/.test(noWalk.row), noWalk.row);
+    check('Host again: no page errors', !errors.length, errors.join('; '));
+  }
   // Settings has no Online tab: the bar's Online button is the one place (the owner, 16 December 2026).
   {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
