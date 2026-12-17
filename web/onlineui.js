@@ -214,14 +214,20 @@ export function mountOnlineUi({ online, account, joinCode = '', backTo = null, b
     const plain = plainAllowed()
       ? `<p class="row"><label class="check"><input type="checkbox" id="online-plain"${plainPc ? ' checked' : ''}> <span>${esc(t('Friends on the PC game may join'))}</span></label>
           ${earlyState(me(), PLAIN_KEY) === 'early' ? badgeHtml() : ''}</p>
-         <p class="small">${esc(pcInfo && pcState() !== 'locked' && plainPc ? t('For friends who play the standard PC game (3.9.68). Untested with real 3.9.68.')
-           : t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>
-         ${pcHostHtml()}
+         <div id="online-pc-extra">${pcExtraHtml()}</div>
          ${linkHref ? `<p class="small"><a id="online-link-download" href="${linkHref}"${linkHref === LINK_DOWNLOAD ? ' download' : ' target="_blank" rel="noopener"'}>${esc(t('Download CM01/02.app Link for Windows'))}</a></p>` : ''}`
       : '';
     const phoneIntro = phone ? `<p class="small">${esc(t('Hosting from a phone is an experiment. Your friends play while this page stays open on your phone.'))}</p>` : '';
     return `<h3>${esc(t('Host a game'))}${early}${experimental}</h3>${phoneIntro}${status}
       <p class="small">${esc(t('A game password is set in the game: Bosman Edition Options, Network tab.'))}</p>${info.state === 2 && info.code ? '' : listHtml()}${plain}`;
+  }
+
+  // The lines under "Friends on the PC game may join": drawn again alone when the box changes (the rest of the panel,
+  // the nickname and the Open games options included, stays as it is).
+  function pcExtraHtml() {
+    return `<p class="small">${esc(pcInfo && pcState() !== 'locked' && plainPc ? t('For friends who play the standard PC game (3.9.68). Untested with real 3.9.68.')
+      : t('For friends who play the standard PC game (3.9.68). They need CM01/02.app Link for Windows. Untested with real 3.9.68.'))}</p>
+         ${pcHostHtml()}`;
   }
 
   // What a PC friend does with no download (online-pc-address): the address, then the code. Its locked line where it is
@@ -548,6 +554,8 @@ export function mountOnlineUi({ online, account, joinCode = '', backTo = null, b
       plainPc = e.target.checked;
       try { storage?.setItem(PLAIN_STORE, plainPc ? '1' : '0'); } catch { /* no storage */ }
       apply();
+      const extra = $('online-pc-extra');
+      if (extra) extra.innerHTML = pcExtraHtml();
     });
     const go = () => {
       const code = String($('online-code').value).trim().toUpperCase();
