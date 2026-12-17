@@ -532,3 +532,19 @@ test('the version a page sends: the version of online play, else the site\'s rel
   assert.equal(onlineVersion({}), '');
   assert.equal(onlineVersion(null), '');
 });
+
+// An invite is used once (invitenote.js): the engine's take tells the page, which takes its note off; nothing else does.
+test('takeLink tells the page when the engine takes the invite, once', () => {
+  let taken = 0;
+  const o = createOnline({ base: 'https://lobby.example', version: 'v', log: () => {} });
+  o.configure({ enabled: true, onInviteTaken: () => { taken++; } });
+  assert.equal(o.takeLink(), '');
+  assert.equal(taken, 0, 'no invite: nothing taken');
+  assert.ok(o.invite('6YGSZ9AB'));
+  assert.equal(o.takeLink(), 'cm0102://join/6YGSZ9AB/');
+  assert.equal(o.takeLink(), '');
+  assert.equal(taken, 1);
+  o.configure({ onInviteTaken: () => { throw new Error('the page'); } });
+  o.invite('6YGSZ9AB');
+  assert.equal(o.takeLink(), 'cm0102://join/6YGSZ9AB/', 'a throwing page does not lose the link');
+});

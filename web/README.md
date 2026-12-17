@@ -2353,7 +2353,11 @@ them and sends clicks. In the browser the network under it is new:
   check. "Friends on the PC game may join" (`online-plain-pc`, the same rules) lets friends on the standard PC game join
   through CM01/02.app Link (untested with real 3.9.68). A friend's invite is `?join=<code>`: a card says how to join
   from the standard PC game instead (the app's download, and what Windows SmartScreen shows), and the game walks its own
-  screens to the game (Network Play, Join Network Game, the game's row); the game list holds only that game. A friend
+  screens to the game (Network Play, Join Network Game, the game's row); the game list holds only that game. An invite
+  is used once (`invitenote.js`; the owner, 17 December 2026: an old invite came back on every load of an app window,
+  "Unable To Join"): the page takes `join` and `via` out of its address as it starts, a restart before the engine takes
+  the invite (the memory reload, the reload for a newer release) finds it in a note in the tab's storage (10 minutes at
+  most, taken off when the engine takes it), and the hop and a new tab pass it on in their address. A friend
   whose host switched apps sees "The host has paused the game". A host with an open game is asked before the page
   closes.
 - **CM01/02.app Link's download** (`linkdownload.mjs`, `GET /download/link-windows`; the owner, 15 December 2026):

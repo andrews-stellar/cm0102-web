@@ -151,6 +151,10 @@ try {
   await firstStart(friend);
   await until(() => gameOf()?.managers?.length === 1, 120000, 'the friend is connected through the relay');
   const friendToasts = await toastsOf(friend);
+  // The invite's address: the page takes ?join= out of it as it starts (invitenote.js, an invite is used once), so every
+  // address the friend's page went to is kept here.
+  const friendUrls = [];
+  friend.page.on('framenavigated', (f) => { if (f === friend.page.mainFrame()) friendUrls.push(f.url()); });
 
   // ---- the host's page reloads ----
   await host.page.reload();
@@ -171,7 +175,7 @@ try {
 
   // ---- the friend's page joins again by itself ----
   await until(() => friendToasts.some((t) => /The host is back: joining the game again/.test(t)), 120000, 'the friend\'s page says it joins again');
-  await until(() => /[?&]join=/.test(friend.page.url()), 60000, 'the friend\'s page loads the invite');
+  await until(() => friendUrls.some((u) => /[?&]join=/.test(u)), 60000, 'the friend\'s page loads the invite');
   await until(() => gameOf()?.managers?.length === 1, 400000, 'the friend is connected again');
   await shot(friend, '6-rejoined');
 } finally {

@@ -122,6 +122,35 @@ try {
     check('a running game: No keeps the page and its game', p.url() === before && await p.evaluate(() => Boolean(window.__fake)));
     await ctx.close();
   }
+  // An invite is used once (invitenote.js; the owner, 17 December 2026: an old ?join= came back on every load of an app
+  // window, "Unable To Join"). The address loses join and via at once; a reload before the engine takes the invite
+  // keeps it (the tab's note); once the engine took it, a reload starts normally.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 } });
+    await ctx.route('**/api/me', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(ME.freeOpen) }));
+    await ctx.addInitScript(() => { localStorage.setItem('cm0102-tour-seen', '1'); localStorage.setItem('cm0102-news-seen', '9999-12-31'); });
+    const p = await ctx.newPage();
+    const card = async () => { await p.waitForSelector('#settings-open'); await p.waitForTimeout(800); return p.isVisible('#online-invite'); };
+    await p.goto(`${site.BASE}/?x=1&join=K7M2Q9RT&via=open#here`);
+    const first = await card();
+    const u = new URL(p.url());
+    check('an invite link: the card shows', first);
+    check('an invite link: the address loses join and via, keeps the rest and the hash',
+      !u.searchParams.has('join') && !u.searchParams.has('via') && u.searchParams.get('x') === '1' && u.hash === '#here', p.url());
+    await p.reload();
+    check('a reload before the engine took the invite keeps it (the card again)', await card());
+    await p.getByRole('button', { name: 'Got it' }).click({ timeout: 3000 }).catch(() => {});
+    await p.waitForFunction(() => document.getElementById('go')?.offsetParent || window.__fake, null, { timeout: 30000 });
+    if (await p.locator('#go').isVisible().catch(() => false)) await p.click('#go');
+    await p.waitForFunction(() => window.__fake && window.Module?.cmOnline, null, { timeout: 30000 });
+    const link = await p.evaluate(() => window.Module.cmOnline.takeLink());
+    check('the engine takes the invite of the note', link === 'cm0102://join/K7M2Q9RT/', link);
+    await p.reload();
+    const again = await card();
+    check('after the engine took it, a reload does not invite: no card, nothing to take', !again
+      && await p.evaluate(() => (window.Module?.cmOnline?.takeLink?.() ?? '') === '') && !/join=/.test(p.url()), p.url());
+    await ctx.close();
+  }
   check('a friend\'s invite: the download is the site\'s own /download/link-windows', invited.inviteHref === '/download/link-windows', String(invited.inviteHref));
   check('Settings, Online: "Download CM01/02.app Link for Windows" next to the PC option, from /download/link-windows',
     legend.tabHref === '/download/link-windows' && /Download CM01\/02\.app Link for Windows/.test(legend.text), String(legend.tabHref));

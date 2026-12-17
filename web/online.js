@@ -655,7 +655,13 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     version: () => cfg.version,
     // The words of a join refused for another version, in the page's language (loader.js); the engine draws them.
     versionLine: () => String(cfg.versionLine() || VERSION_LINE),
-    takeLink() { if (!self.enabled()) return ''; const l = cfg.pendingLink; cfg.pendingLink = ''; return l; },   // waits for the account
+    // waits for the account. The invite taken: the page's note of it goes (invitenote.js: an invite is used once).
+    takeLink() {
+      if (!self.enabled()) return '';
+      const l = cfg.pendingLink; cfg.pendingLink = '';
+      if (l) { try { cfg.onInviteTaken?.(); } catch { /* the page's own */ } }
+      return l;
+    },
 
     lobbyHost(json) {
       let g;
