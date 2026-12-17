@@ -307,6 +307,7 @@
   </div>
 
   <div class="view" id="view-errors">
+    <div class="panel" id="crash-panel" hidden><h2>Chrome's crash reports <span class="spacer"></span><span class="small muted">the last 30 days, sent by the browser itself</span></h2><div class="small" id="crash-counts"></div></div>
     <div class="panel" id="groups-panel"><h2>Messages that come most <span class="spacer"></span><span class="small muted" id="groups-note"></span></h2><div class="groups" id="groups"></div></div>
     <div class="panel">
       <div class="tools">
@@ -1032,8 +1033,18 @@ $('reports').onclick = (e) => {
 };
 let shownGroups = [];
 
+// What Chrome said of a tab it closed (stats.mjs crash: a crash report's reason, or an intervention's id). Under a
+// sudden stop it is a match by browser and time (stats.mjs crashOfStops), so it is worded as one (review C184).
+const CHROME_SAID = { oom: 'out of memory', unresponsive: 'the page was unresponsive', none: 'it crashed, no reason given' };
+const crashLabel = (g) => (g.type === 'crash' ? (CHROME_SAID[g.reason ?? 'none'] ?? g.reason) : `${g.type}${g.reason ? `: ${g.reason}` : ''}`);
+function renderCrashes() {
+  const list = data.crashes ?? [];
+  $('crash-panel').hidden = !list.length;
+  setHtml($('crash-counts'), list.map((g) => `<span data-crash-count="${esc(g.type)}:${esc(g.reason ?? '')}">${esc(g.type === 'crash' ? `Crash, ${crashLabel(g)}` : crashLabel(g))} <b>×${num(g.n)}</b></span>`).join(' · '));
+}
 function renderErrors() {
   if (!data) return;
+  renderCrashes();
   const all = data.reports;
   // The messages that come most among the reports of the chosen state (Open at first): a fixed one leaves the list.
   const inState = all.filter((r) => errState.state === 'all' || (r.state ?? 'open') === errState.state);
@@ -1068,6 +1079,8 @@ function renderErrors() {
     return [[r.key, `<tr class="rep"><td class="pick"><input type="checkbox" data-pick="${esc(r.key)}" aria-label="Select this report"></td><td class="when" data-label="" title="${esc(when(r.at))}">${esc(ago(r.at))}<div class="small muted">${esc(when(r.at))}</div></td>
       <td data-label="From"><button class="linkish small" data-who="${esc(emailOf(r.id) ?? r.id)}" title="Find in People">${esc(whoOf(r.id))}</button></td>
       <td class="message">${r.sent ? '<span class="tag sent">Sent by the player</span>' : ''}<a href="#" data-report="${i}">${esc(r.message)}</a>${
+        r.chrome ? `<div class="small" data-chrome-said title="Matched by browser and time, not by the visit: it may be another player's tab">A Chrome crash on the same browser near that time: ${esc(CHROME_SAID[r.chrome] ?? r.chrome)}${
+          r.chromeVisibility === 'visible' ? ', the tab was on screen' : r.chromeVisibility === 'hidden' ? ', the tab was in the background' : ''}</div>` : ''}${
         r.note ? `<div class="note">“${esc(r.note)}”</div>` : ''}${r.save ? `<div class="small">Save: ${esc(r.save.name)} (${mb(r.save.rawSize ?? r.save.size)})</div>` : ''}${
         r.answer ? `<div class="answered" data-answered="${i}"><span class="small muted">Answered ${esc(ago(r.answer.at))} · ${r.answer.seen ? 'seen' : 'not seen yet'}:</span> ${esc(r.answer.text)}</div>` : ''}</td>
       <td class="small muted" data-label="">${esc(r.browser)}<div>${esc(r.engine)}</div>${r.channel === 'preview' ? `<div><span class="warn" data-preview-tag>Preview ${esc(r.game ?? '')}</span></div>` : ''}</td>
