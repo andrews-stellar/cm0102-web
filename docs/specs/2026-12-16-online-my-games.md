@@ -50,7 +50,11 @@ So this branch builds Host again in two steps:
    will get: the same code (friends' old link works), or, by C170, a new one when the code was in Open games and
    "List my game in Open games" is off. While a game is running, it says to save and Restart Game first (the existing
    Host and join line). When the hosting opens, the row shows the live code (it is the same record).
-2. **With the walk (after D3):** Host again calls the shared restore walk with the game's name (one call, the page's
+2. **With the walk (built 17 December 2026, `claude/online-my-games-host-again`):** for a career whose save file name
+   the online save gave (reload-pause's save every 5 minutes, `onlineSaved` files.career, kept in its record), Host
+   again calls `restoreNetworkGame({ module, career, game })`; a game in play is closed first as Play does; refusals
+   and ends in plain words (3, 8, 9; others: do it by hand). Without the file name or the walk: the steps (step 1).
+   The original plan for this step: Host again calls the shared restore walk with the game's name (one call, the page's
    half only: `Module.cmOnline` gains nothing here; the walk's entry point is the reload-pause build's).
 
 ## Where it is stored

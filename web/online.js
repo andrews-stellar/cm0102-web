@@ -107,7 +107,8 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     const all = storedCodes();
     const was = all[careerKey(g)];
     delete all[careerKey(g)];
-    all[careerKey(g)] = { code, token, listed: listed ?? (was?.code === code && Boolean(was?.listed)), ...shown(g), at: now() };
+    all[careerKey(g)] = { code, token, listed: listed ?? (was?.code === code && Boolean(was?.listed)), ...shown(g), at: now(),
+      ...(typeof was?.career === 'string' && was.career ? { career: was.career } : {}) };
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - CODES_KEPT))) delete all[k];
     try { storage?.setItem(CODES_STORE, JSON.stringify(all)); } catch { /* no storage */ }
@@ -122,6 +123,14 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     const all = storedCodes(), r = all[careerKey(g)];
     if (!r || r.code !== host.code) return;
     Object.assign(r, shown(g), { at: now() });
+    try { storage?.setItem(CODES_STORE, JSON.stringify(all)); } catch { /* no storage */ }
+  }
+  // The career's save file name (without .sav), as the engine's online save names it (net_session.c): a plain name only.
+  function keepCareer(g, career) {
+    if (typeof career !== 'string' || !career || career.length > 64 || /[\\/:*?"<>|]/.test(career)) return;
+    const all = storedCodes(), r = all[careerKey(g)];
+    if (!r || typeof r !== 'object' || r.career === career) return;
+    r.career = career;
     try { storage?.setItem(CODES_STORE, JSON.stringify(all)); } catch { /* no storage */ }
   }
   function storedJoined() {
@@ -603,7 +612,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       const order = (a, b) => (b.at || 0) - (a.at || 0);
       const hosted = Object.entries(storedCodes() ?? {}).filter(([, r]) => valid(r) && !r.hidden).map(([key, r]) => ({ key, ...shown(r ?? {}),
         clubs: Array.isArray(r.clubs) ? r.clubs.filter((c) => typeof c === 'string') : [], season: Number.isInteger(r.season) ? r.season : 0,
-        at: Number(r.at) || 0, code: r.code, listed: Boolean(r.listed), live: host.state === STATE.OPEN && !host.closed && host.code === r.code })).sort(order);
+        at: Number(r.at) || 0, code: r.code, listed: Boolean(r.listed), career: text(r.career), live: host.state === STATE.OPEN && !host.closed && host.code === r.code })).sort(order);
       const joined = Object.entries(storedJoined()).filter(([code, r]) => CODE_RE.test(code) && r && typeof r === 'object').map(([code, r]) => ({ code,
         ...shown({ ...r, humanClubs: r.clubs }), at: Number(r.at) || 0 })).sort(order);
       return { hosted, joined };
@@ -753,7 +762,11 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     // files: { online, career }, the file names without .sav, when it saved.
     askOnlineSave() { onlineSaveAsk = true; },
     takeOnlineSaveAsk() { const a = onlineSaveAsk; onlineSaveAsk = false; return a; },
-    onlineSaved(saved, files = null) { try { cfg.onOnlineSaved(Boolean(saved), files); } catch { /* the page's own */ } },
+    onlineSaved(saved, files = null) {
+      // My games' Host again (restoreNetworkGame) needs the career's save file name: the online save names it.
+      if (saved && host.game && !host.closed) keepCareer(host.game, files?.career);
+      try { cfg.onOnlineSaved(Boolean(saved), files); } catch { /* the page's own */ }
+    },
     relayTake() { const l = relay.incoming.shift(); return l && !l.ended ? { link: l.id, ch: l.ch } : null; },
 
     joinStart(code, version, name, password) {

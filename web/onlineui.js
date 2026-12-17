@@ -321,13 +321,71 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
   const playedText = (at) => (at ? t('Last played {date}', { date: new Date(at).toLocaleDateString(language() || 'en', { day: 'numeric', month: 'short', year: 'numeric' }) }) : '');
   const seasonLine = (g) => (g.season ? t('{database}, season {season}, {date}', { database: g.database,
     season: `${g.season}/${String((g.season + 1) % 100).padStart(2, '0')}`, date: earlyDate(g.day) }) : '');
+  // Host again in one click (reloadpause.js restoreNetworkGame, the engine's Restore Network Game walk; the owner's D3 of
+  // 16 December 2026): for a career whose save file name the online save gave (online.js keepCareer). A game in play is
+  // closed first, as Play does (play.js): the player says yes, Restart Game, and the walk once the start screen is back
+  // (AGAIN_KEY in sessionStorage over the restart, a few minutes at most). The restored game registers with the career's
+  // stored code under C170's rule (online.js lobbyHost). Without the file name, or with an engine that has no walk, the
+  // steps to click as before. againWalk[key]: { text, steps } of the last try (steps: also the steps to do it by hand).
+  const AGAIN_KEY = 'cm0102-host-again', AGAIN_MS = 5 * 60000;
+  const againWalk = {};
+  const engine = () => globalThis.Module;
+  const canWalk = (g) => Boolean(g?.career) && typeof engine()?._rt_web_play_network === 'function' && typeof engine()?.ccall === 'function';
+  function againText(code, g) {
+    if (code === 3) return t('{name} did not open: a game is in play: press Host again to close it first.', { name: g.name });
+    if (code === 8) return t('{name} did not open: another save is opening.', { name: g.name });
+    if (code === 9) return t('{name} did not open: neither {online} nor {career} is in your saves.', { name: g.name, online: `${g.career} (online).sav`, career: `${g.career}.sav` });
+    return t('Your online game could not open by itself. On the start screen: Network Play, Restore Network Game.');
+  }
+  function walkAgain(g) {
+    const said = (text, steps = false) => { againWalk[g.key] = { text, steps }; againOpen = g.key; drawMine(); };
+    const code = restoreNetworkGame({ module: engine(), career: g.career, game: g.name, onEnd: (end) => {
+      log(`page: online: host again ${g.name}: ${end ? `the walk stopped (${end})` : 'the game loads it'}`);
+      if (end) { said(againText(end, g), end !== 3 && end !== 8); toast(againText(end, g), { kind: 'bad', ms: 9000 }); }
+    } });
+    log(`page: online: host again ${g.name} (${g.career}): ${code === -1 ? 'the game restores it' : `refused (${code})`}`);
+    // The window closes so the player sees the game's screens go by; the row keeps what happened for the next look.
+    if (code === -1) { said(t('Opening {name}…', { name: g.name })); toast(t('Opening {name}…', { name: g.name })); dialog?.close(); return; }
+    if (code === -2) { delete againWalk[g.key]; againOpen = g.key; drawMine(); return; }        // no walk: the steps
+    said(againText(code, g), code !== 3 && code !== 8);
+  }
+  function hostAgain(g) {
+    if (againOpen === g.key && !canWalk(g)) { againOpen = ''; drawMine(); return; }       // the steps' toggle, as before
+    delete againWalk[g.key];
+    if (access() !== 'ok' || !canWalk(g)) { againOpen = g.key; drawMine(); return; }
+    if (engine()._rt_web_in_game?.()) {
+      if (!confirmFn(t('Open {name}? The game in play closes: what you did since your last save is lost.', { name: g.name }))) return;
+      try { sessionStorage.setItem(AGAIN_KEY, JSON.stringify({ key: g.key, at: Date.now() })); } catch { againOpen = g.key; drawMine(); return; }
+      log(`page: online: host again ${g.name}: the game in play closes first`);
+      againWalk[g.key] = { text: t('Closing the game in play first…'), steps: false };
+      againOpen = g.key;
+      drawMine();
+      engine().rtRestart?.();
+      return;
+    }
+    walkAgain(g);
+  }
+  // After Restart Game for a Host again: the walk once the game runs again with no game in play.
+  function againAfterRestart() {
+    let w = null;
+    try { w = JSON.parse(sessionStorage.getItem(AGAIN_KEY) ?? 'null'); } catch { return; }
+    if (!w) return;
+    if (!(Date.now() - w.at < AGAIN_MS)) { try { sessionStorage.removeItem(AGAIN_KEY); } catch { /* none */ } return; }
+    if (!isRunning() || engine()?._rt_web_in_game?.()) return;
+    try { sessionStorage.removeItem(AGAIN_KEY); } catch { /* none */ }
+    const g = (online.myGames?.().hosted ?? []).find((x) => x.key === w.key);
+    if (g && canWalk(g) && access() === 'ok' && mineState() !== 'locked') walkAgain(g);
+  }
   function againHtml(g, i) {
     if (againOpen !== g.key) return '';
     if (access() !== 'ok') return `<p class="small bad">${esc(refusedText())}</p>`;
     const listOn = Boolean(online.listingInfo?.().on);
     const same = online.hostAgainCode?.(g.key, listOn) === 'same';
-    return `${isRunning() ? `<p class="small mine-steps">${esc(t('Save your game first: Game Options, Save Game; then Game Options, Restart Game.'))}</p>` : ''}
-      <p class="small mine-steps" id="mine-steps-${i}">${esc(t('On the start screen: Network Play, Restore Network Game, choose {name}, Next, Next, your latest save, Ok.', { name: g.name }))}</p>
+    const tried = canWalk(g) ? againWalk[g.key] : null;
+    const steps = !tried || tried.steps;
+    return `${tried ? `<p class="small${tried.steps ? ' bad' : ''}" id="mine-again-said-${i}">${esc(tried.text)}</p>` : ''}
+      ${steps && !tried && isRunning() ? `<p class="small mine-steps">${esc(t('Save your game first: Game Options, Save Game; then Game Options, Restart Game.'))}</p>` : ''}
+      ${steps ? `<p class="small mine-steps" id="mine-steps-${i}">${esc(t('On the start screen: Network Play, Restore Network Game, choose {name}, Next, Next, your latest save, Ok.', { name: g.name }))}</p>` : ''}
       <p class="small${same ? '' : ' bad'}">${esc(same ? t('Your friends\' link and code stay the same: they open it and type their manager passwords.')
         : t('This code was in Open games and your game is not listed now, so it gets a new code: send your friends the new link.'))}</p>`;
   }
@@ -381,7 +439,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
       $(`mine-copy-${i}`).onclick = () => copyLink(inviteUrl(g.code), $(`mine-link-${i}`), $(`mine-copy-${i}`));
       $(`mine-copy-code-${i}`).onclick = () => copyCode(g.code, $(`mine-code-${i}`), $(`mine-copy-code-${i}`));
       $(`mine-share-${i}`).onclick = () => shareLink(g.code, inviteUrl(g.code), $(`mine-link-${i}`));
-      if ($(`mine-again-${i}`)) $(`mine-again-${i}`).onclick = () => { againOpen = againOpen === g.key ? '' : g.key; drawMine(); $(`mine-again-${i}`)?.focus(); };
+      if ($(`mine-again-${i}`)) $(`mine-again-${i}`).onclick = () => { hostAgain(g); $(`mine-again-${i}`)?.focus(); };
       $(`mine-remove-${i}`).onclick = () => { online.forgetGame('hosted', g.key); drawMine(); };
     });
     mine.joined.forEach((g, i) => {
@@ -619,6 +677,7 @@ export function mountOnlineUi({ online, account, joinCode = '', base = () => loc
     phoneHost?.tick();
     reloadPause.tick();
     offerResume();
+    againAfterRestart();
     syncHostCard();
     const info = online.hostInfo();
     const key = `${info.state}:${info.refusal ?? ''}:${info.offline ? 1 : 0}:${info.relayDown ? 1 : 0}`;

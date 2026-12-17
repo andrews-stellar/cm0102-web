@@ -1726,4 +1726,7 @@ export default {
   "Reloading ends your online game for your friends. Online play needs this new version: after the reload, host the game again, and your friends reload the page to join. What you did since your last save is lost. Load the new version now?": "Att ladda om avslutar ditt onlinespel för dina vänner. Onlinespel behöver den nya versionen: var värd för spelet igen efter omladdningen, och dina vänner laddar om sidan för att gå med. Det du gjort sedan du senast sparade går förlorat. Ladda den nya versionen nu?",
   "Reloading ends your online game for your friends. What you did since your last save is lost. Load the new version now?": "Att ladda om avslutar ditt onlinespel för dina vänner. Det du gjort sedan du senast sparade går förlorat. Ladda den nya versionen nu?",
   "The host and you run different versions of the site's game. Reload the page, then join again. If it still does not work, the host should reload the page and host the game again.": "Värden och du kör olika versioner av sidans spel. Ladda om sidan och gå med igen. Fungerar det fortfarande inte ska värden ladda om sidan och vara värd för spelet igen.",
+  "{name} did not open: a game is in play: press Host again to close it first.": "{name} öppnades inte: ett spel pågår: tryck på Skapa igen en gång till för att stänga det först.",
+  "{name} did not open: neither {online} nor {career} is in your saves.": "{name} öppnades inte: varken {online} eller {career} finns bland dina sparade spel.",
+  "Closing the game in play first…": "Stänger först spelet som pågår…",
 };
