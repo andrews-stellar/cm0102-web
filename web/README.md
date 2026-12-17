@@ -1363,8 +1363,8 @@ band in six leagues, three seeds each).
     or Chrome on an iPhone, and not guaranteed). `POST /api/crash` (server.mjs `crashRoute`, stats.mjs `crash`): 32 KB
     at most, 1 to 20 reports, of the last hour (`age`); only the types crash, intervention and deprecation (other types
     or junk: 400). A batch is taken whole or refused whole (429), so the browser's retry counts once (review C183).
-    Limits (review C182): 10 reports a minute from one address (kept in memory only, never stored), and 60 crash reports
-    a minute and 3,000 a day a machine. Crash reports are kept in the statistics object (`crashes`, the last 1,000, 90
+    Limits (review C182): 10 reports a minute and 30 crash reports a day from one address (kept in memory only, never
+    stored), and 60 crash reports a minute and 3,000 a day a machine. Crash reports are kept in the statistics object (`crashes`, the last 1,000, 90
     days): the reason (`oom`, `unresponsive`, or none when Chrome gives none), the page's path (no query, except
     `?engine=asyncify|jspi` as `engine`), the browser and system (`browserOf`), when (now − `age`), and this server's
     release. A deprecation or an intervention (one for each page load that uses such a feature) is only counted, by its

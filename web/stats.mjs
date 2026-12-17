@@ -51,6 +51,7 @@ const CRASHES_A_MINUTE = 60;        // crash reports taken on this machine, then
 const CRASHES_A_DAY = 3000;         // and a day
 const NOTE_IDS_A_DAY = 100;         // deprecation and intervention ids counted a day (browserNotes); a new one past it is not
 const REPORTS_AN_ADDRESS = 10;      // reports of any type from one address a minute (in memory only, never stored)
+const CRASHES_AN_ADDRESS_A_DAY = 30; // and crash reports from one address a day (in memory only: review C182)
 const MAX_CRASH_AGE = 3600e3;       // a report older than an hour is not taken (Chrome sends within about a minute)
 const CRASH_JOIN_BEFORE = 90e3;     // a crash this long before the stopped visit was last alive (its minutes are rounded)
 const CRASH_JOIN_AFTER = 5 * 60e3;  // or this long after (an unresponsive tab is killed some seconds after it hung)
@@ -150,6 +151,8 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
   let crashCount = { minute: 0, n: 0, day: '', dayN: 0 };   // crash reports taken on this machine (crash)
   const byAddress = new Map();               // address -> reports this minute (crash); emptied each minute, never stored
   let addressMinute = 0;
+  const crashesByAddress = new Map();        // address -> crash reports today (crash); emptied each day, never stored
+  let addressDay = '';
   const today = () => { const d = day(now()); if (sentToday.day !== d) sentToday = { day: d, reports: 0, saves: 0, bytes: 0 }; return sentToday; };
   let base = clone(data);                    // the object as this machine last read or wrote it (mergeStats)
   const todayIds = new Set();
@@ -427,6 +430,7 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
     if (crashCount.minute !== minute) crashCount = { ...crashCount, minute, n: 0 };
     if (crashCount.day !== d) crashCount = { ...crashCount, day: d, dayN: 0 };
     if (addressMinute !== minute) { byAddress.clear(); addressMinute = minute; }
+    if (addressDay !== d) { crashesByAddress.clear(); addressDay = d; }
     const crashes = [], notes = [];
     for (const r of list) {
       if (!r || typeof r !== 'object' || !CRASH_TYPES.includes(r.type) || typeof r.url !== 'string' || typeof r.user_agent !== 'string') continue;
@@ -447,12 +451,13 @@ export function createStats({ store = null, log = (t) => console.log(t), now = (
         key: `${at}-${randomBytes(4).toString('hex')}` });
     }
     if (!crashes.length && !notes.length) return { error: 'no report of type crash, intervention or deprecation (with an id), of the last hour', status: 400 };
-    const fromThere = byAddress.get(address) ?? 0;
-    if (fromThere + crashes.length + notes.length > REPORTS_AN_ADDRESS
+    const fromThere = byAddress.get(address) ?? 0, crashedThere = crashesByAddress.get(address) ?? 0;
+    if (fromThere + crashes.length + notes.length > REPORTS_AN_ADDRESS || crashedThere + crashes.length > CRASHES_AN_ADDRESS_A_DAY
       || crashCount.n + crashes.length > CRASHES_A_MINUTE || crashCount.dayN + crashes.length > CRASHES_A_DAY) {
       return { error: 'too many reports: try later', status: 429 };
     }
     if (byAddress.size < 10000 || byAddress.has(address)) byAddress.set(address, fromThere + crashes.length + notes.length);
+    if (crashes.length && (crashesByAddress.size < 50000 || crashesByAddress.has(address))) crashesByAddress.set(address, crashedThere + crashes.length);
     data.crashes.unshift(...crashes.reverse());
     data.crashes.length = Math.min(data.crashes.length, KEEP_CRASHES);
     crashCount.n += crashes.length; crashCount.dayN += crashes.length;
