@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
 import net from 'node:net';
 import { createOnline } from '../../web/online.mjs';
-import { signPass } from '../../web/onlinepass.mjs';
+import { signPass, signPcPass } from '../../web/onlinepass.mjs';
 import { REQ, game, host as relayHost, sleep, until } from './fake_game.mjs';
 
 const SECRET = 'pc-e2e-secret-of-some-length';
@@ -47,7 +47,7 @@ async function step(name, f) {
 }
 const reg = await call('POST', '/v1/games', { gameId: 'pc-e2e-1-0000', hostPass: signPass(SECRET, 'acct1'), name: 'Sunday League', hostName: 'Matt',
   version: '0.8.1', database: 'Original', season: 2001, day: '2001-07-14', humanClubs: ['Leeds'], freeSeats: 3, managersOnline: 1,
-  plainPc: true, pcAddress: true, password: 'blue moon' });
+  plainPc: true, pcAddress: true, pcPass: signPcPass(SECRET, 'acct1'), password: 'blue moon' });
 assert.equal(reg.status, 201);
 const { code, hostToken } = reg.body;
 const h = relayHost(base, code, hostToken);

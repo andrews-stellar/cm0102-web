@@ -28,7 +28,8 @@ export async function fetchHostPass(fetch = globalThis.fetch?.bind(globalThis)) 
   try { r = await fetch('/api/online/host-pass', { method: 'POST', headers: { 'x-cm': '1' } }); } catch { return { error: 'unavailable' }; }
   let json = null;
   try { json = await r.json(); } catch { /* not JSON */ }
-  if (r.ok) return typeof json?.pass === 'string' && json.pass ? { pass: json.pass, listPass: typeof json.listPass === 'string' ? json.listPass : null } : { error: 'unavailable' };
+  if (r.ok) return typeof json?.pass === 'string' && json.pass ? { pass: json.pass, listPass: typeof json.listPass === 'string' ? json.listPass : null,
+    ...(typeof json.pcPass === 'string' ? { pcPass: json.pcPass } : {}) } : { error: 'unavailable' };
   if (r.status === 401) return { error: 'sign_in' };
   if (r.status === 403) return { error: json?.need === 'legend' ? 'need_legend' : 'need_member' };
   return { error: 'unavailable' };
@@ -86,7 +87,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
   // session that asked. A reply for a session that closed, or that a next game took the place of, changes nothing, and
   // an entry that such a reply made is deleted, so it neither stays in the lobby nor gives its code to the next game.
   const host = { state: STATE.NONE, code: '', token: '', refusal: '', game: null, sentPassword: null, sentPlain: null, sentPc: null,
-    busy: false, retryAt: 0, beatMs: 30000, timer: null, closed: false, session: 0, listPass: null };
+    busy: false, retryAt: 0, beatMs: 30000, timer: null, closed: false, session: 0, listPass: null, pcPass: null };
   // Open games (features.js online-open-games). on: this hosted game is listed; at each new hosted game it is the
   // host's choice (choice, from the tick; it lasts until that game closes) or else cfg.listDefault(game) (the owner, 16
   // December 2026: listed by default; onlineui.js says when not). nick: optional, never an email; max: the limit of
@@ -178,6 +179,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     if (stale(sess)) return;
     const pass = typeof got === 'string' && got ? got : typeof got?.pass === 'string' && got.pass ? got.pass : null;
     host.listPass = typeof got?.listPass === 'string' ? got.listPass : null;
+    host.pcPass = typeof got?.pcPass === 'string' ? got.pcPass : null;
     if (!pass) {
       host.busy = false;
       const why = got?.error ?? 'no_pass';
@@ -187,11 +189,11 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       return;
     }
     const g = host.game;
-    const body = { ...g, hostPass: pass, plainPc: cfg.plainPc, pcAddress: cfg.pcAddress, ...(host.code ? { code: host.code, hostToken: host.token } : {}) };
+    const body = { ...g, hostPass: pass, plainPc: cfg.plainPc, ...pcFields(), ...(host.code ? { code: host.code, hostToken: host.token } : {}) };
     let r = await call('POST', '/v1/games', { body });
     if (!stale(sess) && r.result === LH.API_ERROR && (r.code === 'not_host' || r.code === 'code_in_use') && host.code) {   // a new code
       host.code = host.token = '';
-      r = await call('POST', '/v1/games', { body: { ...g, hostPass: pass, plainPc: cfg.plainPc, pcAddress: cfg.pcAddress } });
+      r = await call('POST', '/v1/games', { body: { ...g, hostPass: pass, plainPc: cfg.plainPc, ...pcFields() } });
     }
     if (stale(sess)) {                                 // its game closed meanwhile: the entry it made goes
       if (r.result === LH.OK && r.json?.code && r.json?.hostToken) call('DELETE', `/v1/games/${r.json.code}`, { token: r.json.hostToken });
@@ -212,6 +214,8 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
       host.state = STATE.REFUSED, host.refusal = r.code ?? '';
     }
   }
+  // pcAddress with the site's PC pass (onlinepass.mjs; the relay takes it on only with one, C193).
+  const pcFields = () => ({ pcAddress: cfg.pcAddress, ...(cfg.pcAddress && host.pcPass ? { pcPass: host.pcPass } : {}) });
   function beatLater() {
     clearTimeout(host.timer);
     host.timer = setTimeout(beat, host.beatMs);
@@ -222,7 +226,7 @@ export function createOnline({ base = '', site = globalThis.location?.origin ?? 
     const g = host.game, body = stateFields(g);
     if ((g.password ?? '') !== host.sentPassword) body.password = g.password ?? '';
     if (cfg.plainPc !== host.sentPlain) body.plainPc = cfg.plainPc;
-    if (cfg.pcAddress !== host.sentPc) body.pcAddress = cfg.pcAddress;
+    if (cfg.pcAddress !== host.sentPc) Object.assign(body, pcFields());
     // Open games: listed: true keeps the listing alive; false lets it go (online.mjs), so the moment the host unticks,
     // no heartbeat keeps the game listed even when the DELETE failed (the owner's report of 16 December 2026).
     const wasOn = listing.on;

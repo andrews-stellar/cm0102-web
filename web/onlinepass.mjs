@@ -15,6 +15,10 @@
 // key, given beside the host pass when the account may list its game for anyone to find: a Club Legend while Open games
 // is early (or has no day yet), then every host. The relay lists a game only with one of the game's own account.
 //
+// The PC pass (joining from the PC game by address, features.js online-pc-address; review C193): c1.<account>.<expiry
+// ms>.<signature>, its own key, beside the host pass for a Club Legend while that feature is early (or has no day yet),
+// then for every host. The relay offers a game's PC port only with one of the game's own account.
+//
 // The pass: p1.<account>.<expiry ms>.<signature>. <account> is a keyed hash of the account id (no email, no id the
 // relay could look up), so the relay can count an account's open games. The signature is an HMAC of the rest.
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -23,6 +27,7 @@ import { isEarly } from './early.mjs';
 
 export const FEATURE = 'online-play';
 export const LIST_FEATURE = 'online-open-games';
+export const PC_FEATURE = 'online-pc-address';
 export const PASS_SECONDS = 6 * 3600;              // an evening; the page asks for a new one when it runs out
 const b64 = (buf) => Buffer.from(buf).toString('base64url');
 // A key for one use, from the one secret: a pass can never be taken for a host token or the other way round.
@@ -46,6 +51,7 @@ const verify = (kind, use) => (secret, pass, now = Date.now()) => {
 };
 export const signPass = sign('p1', 'pass'), verifyPass = verify('p1', 'pass');
 export const signListPass = sign('l1', 'list'), verifyListPass = verify('l1', 'list');
+export const signPcPass = sign('c1', 'pc'), verifyPcPass = verify('c1', 'pc');
 
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -78,7 +84,9 @@ export function createOnlinePass({ secret, userOf, levelOf, early = null, now = 
         return true;
       }
       const mayList = level === 'legend' || !(await stillEarly(LIST_FEATURE));
-      send(res, 200, { pass: signPass(secret, user.sub, now()), ...(mayList ? { listPass: signListPass(secret, user.sub, now()) } : {}), expireSeconds: PASS_SECONDS });
+      const mayPc = level === 'legend' || !(await stillEarly(PC_FEATURE));
+      send(res, 200, { pass: signPass(secret, user.sub, now()), ...(mayList ? { listPass: signListPass(secret, user.sub, now()) } : {}),
+        ...(mayPc ? { pcPass: signPcPass(secret, user.sub, now()) } : {}), expireSeconds: PASS_SECONDS });
       return true;
     },
   };

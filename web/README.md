@@ -2387,8 +2387,10 @@ them and sends clicks. In the browser the network under it is new:
   leaves the friend's own network, so the friend first presses Join from the PC game on the invite card (on that PC):
   the page calls `POST /v1/games/<code>/pc` on `CM_PC_ARM_URL`, a host name with only an IPv4 record, which checks the
   game password as any join does and arms the friend's IPv4 for 2 minutes. The first connection from that address
-  uses it up; any other connection is closed at once. The host's page sends `pcAddress` (register and heartbeat) only
-  while "Friends on the PC game may join" is ticked and the feature is not locked for it; the friend's page then drops
+  uses it up; any other connection is closed at once, before anything is counted for its address (C192). The host's
+  page sends `pcAddress` (register and heartbeat) only while "Friends on the PC game may join" is ticked and the
+  feature is not locked for it, with the site's PC pass (`onlinepass.mjs`, `c1.…`, beside the host pass for a Club
+  Legend while early, then every host); the relay turns it on only with a PC pass of the game's own account (C193); the friend's page then drops
   its own invite, so it does not join as a browser manager too. Limits and deploy: `web/deploy/README.md`, "Joining
   from the PC game by address". Untested with a real 3.9.68 game.
 - **CM01/02.app Link's download** (`linkdownload.mjs`, `GET /download/link-windows`; the owner, 15 December 2026):

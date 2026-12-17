@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOnline as createRelay } from '../online.mjs';
-import { signPass } from '../onlinepass.mjs';
+import { signPass, signPcPass } from '../onlinepass.mjs';
 import { createOnline, fetchHostPass, STATE, LH, RJ, NT, RETRY_MS } from '../online.js';
 
 const SECRET = 'a-test-secret-of-some-length';
@@ -537,7 +537,8 @@ test('joining from the PC game by address: the host\'s flag reaches the relay; t
   const relay = createRelay({ secret: SECRET, origins: [], trustProxy: false, log: () => {}, pc: { address: '203.0.113.7', arm: 'https://pc.example' } });
   await new Promise((r) => relay.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${relay.server.address().port}`;
-  const h = createOnline({ base, version: 'r100', hostPass: async () => signPass(SECRET, 'g1') });
+  // The site's answer for a host that may offer it: the host pass and the PC pass (C193).
+  const h = createOnline({ base, version: 'r100', hostPass: async () => ({ pass: signPass(SECRET, 'g1'), pcPass: signPcPass(SECRET, 'g1') }) });
   const j = createOnline({ base, version: 'r100' });
   try {
     h.configure({ enabled: true, plainPc: true, pcAddress: true });

@@ -82,9 +82,9 @@ export class FrameReader {
 
 // ticket(code): a plain ticket for the game (online.mjs), or null when the game is gone or takes no PC friends now.
 // relayUrl(): the relay's own WebSocket address (ws://127.0.0.1:<port>). proxyProto: read the PROXY line first (on Fly).
-// idleMs, proxyMs, maxConns: the limits above (tests give smaller ones).
+// idleMs, proxyMs, maxConns, connRate: the limits above (tests give smaller ones).
 export function createPcBridge({ ticket, relayUrl, now = () => Date.now(), proxyProto = false, log = () => {},
-  idleMs = IDLE_MS, proxyMs = PROXY_MS, maxConns = MAX_CONNS }) {
+  idleMs = IDLE_MS, proxyMs = PROXY_MS, maxConns = MAX_CONNS, connRate = CONN_RATE_PER_ADDRESS }) {
   const arms = new Map();                             // address -> { code, until }
   const counts = new Map();                           // address -> { since, arms, fails, minute, conns, open }
   let open = 0;
@@ -157,13 +157,14 @@ export function createPcBridge({ ticket, relayUrl, now = () => Date.now(), proxy
     function start(a, rest) {
       clearTimeout(proxyTimer);
       address = ipv4Of(a);
-      if (!address) return end();
+      // An address with no arming leaves no record (C192): it is closed before anything is counted for it.
+      if (!address || !arms.has(address)) return end();
       const c = countOf(address);
       if (!c) return end();
       const t = now();
       if (t - c.minute >= 60000) c.minute = t, c.conns = 0;
       c.conns++;
-      if (c.conns > CONN_RATE_PER_ADDRESS || c.open >= CONNS_PER_ADDRESS) return end();
+      if (c.conns > connRate || c.open >= CONNS_PER_ADDRESS) return end();
       c.open++;
       counted = c;
       const code = takeArm(address);                  // no arming: closed at once (C128)

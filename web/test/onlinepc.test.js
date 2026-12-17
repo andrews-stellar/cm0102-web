@@ -7,7 +7,7 @@ import net from 'node:net';
 import WebSocket from 'ws';
 import { createOnline } from '../online.mjs';
 import { signPass, signPcPass, createOnlinePass, verifyPcPass } from '../onlinepass.mjs';
-import { ARM_FAILS_PER_ADDRESS, ARM_SECONDS, ARMS_PER_ADDRESS, CONN_RATE_PER_ADDRESS, CONNS_PER_ADDRESS, FrameReader, MAX_ADDRESSES,
+import { ARM_FAILS_PER_ADDRESS, ARM_SECONDS, ARMS_PER_ADDRESS, CONNS_PER_ADDRESS, FrameReader, MAX_ADDRESSES,
   createPcBridge, ipv4Of, parseProxyV1 } from '../onlinepc.mjs';
 
 const VECTORS = JSON.parse(readFileSync(new URL('../../tests/online/vectors/game-packets.json', import.meta.url), 'utf8'));
@@ -210,7 +210,7 @@ test('a malformed packet ends the connection; the host leaving ends the game\'s'
 });
 
 test('connection limits: per address at once and a minute, in all, the idle and PROXY timeouts', async () => {
-  const s = await start({ limits: { idleMs: 300, maxConns: 6 } });
+  const s = await start({ limits: { idleMs: 300, maxConns: 6, connRate: CONNS_PER_ADDRESS + 2 } });
   try {
     const g = await s.register({ plainPc: true, pcAddress: true });
     const h = await s.host(g.code, g.hostToken);
@@ -222,10 +222,11 @@ test('connection limits: per address at once and a minute, in all, the idle and 
     await until(() => held[CONNS_PER_ADDRESS].closed, 'past CONNS_PER_ADDRESS at once');
     assert.ok(held.slice(0, CONNS_PER_ADDRESS).every((c) => !c.closed));
     await until(() => held.every((c) => c.closed), 'idle connections end');
-    // A minute's rate: the tries above count too.
-    let refused = 0;
-    for (let i = 0; i < CONN_RATE_PER_ADDRESS; i++) { const c = await s.game(); await until(() => c.closed); refused++; }
-    assert.equal(refused, CONN_RATE_PER_ADDRESS);
+    // A minute's rate (armed connections; an unarmed one is not counted, C192): 4 so far, one more is let in, then none.
+    await s.call('POST', `/v1/games/${g.code}/pc`, {});
+    const fifth = await s.game();
+    await until(() => h.texts.filter((m) => m.t === 'open').length === CONNS_PER_ADDRESS + 1, 'within the rate');
+    fifth.s.destroy();
     await s.call('POST', `/v1/games/${g.code}/pc`, {});
     const late = await s.game();
     await sleep(100);

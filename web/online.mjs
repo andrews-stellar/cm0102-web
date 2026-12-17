@@ -46,7 +46,7 @@
 import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual, pbkdf2Sync } from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import { keyed, verifyPass, verifyListPass } from './onlinepass.mjs';
+import { keyed, verifyPass, verifyListPass, verifyPcPass } from './onlinepass.mjs';
 import { nameAllowed } from './onlinefilter.mjs';
 import { ARM_SECONDS, createPcBridge, ipv4Of } from './onlinepc.mjs';
 
@@ -166,6 +166,7 @@ export function parseRegister(body) {
     },
     plainPc: flag(o, 'plainPc') ?? false,
     pcAddress: flag(o, 'pcAddress') ?? false,
+    pcPass: typeof o.pcPass === 'string' ? o.pcPass : null,
     password: password(o),
     code: opt('code', () => { if (typeof o.code !== 'string' || !CODE_RE.test(o.code)) throw new FieldError('code'); return o.code; }),
     hostToken: opt('hostToken', () => { if (typeof o.hostToken !== 'string' || o.hostToken.length > 128) throw new FieldError('hostToken'); return o.hostToken; }),
@@ -183,7 +184,7 @@ export function parseHeartbeat(body) {
   if (o.pingMs !== undefined) out.pingMs = int(o, 'pingMs', 0, 9999);
   const plainPc = flag(o, 'plainPc');
   const pw = o.password === undefined ? undefined : password(o);
-  return { info: out, password: pw, plainPc, pcAddress: flag(o, 'pcAddress'), listed: flag(o, 'listed') };
+  return { info: out, password: pw, plainPc, pcAddress: flag(o, 'pcAddress'), pcPass: typeof o.pcPass === 'string' ? o.pcPass : null, listed: flag(o, 'listed') };
 }
 // A listing's nickname (none: the clubs say who): at most 24 characters, filtered as names are, never an email
 // address; its limit of players, host included: 2 to 16, 2 when none.
@@ -324,8 +325,11 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
   }
   const passwordRecord = (pw) => { if (pw === null) return null; const s = randomBytes(16); return { salt: s, hash: hashPassword(pw, s) }; };
 
+  // pcAddress on only with a PC pass of the game's own account (online-pc-address is Club Legends first; C193).
+  const pcAllowed = (on, pass, account) => on === true && verifyPcPass(secret, pass, now()) === account;
   function register(input, account) {
     const { gameId, info, code: oldCode, hostToken: oldToken } = input;
+    input = { ...input, pcAddress: pcAllowed(input.pcAddress, input.pcPass, account) };
     if ((oldCode === null) !== (oldToken === null)) return ['bad_request', { field: oldCode === null ? 'code' : 'hostToken' }];
     if (oldCode !== null) {
       // Again, after a lost heartbeat or a restart of this app.
@@ -475,7 +479,7 @@ export function createOnline({ secret, origins = ['https://cm0102.app'], now = (
       else if (beat.listed === true && g.listing) g.listing.until = now() + LIST_SECONDS * 1000;
       if (beat.password !== undefined) g.password = passwordRecord(beat.password);
       if (beat.plainPc !== null) g.plainPc = beat.plainPc;
-      if (beat.pcAddress !== null) g.pcAddress = beat.pcAddress;
+      if (beat.pcAddress !== null) g.pcAddress = pcAllowed(beat.pcAddress, beat.pcPass, g.account);
       g.lastSeen = now();
       json(req, res, 200, { ok: true });
       return;

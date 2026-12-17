@@ -29,7 +29,8 @@ So the one thing the server learns from the game is the address it connects from
 
 1. The host (Online, Host and join) ticks "Friends on the PC game may join" (`plainPc`, unchanged). Where the relay
    names its PC address (`GET /v1/pc`) and `online-pc-address` is not locked for the host, the page also sends
-   `pcAddress: true` (register and heartbeat) and shows: "No download for them: on that PC, they open your link (or
+   `pcAddress: true` (register and heartbeat) with the site's PC pass (`onlinepass.mjs`: a Club Legend while early,
+   then every host; the relay takes `pcAddress` only with one of the game's own account, review C193) and shows: "No download for them: on that PC, they open your link (or
    type your code … in Online, Join a friend's game) and click Join from the PC game, then type <address> in Join
    Network Game."
 2. The friend opens the invite link on the PC (or types the code in Online). The invite card offers **Join from the
@@ -66,7 +67,7 @@ host away) apply unchanged.
 | Arming tries per address | 10 in 10 minutes |
 | Arming failures per address (unknown code, game not offering it, wrong password): the code guess limit | 5 in 10 minutes |
 | Armings | one per address, 120 s, single use |
-| Connections per address | 3 at once, 10 a minute |
+| Connections per address | 3 at once, 10 a minute (armed ones: an address with no arming is closed before any count, C192) |
 | Connections in all | 300 (and `fly.toml` concurrency) |
 | PROXY line | within 5 s, TCP4 only |
 | Idle | 5 minutes with no byte either way (the game sends a keepalive every 30 s with no new screen, 0x7fe212) |
