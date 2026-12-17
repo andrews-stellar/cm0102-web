@@ -54,10 +54,9 @@ export function panelContent(me, { news = NEWS, features = FEATURES, seen = null
     game: shown.map((r) => r.game).filter(Boolean),
     fresh,
     fixed: shown.flatMap((r) => r.fixed ?? []),
-    note: shown.map((r) => (me?.user?.paying && r.notePaying ? r.notePaying : r.note)).filter(Boolean),
-    show: shown.find((r) => r.note && r.show)?.show ?? null,
-    shows: [...new Set(shown.filter((r) => r.note && r.show).map((r) => r.show))],
-    noteTitle: shown.find((r) => r.note)?.title ?? 'A word from us',
+    notes: shown.filter((r) => r.note).map((r) => ({ title: r.title ?? 'A word from us', show: r.show ?? null,
+      text: me?.user?.paying && r.notePaying ? r.notePaying : r.note })),
+    get note() { return this.notes.map((n) => n.text); },
     soon,
     join: !legend && soon.length && me?.offer?.url ? me.offer.url : null,
   };
@@ -132,10 +131,13 @@ export function mountWhatsNew({ account, showMe = () => {}, canShow = () => true
     const section = (cls, title, html) => (html ? `<section class="wn-part-${cls}"><h3>${esc(title)}</h3>${html}</section>` : '');
     const soonDays = [...new Set(c.soon.map((f) => f.day))];
     const BUTTON = { yearcard: () => (cardOn() ? t('Your 2026 in CM') : ''), online: () => t('Open Online') };
-    const card = c.shows.map((w) => ({ w, label: BUTTON[w]?.() })).filter((b) => b.label)
-      .map((b) => `<div class="row"><button type="button" class="wn-show primary" data-where="${esc(b.w)}">${esc(b.label)}</button></div>`).join('');
+    const notes = c.notes.map((n) => {
+      const label = n.show && BUTTON[n.show]?.();
+      const button = label ? `<div class="row"><button type="button" class="wn-show primary" data-where="${esc(n.show)}">${esc(label)}</button></div>` : '';
+      return section('note', t(n.title), `<p class="wn-box">${esc(t(n.text))}</p>${button}`);
+    }).join('');
     body.innerHTML = `<p class="small wn-date">${esc(t('Updated {date}', { date: earlyDate(c.date) }))}</p>
-      ${section('note', t(c.noteTitle), c.note.length ? c.note.map((n) => `<p class="wn-box">${esc(t(n))}</p>`).join('') + card : '')}
+      ${notes}
       ${section('game', t('Game update'), c.game.map((g) => `<p class="wn-box">${esc(t(g))}</p>`).join(''))}
       ${section('fresh', t('New for you'), c.fresh.length ? `<ul class="wn-list">${c.fresh.map((f) => `<li>
         <span class="wn-icon">${icon(f.where)}</span>

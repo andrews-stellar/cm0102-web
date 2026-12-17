@@ -46,8 +46,9 @@ function watcher() {
   }, 40);
 }
 
-async function page(opts, { local = {}, me = null, shown = [] } = {}) {
+async function page(opts, { local = {}, me = null, shown = [], clock = null } = {}) {
   const ctx = await browser.newContext(opts);
+  if (clock) await ctx.addInitScript((t) => { const now = Date.now; const off = t - now(); Date.now = () => now() + off; }, Date.parse(clock));
   await ctx.addInitScript(watcher);
   await ctx.addInitScript((kv) => { for (const [k, v] of Object.entries(kv)) localStorage.setItem(k, v); }, local);
   await ctx.route('**/api/draw', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(DRAW) }));
@@ -109,6 +110,18 @@ try {
     }
     check('new player: the tour has no Membership step', titles.length > 2 && !titles.includes('Membership'), titles.join(', '));
     clean('new player', await watched(p));
+    await ctx.close();
+  }
+
+  // Back on 24 December, last saw 7 December: each note is its own section, with its own heading and its own button under it.
+  {
+    const { ctx, p } = await page({ viewport: { width: 1280, height: 800 } }, { clock: '2026-12-24T09:00:00Z', local: { 'cm0102-tour-seen': '1', 'cm0102-news-seen': '2026-12-07' } });
+    await p.goto(site.BASE);
+    await p.waitForFunction(() => document.getElementById('whatsnew')?.open, null, { timeout: 30000 });
+    const secs = await p.evaluate(() => [...document.querySelectorAll('.wn-part-note')].map((s) => ({ head: s.querySelector('h3')?.textContent,
+      text: s.querySelector('.wn-box')?.textContent.slice(0, 20), btns: [...s.querySelectorAll('.wn-show')].map((b) => b.dataset.where) })));
+    check('24 December, last saw 7 December: two note sections, each with its own heading and button',
+      secs.length === 2 && secs[0].head === 'Merry Christmas' && secs[0].btns.join() === 'yearcard' && secs[1].head === 'Online play' && secs[1].btns.join() === 'online' && /^Online play is here/.test(secs[1].text), JSON.stringify(secs));
     await ctx.close();
   }
 

@@ -1572,7 +1572,7 @@ out when empty:
 
 - **A note** from the site to every player (`news.js` `note`, under its entry's `title`, with a button where `show` says:
   the note of 24 December 2026 and Your 2026 in CM, "Christmas 2026"; the note of 18 December 2026 and Open Online, "Online
-  play"; each note keeps its own button). An entry of `news.js` shows from its `date` until its `until`.
+  play"; each note is its own section with its own button). An entry of `news.js` shows from its `date` until its `until`.
 - **Game update**: the Bosman Edition release in it, in one line (`news.js`).
 - **New for you**: the features of `features.js` opened to this player since the release they saw last (the server's
   days: `/api/me` `early.opened`, the features opened in the last 90 days, `early.mjs` `opened`), and for a Club

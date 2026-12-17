@@ -87,9 +87,14 @@ test('the online play entry (2026-12-18): a note with a heading and an Open Onli
   assert.match(r.note, /28 December/);
   assert.match(r.note, /Mike$/);
   const c = panelContent(null, { news: NEWS.filter((x) => x.id !== '2026-12-24'), features, seen: '2026-12-07', day: '2026-12-19' });
-  assert.deepEqual([c.shows, c.noteTitle], [['online'], 'Online play']);
+  assert.deepEqual(c.notes.map((n) => [n.title, n.show]), [['Online play', 'online']]);
   assert.ok(c.fixed.length >= 9);
-  const both = panelContent(null, { news: NEWS, features, seen: '2026-12-07', day: '2026-12-25' });
-  assert.deepEqual(both.shows, ['yearcard', 'online'], 'both notes keep their buttons');
-  assert.equal(both.noteTitle, 'Merry Christmas');
+});
+
+test('a player back on 24 December who last saw 7 December: two note sections in release order, each with its own heading and button', () => {
+  const c = panelContent(null, { news: NEWS, features, seen: '2026-12-07', day: '2026-12-24' });
+  assert.deepEqual(c.notes.map((n) => [n.title, n.show]), [['Merry Christmas', 'yearcard'], ['Online play', 'online']]);
+  assert.match(c.notes[0].text, /^Merry Christmas!/);
+  assert.match(c.notes[1].text, /^Online play is here!/);
+  assert.deepEqual(c.note, c.notes.map((n) => n.text), 'the plain list stays');
 });
