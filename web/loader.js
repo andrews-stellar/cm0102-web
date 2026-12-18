@@ -216,6 +216,7 @@ function drawOverlay(html, kind) {
   $('overlay').innerHTML = html ? `<div class="box ${kind}">${html}</div>` : '';
   if (aboutText) $('overlay').append(aboutText);
   $('overlay').style.display = html ? '' : 'none';
+  $('tactics-touch').hidden = !TOUCH || Boolean(html);
 }
 function overlay(html, kind = '', on = {}) {
   overlayNow = typeof html === 'function' ? { html, kind } : null;
@@ -612,8 +613,36 @@ const layout = mountLayout({ app: $('app'), bar: $('bar'), stage: $('stage'), ca
 const setRightButton = (on) => $('right-click').setAttribute('aria-pressed', String(on));
 // A pinch zooms the picture (touch.js): a feature in early access (features.js 'pinch-zoom'); featureAccess is defined
 // with the account below, before any touch can come.
+const placementStatus = $('placement-status');
+const placementMarker = $('placement-marker');
+const placementMove = $('placement-move');
+const placementRun = $('placement-run');
+const placementCancel = $('placement-cancel');
+function showPlacement(button, source) {
+  placementMove.setAttribute('aria-pressed', String(button === 0));
+  placementRun.setAttribute('aria-pressed', String(button === 2));
+  placementCancel.hidden = button === null;
+  placementMarker.hidden = !source;
+  placementStatus.textContent = t(button === null ? 'Tactics: drag, or choose Move or Run.'
+    : source ? 'Tap the destination.' : 'Tap the player or starting position.');
+  if (source) {
+    const stage = $('stage').getBoundingClientRect();
+    placementMarker.style.left = `${source.x - stage.left}px`;
+    placementMarker.style.top = `${source.y - stage.top}px`;
+  }
+}
 const touch = mountTouch({ canvas, stage: $('stage'), fx: $('fx'), pictureWidth: () => layout.picture.w, onFirstTouch: resumeAudio, onTap: (x, y) => keyboard?.onTap(x, y),
-  onRightUsed: () => setRightButton(false), zoom: () => featureAccess('pinch-zoom').state !== 'locked' && pinchOn() });
+  onRightUsed: () => setRightButton(false), onPlacement: showPlacement, zoom: () => featureAccess('pinch-zoom').state !== 'locked' && pinchOn() });
+placementMove.onclick = () => touch.armPlacement(0);
+placementRun.onclick = () => touch.armPlacement(2);
+placementCancel.onclick = () => touch.cancelPlacement();
+addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !placementCancel.hidden) {
+    touch.cancelPlacement();
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}, true);
 // A new size of the page (the keyboard, turning the phone, full screen): the whole picture again.
 // Only a real change of size: a browser may send a resize with the same size (a bar shown again).
 let pageSize = `${innerWidth}x${innerHeight}x${window.visualViewport?.height ?? 0}`;

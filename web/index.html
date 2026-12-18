@@ -1157,6 +1157,34 @@
     button:active:not(:disabled) { transform: none; }
     .spin { animation-duration: 1.6s; }
   }
+
+  /* The original game stays on its canvas. These larger controls are for touch only. */
+  #tactics-touch { display: none; }
+  @media (any-pointer: coarse) {
+    #app:not(.fs) #tactics-touch:not([hidden]) {
+      display: grid; gap: 5px; flex: none; padding: 7px 10px 8px;
+      border-top: 1px solid #7b353b; background: #231a1c; color: #fff2e4;
+    }
+    #tactics-touch .placement-row { display: flex; gap: 6px; }
+    #tactics-touch button {
+      flex: 1; min-width: 0; min-height: 44px; justify-content: center; font-size: 13px;
+      border: 1px solid #835055; border-radius: 4px; background: #39272a; color: inherit;
+    }
+    #tactics-touch button[aria-pressed="true"] { background: #762d34; border-color: #ffc987; }
+    #tactics-touch p { margin: 0; font-size: 12px; text-align: center; min-height: 1.3em; }
+  }
+  @media (any-pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+    #app:not(.fs) #tactics-touch:not([hidden]) {
+      align-content: center; width: 104px; padding: 5px; gap: 5px; border: 0; border-left: 1px solid #7b353b;
+    }
+    #tactics-touch .placement-row { flex-direction: column; }
+    #tactics-touch button { font-size: 12px; }
+  }
+  #placement-marker {
+    position: absolute; z-index: 4; width: 20px; height: 20px; border: 2px solid #ffd078;
+    border-radius: 50%; box-shadow: 0 0 0 2px #271719; transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
 </style>
 </head>
 <body>
@@ -1199,6 +1227,7 @@
   <div id="stage">
     <canvas id="canvas" tabindex="0" width="1280" height="800" aria-label="The game" data-t-attr="aria-label"></canvas>
     <div id="fx" aria-hidden="true"></div>
+    <i id="placement-marker" hidden aria-hidden="true"></i>
     <button id="type-chip" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/></svg><span data-t>Tap to type</span></button>
     <div id="busy" aria-hidden="true"><i class="spin"></i><span data-t>Working…</span></div>
@@ -1246,6 +1275,14 @@
 
   <!-- Online play (onlineui.js): Open games (features.js online-open-games, Club Legends first), My games (online-my-games) and Host and join (the
        host's link and code, joining by code, Friends on the PC game; it was Settings, Online). -->
+  <section id="tactics-touch" aria-label="Touch tactics" data-t-attr="aria-label" hidden>
+    <p id="placement-status" aria-live="polite" data-t>Tactics: drag, or choose Move or Run.</p>
+    <div class="placement-row">
+      <button type="button" id="placement-move" aria-pressed="false" data-t>Move player</button>
+      <button type="button" id="placement-run" aria-pressed="false" data-t>Draw run</button>
+      <button type="button" id="placement-cancel" hidden data-t>Cancel</button>
+    </div>
+  </section>
   <dialog id="online" aria-labelledby="online-title">
     <h2 id="online-title" data-t>Online</h2>
     <div class="tabs" role="tablist" aria-label="Online" data-t-attr="aria-label">

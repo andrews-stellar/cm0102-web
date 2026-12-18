@@ -14,18 +14,19 @@ globalThis.navigator ??= {};
 const { mountTouch } = await import('../touch.js');
 
 function setup() {
-  const sent = [], props = {}, buttons = [];
+  const sent = [], props = {}, buttons = [], events = [], states = [];
   const canvas = {
-    dispatchEvent: (e) => { sent.push(e.type); if (e.type === 'mousedown') buttons.push(e.button); },
+    dispatchEvent: (e) => { sent.push(e.type); events.push(e); if (e.type === 'mousedown') buttons.push(e.button); },
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 400 }),
     style: { setProperty: (k, v) => { props[k] = v; } },
     classList: { add() {}, remove() {} },
   };
-  mountTouch({ canvas, stage: { getBoundingClientRect: () => ({ left: 0, top: 0 }) }, zoom: () => true });
+  const api = mountTouch({ canvas, stage: { getBoundingClientRect: () => ({ left: 0, top: 0 }) }, zoom: () => true,
+    onPlacement: (button, source) => states.push({button, source}) });
   const T = (id, x, y) => ({ identifier: id, clientX: x, clientY: y, target: canvas });
   const fire = (type, touches, changed, target = canvas) => handlers[type]({ type, target, touches, changedTouches: changed,
     preventDefault() {}, stopImmediatePropagation() {} });
-  return { sent, buttons, props, T, fire, scale: () => Number(props['--zs'] ?? 1) };
+  return { sent, buttons, props, events, states, api, T, fire, scale: () => Number(props['--zs'] ?? 1) };
 }
 
 test('both fingers in one touchstart, then a spread change over PINCH_PX: a pinch zooms', () => {
@@ -146,4 +147,43 @@ test('two fingers on the game and a resting thumb: the pinch and the two-finger 
   r.fire('touchend', [thumb, c], [d]);
   r.fire('touchend', [thumb], [c]);
   assert.deepEqual(r.buttons, [2]);
+});
+
+const gameButtons = (events) => events.filter(e => ['mousedown', 'mouseup'].includes(e.type));
+const tap = (s, t) => { s.fire('touchstart', [t], [t]); s.fire('touchend', [], [t]); };
+
+for (const button of [0, 2]) {
+  test('two-tap tactics placement emits one precise drag, button ' + button, async () => {
+    const s = setup();
+    s.api.armPlacement(button);
+    tap(s, s.T(1, 44, 51));
+    assert.deepEqual(gameButtons(s.events), []);
+    assert.deepEqual(s.states.at(-1), { button, source: { x: 44, y: 51 } });
+    tap(s, s.T(2, 143, 99));
+    assert.deepEqual(gameButtons(s.events).map(e => [e.type, e.button, e.clientX]), [['mousedown', button, 44]]);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.ok(s.events.some(e => e.type === 'mousemove' && e.clientX === 143 && e.buttons === (button ? 2 : 1)));
+    assert.deepEqual(gameButtons(s.events).map(e => [e.type, e.button, e.clientX]), [['mousedown', button, 44], ['mouseup', button, 143]]);
+    assert.equal(s.states.at(-1).button, null);
+  });
+}
+
+test('cancel before choosing destination is inert, then ordinary taps resume', () => {
+  const s = setup();
+  s.api.armPlacement(0);
+  tap(s, s.T(1, 44, 51));
+  s.api.cancelPlacement();
+  assert.deepEqual(gameButtons(s.events), []);
+  tap(s, s.T(2, 143, 99));
+  assert.deepEqual(s.buttons, [0]);
+});
+
+test('cancelling in-flight releases at the source and prevents a late drop', async () => {
+  const s = setup();
+  s.api.armPlacement(2);
+  tap(s, s.T(1, 44, 51));
+  tap(s, s.T(2, 143, 99));
+  s.api.resetZoom();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.deepEqual(gameButtons(s.events).map(e => [e.type, e.button, e.clientX]), [['mousedown', 2, 44], ['mouseup', 2, 44]]);
 });

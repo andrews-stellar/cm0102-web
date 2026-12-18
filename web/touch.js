@@ -48,7 +48,8 @@ export const ZOOM_SNAP = 1.1;    // a pinch that ends under this is the whole pi
 // pictureWidth(): the width of the game's picture in its own pixels (1280, or 800 in classic mode).
 // zoom(): a pinch may zoom the picture (the feature is open to this player).
 export function mountTouch({ canvas, stage, fx, pictureWidth = () => 1280, onFirstTouch = () => {}, onTap = () => {}, onRightUsed = () => {},
-  zoom = () => false }) {
+  zoom = () => false, onPlacement = () => {} }) {
+  let placement = null, placementTimer = 0, placementDrop = null;
   let mode = 'idle';              // idle | pending | drag | right | scroll | pinch | done (right: the long press's button is down)
   const own = new Set();          // the identifiers of the fingers that started on the canvas: a thumb resting elsewhere is none
   let first = null;               // the first finger: {id, x0, y0, x, y, t0, button}
@@ -129,6 +130,49 @@ export function mountTouch({ canvas, stage, fx, pictureWidth = () => 1280, onFir
     upTimer = setTimeout(flushUp, CLICK_MS);
   }
 
+  // A phone can also make a tactics drag with two separate taps. A selected
+  // origin has not pressed a button yet, so changing screens is safe.
+  function cancelPlacement() {
+    clearTimeout(placementTimer);
+    placementTimer = 0;
+    if (placementDrop) {
+      const { source, button } = placementDrop;
+      placementDrop = null;
+      // Do not drop on a different square if the page is hidden or resized.
+      send('mousemove', source.x, source.y, 0, button === 2 ? 2 : 1);
+      send('mouseup', source.x, source.y, button, 0);
+    }
+    if (placement) { placement = null; onPlacement(null); }
+  }
+  function placementTap(x, y) {
+    const p = placement;
+    if (!p || placementDrop) return;
+    if (!p.source) {
+      p.source = { x, y };
+      onPlacement(p.button, p.source);
+      return;
+    }
+    if (Math.hypot(x - p.source.x, y - p.source.y) < 2) { cancelPlacement(); return; }
+    const buttons = p.button === 2 ? 2 : 1;
+    const drop = { source: p.source, button: p.button };
+    placementDrop = drop;
+    flushUp();
+    send('mousemove', p.source.x, p.source.y, 0, 0);
+    send('mousedown', p.source.x, p.source.y, p.button, buttons);
+    // Give the engine separate input polls for press, move and release.
+    placementTimer = setTimeout(() => {
+      if (placementDrop !== drop) return;
+      send('mousemove', x, y, 0, buttons);
+      placementTimer = setTimeout(() => {
+        if (placementDrop !== drop) return;
+        placementDrop = null;
+        send('mouseup', x, y, p.button, 0);
+        placement = null;
+        onPlacement(null);
+      }, CLICK_MS);
+    }, CLICK_MS);
+  }
+
   const mine = (list) => [...list].filter((t) => own.has(t.identifier));
   const find = (list, id) => { for (const t of list) if (t.identifier === id) return t; return null; };
   const centre = (touches) => {
@@ -156,6 +200,7 @@ export function mountTouch({ canvas, stage, fx, pictureWidth = () => 1280, onFir
   }
   // The whole picture again. A pinch under way is over: its fingers do nothing until they lift ('done').
   function resetZoom() {
+    cancelPlacement();
     if (mode === 'pinch') mode = 'done';
     pinch = null;
     canvas.classList.remove('pinching');
@@ -188,11 +233,16 @@ export function mountTouch({ canvas, stage, fx, pictureWidth = () => 1280, onFir
     for (const c of e.changedTouches) own.add(c.identifier);
     const ts = mine(e.touches);
     const t = e.changedTouches[0];
+    if (placementDrop) { mode = 'done'; return; }
     if (mode === 'idle') {
       flushUp();
       first = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, t0: performance.now() };
       mode = 'pending';
       send('mousemove', t.clientX, t.clientY, 0, 0);          // the pointer is under the finger: hover, and the wheel's place
+      if (placement) {
+        if (ts.length > 1) { cancelPlacement(); mode = 'done'; }
+        return;
+      }
       if (!rightArmed) holdStart(t.clientX, t.clientY);       // armed, a tap is the right click already
       longTimer = setTimeout(() => {
         if (mode !== 'pending') return;
@@ -204,6 +254,7 @@ export function mountTouch({ canvas, stage, fx, pictureWidth = () => 1280, onFir
         if (rightArmed) { rightArmed = false; onRightUsed(); }
       }, LONG_MS);
     }
+    if (placement && ts.length > 1) { cancelPlacement(); mode = 'done'; return; }
     // The second finger: in its own touchstart, or in the first one's (Firefox on iPhone sends both fingers in one
     // touchstart, so the idle branch above has just made the first one pending). A drag already under way goes on.
     // Only the fingers on the game count: a thumb resting on the bar or the letterbox is not the second finger.
@@ -228,6 +279,7 @@ export function mountTouch({ canvas, stage, fx, pictureWidth = () => 1280, onFir
       first.x = t.clientX;
       first.y = t.clientY;
       if (mode === 'pending' && Math.hypot(t.clientX - first.x0, t.clientY - first.y0) > slop()) {
+        if (placement) { cancelPlacement(); mode = 'done'; return; }
         clearTimeout(longTimer);
         holdEnd();
         mode = 'drag';
@@ -273,7 +325,10 @@ export function mountTouch({ canvas, stage, fx, pictureWidth = () => 1280, onFir
     holdEnd();
     const cancelled = e.type === 'touchcancel';
     if (mode === 'pending' && find(ch, first.id)) {
-      if (!cancelled && rightArmed) {
+      if (placement) {
+        if (cancelled) cancelPlacement();
+        else placementTap(first.x, first.y);
+      } else if (!cancelled && rightArmed) {
         rightArmed = false;
         ping(first.x, first.y, 'right');
         click(first.x, first.y, 2);
@@ -306,11 +361,22 @@ export function mountTouch({ canvas, stage, fx, pictureWidth = () => 1280, onFir
   addEventListener('touchmove', onMove, opts);
   addEventListener('touchend', onEnd, opts);
   addEventListener('touchcancel', onEnd, opts);
+  addEventListener('blur', cancelPlacement);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelPlacement(); });
   // Safari's own pinch: it would zoom the page under the game.
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   return {
     // The page's Right click button: on, the next touch on the game is the right button's (a tap, a drag, a long press).
-    armRight(on) { rightArmed = Boolean(on); },
+    armRight(on) { if (on) cancelPlacement(); rightArmed = Boolean(on); },
+    armPlacement(button) {
+      cancelPlacement();
+      if (button !== 0 && button !== 2) return;
+      rightArmed = false;
+      onRightUsed();
+      placement = { button, source: null };
+      onPlacement(button);
+    },
+    cancelPlacement,
     get rightArmed() { return rightArmed; },
     // The whole picture again (a new size of the page, the keyboard, the feature locked).
     resetZoom,
