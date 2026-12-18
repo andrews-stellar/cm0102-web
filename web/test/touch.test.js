@@ -187,3 +187,13 @@ test('cancelling in-flight releases at the source and prevents a late drop', asy
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual(gameButtons(s.events).map(e => [e.type, e.button, e.clientX]), [['mousedown', 2, 44], ['mouseup', 2, 44]]);
 });
+
+test('cancel while a placement finger is down does not turn its release into a click', () => {
+  const s = setup();
+  s.api.armPlacement(0);
+  const a = s.T(1, 44, 51);
+  s.fire('touchstart', [a], [a]);
+  s.api.cancelPlacement();
+  s.fire('touchend', [], [a]);
+  assert.deepEqual(gameButtons(s.events), []);
+});

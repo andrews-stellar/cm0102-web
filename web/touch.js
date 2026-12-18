@@ -133,6 +133,7 @@ export function mountTouch({ canvas, stage, fx, pictureWidth = () => 1280, onFir
   // A phone can also make a tactics drag with two separate taps. A selected
   // origin has not pressed a button yet, so changing screens is safe.
   function cancelPlacement() {
+    if (placement && mode === 'pending') mode = 'done';
     clearTimeout(placementTimer);
     placementTimer = 0;
     if (placementDrop) {

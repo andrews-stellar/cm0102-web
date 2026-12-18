@@ -636,6 +636,88 @@ const touch = mountTouch({ canvas, stage: $('stage'), fx: $('fx'), pictureWidth:
 placementMove.onclick = () => touch.armPlacement(0);
 placementRun.onclick = () => touch.armPlacement(2);
 placementCancel.onclick = () => touch.cancelPlacement();
+// Phone navigation dispatches to the existing actions. No new save, editor or engine code.
+const phoneApp = $('app');
+const phoneNav = $('phone-nav');
+const phoneMenu = $('phone-menu');
+const phoneGroups = $('phone-menu-groups');
+const phoneTactics = $('phone-tactics');
+const phoneGame = $('phone-game');
+const phoneSquad = $('phone-squad');
+const phoneSaves = $('phone-saves');
+const tacticsDock = $('tactics-touch');
+const narrowPhone = matchMedia('(orientation: portrait) and (max-width: 600px), (orientation: landscape) and (max-height: 520px) and (max-width: 950px)');
+let inPhoneGame = false, tacticsOpen = false;
+const availablePhoneAction = (id) => { const b = $(id); return b && !b.hidden && !b.disabled && !b.closest('[hidden]'); };
+function reconcilePhone() {
+  const phone = TOUCH && narrowPhone.matches && inPhoneGame;
+  phoneApp.classList.toggle('phone-mode', phone);
+  phoneNav.hidden = !phone;
+  tacticsDock.hidden = !TOUCH || !inPhoneGame || (phone && !tacticsOpen);
+  phoneTactics.setAttribute('aria-expanded', String(phone && tacticsOpen));
+  phoneGame.setAttribute('aria-pressed', String(!tacticsOpen));
+  phoneSquad.hidden = !availablePhoneAction('editor-open');
+  phoneSaves.hidden = !availablePhoneAction('saves-open');
+  if (!phone && phoneMenu.open) phoneMenu.close();
+}
+function setPhoneTactics(on) {
+  if (!on) touch.cancelPlacement();
+  tacticsOpen = on;
+  reconcilePhone();
+}
+function phoneAction(id) {
+  if (!availablePhoneAction(id)) return;
+  setPhoneTactics(false);
+  if (phoneMenu.open) phoneMenu.close();
+  $(id).click();
+}
+phoneGame.onclick = () => setPhoneTactics(false);
+phoneTactics.onclick = () => setPhoneTactics(!tacticsOpen);
+phoneSquad.onclick = () => phoneAction('editor-open');
+phoneSaves.onclick = () => phoneAction('saves-open');
+$('phone-menu-close').onclick = () => phoneMenu.close();
+$('phone-more').onclick = () => {
+  setPhoneTactics(false);
+  phoneGroups.replaceChildren();
+  const groups = [
+    ['Play', [['kbd-open', 'Keyboard'], ['right-click', 'Right click'], ['zoom', 'Zoom'], ['fullscreen', 'Full screen'], ['online-open', 'Online']]],
+    ['Club', [['states-open', 'Save states'], ['cloud-status', 'Cloud saves'], ['coach-open', 'Assistant'], ['editor-open', 'Squad Hub']]],
+    ['Settings & help', [['settings-open', 'Settings'], ['help-open', 'Help'], ['account-open', 'Account'], ['update', 'New version'], ['coffee-open', 'Support the developer']]],
+  ];
+  const included = new Set(['editor-open', 'saves-open', 'bar-fold']);
+  function addGroup(heading, items) {
+    const active = items.filter(([id]) => availablePhoneAction(id));
+    if (!active.length) return;
+    const section = document.createElement('section');
+    section.className = 'phone-group';
+    const title = document.createElement('h3'); title.textContent = heading;
+    const list = document.createElement('div'); list.className = 'phone-group-actions';
+    for (const [id, label] of active) {
+      const b = document.createElement('button'); b.type = 'button';
+      b.textContent = $(id).getAttribute('aria-label') || $(id).textContent.trim() || label;
+      b.onclick = () => phoneAction(id);
+      list.append(b);
+    }
+    section.append(title, list); phoneGroups.append(section);
+  }
+  for (const [heading, items] of groups) {
+    for (const [id] of items) included.add(id);
+    addGroup(heading, items);
+  }
+  addGroup('More', [...$('bar').querySelectorAll('button[id], a[id]')].filter(b => !included.has(b.id))
+    .map(b => [b.id, b.getAttribute('aria-label') || b.textContent.trim() || 'Open']));
+  phoneMenu.showModal();
+};
+narrowPhone.addEventListener('change', () => { setPhoneTactics(false); });
+new MutationObserver(reconcilePhone).observe($('bar'), { subtree: true, attributes: true, attributeFilter: ['hidden', 'disabled'] });
+const syncPhoneGame = () => {
+  inPhoneGame = $('overlay').style.display === 'none' || $('overlay').hidden;
+  if (!inPhoneGame) setPhoneTactics(false);
+  else reconcilePhone();
+};
+new MutationObserver(syncPhoneGame).observe($('overlay'), { attributes: true, attributeFilter: ['style', 'hidden'] });
+syncPhoneGame();
+
 addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !placementCancel.hidden) {
     touch.cancelPlacement();
